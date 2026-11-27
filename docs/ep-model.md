@@ -703,6 +703,16 @@ below is generated from them by `fpl gates --render`; do not edit it by hand.
 | finishing | model | 3-7 | finishing_k=none,20,10,5,2,1 | — | −0.0026 | [−0.008, +0.002] | +0.183→+0.192 | 4/5 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0026 > −0.01 |
 | p4 | calibration | 3-7 | — | — | — | — | — | — | — | p4 skill GKP +0.160 (starters +0.0201), DEF +0.095 (starters −0.0001), MID +0.094 (starters −0.0027), FWD +0.156 (starters +0.0147) |
 | persistence | persistence | 1-7 | — | — | — | — | — | — | not significant | window 3: n 711, slope +0.034 [−0.095, +0.162], r +0.020; window 1: n 1098, slope +0.007 [−0.046, +0.060], r +0.007; window 2: n 805, slope +0.018 [−0.083, +0.119], r +0.013 |
+| persistence-gw11 | persistence | 1-11 | — | — | — | — | — | — | not significant | window 3: n 1390, slope +0.036 [−0.047, +0.119], r +0.022; window 1: n 1817, slope +0.026 [−0.015, +0.066], r +0.026; window 2: n 1417, slope +0.017 [−0.051, +0.085], r +0.012 |
+| recency-gw11 | model | 3-11 | half_life_matches=none,2,3,4,6; opponent_adjust=false,true | — | −0.0016 | [−0.004, +0.001] | +0.195→+0.199 | 6/9 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
+| recency-halflife-gw11 | model | 3-11 | half_life_matches=none,1,2,3,4,6 | — | −0.0010 | [−0.005, +0.003] | +0.195→+0.199 | 6/9 | FAIL | ci: upper +0.003 ≥ 0; effect: ΔMAE −0.0010 > −0.01; rounds: won 6 of 9, need 8 |
+| prior-weight-gw11 | model | 3-11 | blend_k=600,300,450,900,1200 | — | −0.0040 | [−0.006, −0.002] | +0.195→+0.204 | 8/9 | FAIL | effect: ΔMAE −0.0040 > −0.01 |
+| drop-promoted-gw11 | policy | 3-11 | — | — | +0.0020 | [+0.000, +0.004] | +0.195→+0.187 | 2/9 | FAIL · slice promoted FAIL: n 603, ΔMAE +0.0135 [CI +0.003, +0.024], bias +0.147→+0.093 · hypothesis not supported | ci: upper +0.004 ≥ 0; effect: ΔMAE +0.0020 > −0.01; rounds: won 2 of 9, need 8 |
+| drop-no-history-gw11 | policy | 3-11 | — | — | +0.0023 | [+0.001, +0.004] | +0.195→+0.185 | 1/9 | FAIL · slice no_history FAIL: n 898, ΔMAE +0.0103 [CI +0.003, +0.018], bias +0.261→+0.216 · hypothesis not supported | ci: upper +0.004 ≥ 0; effect: ΔMAE +0.0023 > −0.01; rounds: won 1 of 9, need 8 |
+| no-history-k-gw11 | model | 3-11 | blend_k_no_history=none,150,300 | — | −0.0015 | [−0.003, +0.000] | +0.195→+0.195 | 7/9 | FAIL · slice no_history FAIL: n 898, ΔMAE −0.0066 [CI −0.014, +0.001], bias +0.261→+0.264 · hypothesis not supported | ci: upper +0.000 ≥ 0; effect: ΔMAE −0.0015 > −0.01; rounds: won 7 of 9, need 8 |
+| saves-adjust-gw11 | model | 3-11 | — | — | +0.0001 | [−0.000, +0.000] | +0.195→+0.195 | 2/9 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0001 > −0.01; rounds: won 2 of 9, need 8 |
+| effective-minutes-gw11 | model | 3-11 | — | — | +0.0000 | [+0.000, +0.000] | +0.195→+0.195 | 0/9 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 9, need 8 |
+| finishing-gw11 | model | 3-11 | finishing_k=none,20,10,5,2,1 | — | −0.0016 | [−0.005, +0.002] | +0.195→+0.203 | 6/9 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
 | combined | combined | 3-7 | — | ships baseline (no passing entries) | — | — | — | — | — | — |
 <!-- gates:end -->
 
