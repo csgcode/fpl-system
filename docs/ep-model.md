@@ -40,7 +40,7 @@ appearances without a start are ignored (v1 simplification).
 | clean_sheet | `p_cs × cs_pts × P60` | GKP, DEF, MID |
 | goals_conceded | `−E[floor(GC/2)]`, `GC ~ Poisson(λ_def × mps/90)` | GKP, DEF |
 | defcon | `2 × P(hit) × defcon_minutes_factor(mps)` | DEF, MID, FWD |
-| saves | `E[floor(S/3)] + pen_save_tail`, `S ~ Poisson(saves90 × mps/90 × λ_def/base_mean)` | GKP |
+| saves | `E[floor(S/3)] + pen_save_tail`, `S ~ Poisson(saves90 × mps/90 × saves_mult(fixture))` | GKP |
 | bonus | `bonus_per_start × bonus_adjust[pos]` | all |
 | cards | `−yellow90 × mps/90` | all |
 
@@ -49,12 +49,41 @@ Where:
 - `attack_mult(fixture) = lambda_att / (base_mean × ATT_club) × attack_mult_override`.
   Dividing by the club's own attack index avoids double-counting it — the
   player's xG rate already embeds it.
+- `saves_mult(fixture) = lambda_def / base_mean`. `λ_def` is the opponent's
+  expected goals, `base × ATT_opp × DEFW_club` (§6), so it carries the
+  keeper's own club's defence. His `saves90` carries it too: a keeper behind a
+  leaky defence faces more shots and makes more saves. The club's DEFW is
+  therefore counted twice, which `attack_mult` avoids on the attack side by
+  dividing by ATT_club. See "Saves and the club's defence" below.
 - `base_mean = (base_lambda.home + base_lambda.away) / 2` from fixtures.json.
 - `P60 = P(≥ 60 minutes | start)`, interpolated from minutes-per-start:
   `(50, 0.25) (60, 0.50) (70, 0.80) (80, 0.95) (88, 1.00)`.
 - `defcon_minutes_factor`: `(45, 0.0) (60, 0.65) (90, 1.0)`.
 - Step functions (saves per 3, goals conceded per 2) are true Poisson
   expectations of the floor, never linearised.
+
+### Saves and the club's defence
+
+The setting `saves_club_normalise` divides the saves multiplier by the
+keeper's own club's DEFW, as `attack_mult` divides by ATT_club:
+`saves_mult(fixture) = lambda_def / (base_mean × DEFW_club)`. What is left is
+the opponent's attack and the venue. DEFW_club is the current rating of the
+club the keeper plays for now, from fixtures.json.
+
+It does not correct a prior `saves90` earned at another club. Past seasons
+in `history_past` do not say which club the player played for, and
+fixtures.json rates only this season's clubs, so a keeper who moved keeps his
+old club's defence in his prior and has his new club's DEFW divided out.
+Trafford's prior from Burnley, applied at Leeds, is that case.
+
+The normalisation is off (`SAVES_CLUB_NORMALISE = False`). The `saves-club`
+gate (data/model/gates/saves-club.json) found it made goalkeeper predictions
+slightly better, but the gain over all players was too small and too
+uncertain to ship. Only goalkeeper lines change, about one line in twelve, so
+the whole-model gain could reach the gate's −0.01 only if the goalkeepers'
+own error fell by about 0.12 points. The numbers are in the gate table in §8.
+While it is off, the `model` digest leaves the setting out, so players files
+keep the digest they had before the setting existed.
 
 ### Scoring constants (2026/27)
 
@@ -508,6 +537,7 @@ The code for each tested change is kept, switched off. Each is a
 | adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` |
 | blend weight from recency-weighted minutes (not testable yet: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` |
 | finishing multiplier | `FINISHING_K` (None) | `finishing` |
+| dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` |
 
 The policy gates asked whether the analysts should stop discounting players
 at promoted clubs (`drop-promoted`) and players with no PL history
@@ -561,6 +591,11 @@ uv run python -m fpl gates --gw 8 --render
   records judged without it.
 - `--record <name>` with `--set` or `--sweep` records a single test outside
   the manifest.
+- `--record-all` runs each entry against the `baseline` record's config and
+  refuses when that config lacks a `ModelConfig` setting. The exception is a
+  setting the `model` digest leaves out while off, such as
+  `saves_club_normalise`: a baseline recorded before it existed was judged
+  with it off, so it is read as off.
 - The match history comes from the season store beside `--data-root`
   (`data/store/`), synced first when it is behind the raw tree; `--store`
   names another file. Each record says which source it read, under
@@ -701,6 +736,7 @@ below is generated from them by `fpl gates --render`; do not edit it by hand.
 | saves-adjust | model | 3-7 | — | — | +0.0001 | [−0.000, +0.000] | +0.183→+0.183 | 1/5 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0001 > −0.01; rounds: won 1 of 5, need 4 |
 | effective-minutes | model | 3-7 | — | — | +0.0000 | [+0.000, +0.000] | +0.183→+0.183 | 0/5 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 5, need 4 |
 | finishing | model | 3-7 | finishing_k=none,20,10,5,2,1 | — | −0.0026 | [−0.008, +0.002] | +0.183→+0.192 | 4/5 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0026 > −0.01 |
+| saves-club | model | 3-7 | — | — | −0.0003 | [−0.001, +0.001] | +0.183→+0.184 | 4/5 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0003 > −0.01 |
 | p4 | calibration | 3-7 | — | — | — | — | — | — | — | p4 skill GKP +0.160 (starters +0.0201), DEF +0.095 (starters −0.0001), MID +0.094 (starters −0.0027), FWD +0.156 (starters +0.0147) |
 | persistence | persistence | 1-7 | — | — | — | — | — | — | not significant | window 3: n 711, slope +0.034 [−0.095, +0.162], r +0.020; window 1: n 1098, slope +0.007 [−0.046, +0.060], r +0.007; window 2: n 805, slope +0.018 [−0.083, +0.119], r +0.013 |
 | combined | combined | 3-7 | — | ships baseline (no passing entries) | — | — | — | — | — | — |

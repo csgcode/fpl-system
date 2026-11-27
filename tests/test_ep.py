@@ -317,7 +317,8 @@ def judged(id=1, name="Alpha", p_start=1.0, **extra) -> dict:
     return row
 
 
-def run_single(position_code: int, position_name: str, *, overrides=FULL_OVERRIDES, fixtures=None):
+def run_single(position_code: int, position_name: str, *, overrides=FULL_OVERRIDES, fixtures=None,
+               config=DEFAULT_CONFIG):
     bootstrap = make_bootstrap([player(element_type=position_code)])
     result = build_predictions(
         bootstrap,
@@ -325,6 +326,7 @@ def run_single(position_code: int, position_name: str, *, overrides=FULL_OVERRID
         fixtures or fixtures_doc(),
         inputs_doc(position_name, [judged(overrides=overrides, reason="test")]),
         gw=GW,
+        config=config,
     )
     return result, result.rows[0]
 
@@ -374,6 +376,38 @@ def test_attack_multiplier_divides_out_the_clubs_own_attack_index():
     _, row = run_single(3, "MID", fixtures=fixtures_doc(rows, ratings))
     assert row.terms.attack == pytest.approx(3.1 * 0.8 * HORIZON, abs=1e-3)
     assert row.rates.attack_mult == 1.0
+
+
+LEAKY_CLUB = {"TST": {"att": 1.0, "defw": 1.25}, "OPP": {"att": 1.0, "defw": 1.0}}
+
+
+def at_leaky_club(position_code: int, position_name: str, **fields):
+    # λ_def = base × ATT_opp × DEFW_club; the 0.8 is this fixture's opponent.
+    rows = [fixture("TST", g, "OPP", "H", lambda_att=BASE_MEAN, lambda_def=BASE_MEAN * 1.25 * 0.8)
+            for g in range(GW, GW + HORIZON)]
+    _, row = run_single(position_code, position_name, fixtures=fixtures_doc(rows, LEAKY_CLUB),
+                        config=replace(DEFAULT_CONFIG, **fields))
+    return row
+
+
+def test_saves_multiply_the_keepers_own_club_defence_when_normalisation_is_off():
+    row = at_leaky_club(1, "GKP")
+    per_fixture = expected_floor_div(3.0 * 1.25 * 0.8, 3) + POINTS[Position.GKP].pen_save_tail
+    assert row.terms.saves == pytest.approx(per_fixture * HORIZON, abs=1e-6)
+
+
+def test_saves_club_normalisation_divides_out_the_keepers_own_club_defence():
+    row = at_leaky_club(1, "GKP", saves_club_normalise=True)
+    per_fixture = expected_floor_div(3.0 * 0.8, 3) + POINTS[Position.GKP].pen_save_tail
+    assert row.terms.saves == pytest.approx(per_fixture * HORIZON, abs=1e-6)
+    means = FixtureMeans(goal_pts=6, goal_mean=0.5, assist_mean=0.2, p60=1.0, p_cs=0.3,
+                         cs_pts=4, saves_mean=3.0 * 0.8)
+    assert row.p4_gw[0] == pytest.approx(p_at_least([means], 1.0, 4))
+
+
+@pytest.mark.parametrize("code, name", [(2, "DEF"), (3, "MID"), (4, "FWD")])
+def test_saves_club_normalisation_leaves_outfield_positions_alone(code, name):
+    assert at_leaky_club(code, name, saves_club_normalise=True) == at_leaky_club(code, name)
 
 
 def test_attack_mult_override_scales_attack_only():
@@ -1332,6 +1366,7 @@ def test_new_config_fields_default_off():
     assert DEFAULT_CONFIG.opponent_adjust is False
     assert DEFAULT_CONFIG.opponent_adjust_saves is False
     assert DEFAULT_CONFIG.blend_on_effective_minutes is False
+    assert DEFAULT_CONFIG.saves_club_normalise is False
 
 
 @pytest.mark.parametrize("half_life", [0, 0.0, -1.0])
@@ -1349,6 +1384,11 @@ def test_config_refuses_a_blend_k_that_is_not_positive(field, value):
 
 def test_config_validation_leaves_the_production_digest():
     assert DEFAULT_CONFIG.digest() == "64ad9c9c"
+
+
+def test_saves_club_normalisation_renames_the_model_only_when_on():
+    assert ModelConfig(saves_club_normalise=False).digest() == "64ad9c9c"
+    assert ModelConfig(saves_club_normalise=True).digest() != "64ad9c9c"
 
 
 def test_config_half_life_from_int_has_the_float_digest():

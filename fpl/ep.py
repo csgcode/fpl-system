@@ -17,7 +17,7 @@ import json
 import math
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal
 
@@ -58,6 +58,7 @@ BLEND_PRIOR_FLOOR = 0.2
 HALF_LIFE_MATCHES: float | None = None
 OPPONENT_ADJUST = False
 OPPONENT_ADJUST_SAVES = False
+SAVES_CLUB_NORMALISE = False
 BLEND_ON_EFFECTIVE_MINUTES = False
 FINISHING_K: float | None = None
 # Starts-equivalent pseudo-counts: bonus per start is noisy match to match and
@@ -738,6 +739,12 @@ def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: in
     )
 
 
+# A field marked so is left out of the digest while at its default: adding a
+# setting switched off keeps the digest that existing players files and gate
+# records carry.
+_DIGEST_SKIPS_DEFAULT = "digest_skips_default"
+
+
 @dataclass(frozen=True)
 class ModelConfig:
     """The tunable model constants. The defaults are production; a variant is
@@ -751,6 +758,8 @@ class ModelConfig:
     blend_on_effective_minutes: bool = BLEND_ON_EFFECTIVE_MINUTES
     blend_k_no_history: float | None = None
     finishing_k: float | None = FINISHING_K
+    saves_club_normalise: bool = field(default=SAVES_CLUB_NORMALISE,
+                                       metadata={_DIGEST_SKIPS_DEFAULT: True})
 
     def __post_init__(self) -> None:
         # An int and the equal float compare equal but repr differently, so
@@ -776,10 +785,20 @@ class ModelConfig:
             raise ValueError(f"finishing_k must be > 0 or None, got {self.finishing_k}")
 
     def digest(self) -> str:
-        return hashlib.sha256(repr(sorted(asdict(self).items())).encode()).hexdigest()[:8]
+        named = {f.name for f in fields(self)
+                 if not (f.metadata.get(_DIGEST_SKIPS_DEFAULT)
+                         and getattr(self, f.name) == f.default)}
+        items = sorted((k, v) for k, v in asdict(self).items() if k in named)
+        return hashlib.sha256(repr(items).encode()).hexdigest()[:8]
 
 
 DEFAULT_CONFIG = ModelConfig()
+
+
+def digest_skipped_fields() -> frozenset[str]:
+    """ModelConfig fields left out of the digest at their default. A record
+    made before one of them existed was judged with it at that default."""
+    return frozenset(f.name for f in fields(ModelConfig) if f.metadata.get(_DIGEST_SKIPS_DEFAULT))
 
 
 class EpResult(_Frozen):
@@ -844,6 +863,7 @@ def _score_fixture(
     *,
     base_mean: float,
     att_club: float,
+    saves_club: float,
     attack_mult: float,
     p_hit: float,
 ) -> tuple[Terms, FixtureMeans]:
@@ -853,7 +873,7 @@ def _score_fixture(
     fixture_mult = fixture.lambda_att / (base_mean * att_club) * attack_mult
     saves = saves_mean = 0.0
     if points.saves_per_three:
-        saves_mean = rates.saves90 * share * fixture.lambda_def / base_mean
+        saves_mean = rates.saves90 * share * fixture.lambda_def / (base_mean * saves_club)
         saves = points.saves_per_three * expected_floor_div(saves_mean, 3) + points.pen_save_tail
     defcon = p_defcon = 0.0
     if points.defcon_threshold is not None:
@@ -1005,6 +1025,8 @@ def build_predictions(
                     points, rates, fixture,
                     base_mean=base_mean,
                     att_club=fixtures.ratings[club].att,
+                    saves_club=fixtures.ratings[club].defw if config.saves_club_normalise
+                    else 1.0,
                     attack_mult=rates.attack_mult,
                     p_hit=p_hit,
                 )

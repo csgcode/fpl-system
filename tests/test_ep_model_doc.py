@@ -54,6 +54,7 @@ PROSE_FACTS = [
     ("drop-no-history", "hypothesis", "not supported",
      "removing the discounts did not make those players' predictions better"),
     ("finishing", "verdict", "FAIL", "The multiplier is off (`FINISHING_K = None`"),
+    ("saves-club", "verdict", "FAIL", "The normalisation is off (`SAVES_CLUB_NORMALISE = False`)"),
     ("persistence", "significant", False, "There is no form term."),
     ("persistence", "significant", False,
      "found no evidence that a player's recent prediction errors carry over"),

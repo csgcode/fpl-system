@@ -974,3 +974,29 @@ def test_compare_carries_the_variants_p4_calibration():
     result = compare(baseline, variant)
     assert result.p4 == p4_calibration(variant)
     assert result.p4["MID"].p4_brier == pytest.approx(0.01)
+
+
+COMMITTED_BASELINE = Path(__file__).resolve().parent.parent / "data/model/gates/baseline.json"
+
+
+def _baseline_record_without(tmp_path: Path, *missing: str) -> Path:
+    record = json.loads(COMMITTED_BASELINE.read_text(encoding="utf-8"))
+    for name in missing:
+        record["baseline_config"].pop(name, None)
+    _write_json(tmp_path / "baseline.json", record)
+    return tmp_path
+
+
+def test_a_baseline_recorded_before_an_off_setting_existed_reproduces_with_it_off(tmp_path):
+    from fpl.backtest import _recorded_baseline
+
+    root = _baseline_record_without(tmp_path, "saves_club_normalise")
+    assert _recorded_baseline(root) == DEFAULT_CONFIG
+
+
+def test_a_baseline_lacking_a_digest_named_setting_still_refuses(tmp_path):
+    from fpl.backtest import _recorded_baseline
+
+    root = _baseline_record_without(tmp_path, "finishing_k")
+    with pytest.raises(ValueError, match="lacks finishing_k"):
+        _recorded_baseline(root)
