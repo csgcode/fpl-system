@@ -1,0 +1,305 @@
+{
+ "schema_version": 1,
+ "gw": 12,
+ "position": "GKP",
+ "players": [
+  {
+   "id": 1,
+   "name": "Raya",
+   "p_start": 0.45,
+   "p_start_gw": [
+    0.45,
+    0.7,
+    0.85,
+    0.9,
+    0.93,
+    0.93
+   ],
+   "uncertainty": "LOW",
+   "notes": "d 50% shoulder; went off at 69' in r11, Arrizabalaga 20'. GW12 capped below the 50% flag; no return date so the ramp back to first choice is a guess"
+  },
+  {
+   "id": 2,
+   "name": "Arrizabalaga",
+   "p_start": 0.5,
+   "p_start_gw": [
+    0.5,
+    0.28,
+    0.13,
+    0.08,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Came on for Raya in r11 (20'); the deputy if Raya's d 50% shoulder fails. Mirrors Raya's ramp - guess"
+  },
+  {
+   "id": 226,
+   "name": "Pickford",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Travers and King 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 350,
+   "name": "A.Becker",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Mamardashvili 0 mins but a genuine heir - small knock tax over 6 GWs. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 384,
+   "name": "Donnarumma",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Rulli and Bettinelli are cup keepers. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 385,
+   "name": "Trafford",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Cairns and Zetterer 0 mins. C21: unbroken start streak across rounds 9-11. Fixture C12: GW12 LEE v COV (H) P(CS) 0.43 is a banded ± row and must never be this player's largest defensive EP term if selected"
+  },
+  {
+   "id": 597,
+   "name": "Suzuki",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Bizot a/100 but 0 mins since GW1. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 82,
+   "name": "Kelleher",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Valdimarsson 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 227,
+   "name": "Travers",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "0 mins behind Pickford"
+  },
+  {
+   "id": 467,
+   "name": "Sels",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; John and Benda 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 567,
+   "name": "Horníček",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "90' r6-r11, 11/11 starts; Pope fit at 4.8 with 0 mins is the clearest displacement risk - held at the C21 floor. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 3,
+   "name": "Meslier",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; ARS third choice even with Raya doubtful"
+  },
+  {
+   "id": 28,
+   "name": "Martinez",
+   "p_start": 0.8,
+   "p_start_gw": [
+    0.8,
+    0.85,
+    0.88,
+    0.9,
+    0.9,
+    0.9
+   ],
+   "uncertainty": "LOW",
+   "notes": "Back to a/100 and started r11 (90') straight after the head injury, Penders 0 mins. One start since return, so below the C21 0.93 reservation; split with Penders' C21 raise, climbing as the run rebuilds"
+  },
+  {
+   "id": 198,
+   "name": "Henderson",
+   "p_start": 0.93,
+   "uncertainty": "HIGH",
+   "notes": "90' r9, r10, r11 after Benitez started r6-r8; a/100. C21: unbroken start streak across rounds 9-11 earns the 0.93 reservation. HIGH: 6-start sample this season"
+  },
+  {
+   "id": 587,
+   "name": "Rulli",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; MCI cup keeper"
+  },
+  {
+   "id": 351,
+   "name": "Mamardashvili",
+   "p_start": 0.06,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; Alisson's understudy"
+  },
+  {
+   "id": 412,
+   "name": "Lammens",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Darlow and Heaton fit but 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 442,
+   "name": "Pope",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "0 mins in 11 rounds and fit - the threat to Hornicek rather than a start today"
+  },
+  {
+   "id": 529,
+   "name": "Roefs",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Ellborg 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 109,
+   "name": "Verbruggen",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Steele 0 mins. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 572,
+   "name": "Tzolakis",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "90' r6-r11, 11/11 starts; Butland a/100 but 0 mins all season. MED for promoted-club rate variance. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 29,
+   "name": "M.Bizot",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "0 mins since GW1; Suzuki six-round run"
+  },
+  {
+   "id": 57,
+   "name": "Petrović",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Di Gregorio (4.5, 0 mins) a real deputy. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 110,
+   "name": "Rushworth",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "90' r6-r11; Wilson and Bentley behind. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 199,
+   "name": "Benitez",
+   "p_start": 0.1,
+   "uncertainty": "HIGH",
+   "notes": "Dropped for r9-r11 after starts r5-r8, Henderson fit. Started neither of the two most recent rounds, so no C21 raise"
+  },
+  {
+   "id": 250,
+   "name": "Leno",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Lecomte i/0. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 496,
+   "name": "Kinsky",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "90' r6-r11; Austin the only cover. C21: unbroken start streak across rounds 9-11"
+  },
+  {
+   "id": 615,
+   "name": "Di Gregorio",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; competition for Petrovic, not yet trusted"
+  },
+  {
+   "id": 300,
+   "name": "Walton",
+   "p_start": 0.95,
+   "uncertainty": "HIGH",
+   "notes": "90' r6-r11 - seven straight starts since taking the IPS shirt from Scherpen, no flag. C21: unbroken start streak across rounds 9-11. HIGH: 7-start PL sample"
+  },
+  {
+   "id": 564,
+   "name": "Scherpen",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "0 mins since r4 - dropped seven rounds running with no flag; no C21 raise"
+  },
+  {
+   "id": 560,
+   "name": "Penders",
+   "p_start": 0.2,
+   "p_start_gw": [
+    0.2,
+    0.15,
+    0.12,
+    0.1,
+    0.1,
+    0.1
+   ],
+   "uncertainty": "HIGH",
+   "notes": "90' r8-r10 as Martinez's injury cover, benched r11 (0') on his return. Started r10, one of the two most recent rounds, so C21 raises him within the rotation band; fades as Martinez's run rebuilds - guess"
+  },
+  {
+   "id": 325,
+   "name": "Darlow",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "a/100, 0 mins; Lammens' deputy"
+  },
+  {
+   "id": 274,
+   "name": "Butland",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "a/100; 0 mins all season behind Tzolakis' 11-start run"
+  },
+  {
+   "id": 83,
+   "name": "Valdimarsson",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "0 mins behind Kelleher"
+  },
+  {
+   "id": 111,
+   "name": "Steele",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "0 mins behind Verbruggen"
+  },
+  {
+   "id": 497,
+   "name": "Dubravka",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; 3.9 bench fodder"
+  },
+  {
+   "id": 58,
+   "name": "Forster",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; BOU third choice"
+  },
+  {
+   "id": 228,
+   "name": "King",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "0 mins; EVE third choice"
+  }
+ ]
+}

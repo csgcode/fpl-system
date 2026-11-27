@@ -1,0 +1,1412 @@
+{
+ "schema_version": 1,
+ "gw": 12,
+ "base_lambda": {
+  "home": 1.54,
+  "away": 1.33
+ },
+ "ratings": {
+  "ARS": {
+   "att": 1.13,
+   "defw": 0.7
+  },
+  "AVL": {
+   "att": 0.94,
+   "defw": 1.04
+  },
+  "BHA": {
+   "att": 1.15,
+   "defw": 0.97
+  },
+  "BOU": {
+   "att": 1.17,
+   "defw": 0.89
+  },
+  "BRE": {
+   "att": 1.07,
+   "defw": 1.01
+  },
+  "CHE": {
+   "att": 1.07,
+   "defw": 1.09
+  },
+  "COV": {
+   "att": 0.75,
+   "defw": 1.09
+  },
+  "CRY": {
+   "att": 1.05,
+   "defw": 1.27
+  },
+  "EVE": {
+   "att": 0.91,
+   "defw": 1.03
+  },
+  "FUL": {
+   "att": 0.88,
+   "defw": 0.98
+  },
+  "HUL": {
+   "att": 0.75,
+   "defw": 1.15
+  },
+  "IPS": {
+   "att": 0.89,
+   "defw": 1.25
+  },
+  "LEE": {
+   "att": 1.02,
+   "defw": 0.84
+  },
+  "LIV": {
+   "att": 1.15,
+   "defw": 0.85
+  },
+  "MCI": {
+   "att": 1.32,
+   "defw": 0.87
+  },
+  "MUN": {
+   "att": 1.02,
+   "defw": 1.15
+  },
+  "NEW": {
+   "att": 0.88,
+   "defw": 1.13
+  },
+  "NFO": {
+   "att": 1.03,
+   "defw": 0.88
+  },
+  "SUN": {
+   "att": 0.94,
+   "defw": 0.98
+  },
+  "TOT": {
+   "att": 0.86,
+   "defw": 0.84
+  }
+ },
+ "fixtures": [
+  {
+   "club": "ARS",
+   "gw": 12,
+   "opp": "MCI",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.51,
+   "lambda_def": 1.23,
+   "p_cs": 0.29,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 12,
+   "opp": "ARS",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 1.23,
+   "lambda_def": 1.51,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 12,
+   "opp": "NEW",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 2.0,
+   "lambda_def": 1.14,
+   "p_cs": 0.32,
+   "band": false
+  },
+  {
+   "club": "NEW",
+   "gw": 12,
+   "opp": "BHA",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.14,
+   "lambda_def": 2.0,
+   "p_cs": 0.14,
+   "band": false
+  },
+  {
+   "club": "CRY",
+   "gw": 12,
+   "opp": "HUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.86,
+   "lambda_def": 1.27,
+   "p_cs": 0.28,
+   "band": true
+  },
+  {
+   "club": "HUL",
+   "gw": 12,
+   "opp": "CRY",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.27,
+   "lambda_def": 1.86,
+   "p_cs": 0.16,
+   "band": true
+  },
+  {
+   "club": "EVE",
+   "gw": 12,
+   "opp": "LIV",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.19,
+   "lambda_def": 1.58,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "LIV",
+   "gw": 12,
+   "opp": "EVE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.58,
+   "lambda_def": 1.19,
+   "p_cs": 0.3,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 12,
+   "opp": "BOU",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.21,
+   "lambda_def": 1.52,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 12,
+   "opp": "FUL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.52,
+   "lambda_def": 1.21,
+   "p_cs": 0.3,
+   "band": false
+  },
+  {
+   "club": "IPS",
+   "gw": 12,
+   "opp": "AVL",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.43,
+   "lambda_def": 1.56,
+   "p_cs": 0.21,
+   "band": true
+  },
+  {
+   "club": "AVL",
+   "gw": 12,
+   "opp": "IPS",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.56,
+   "lambda_def": 1.43,
+   "p_cs": 0.24,
+   "band": true
+  },
+  {
+   "club": "LEE",
+   "gw": 12,
+   "opp": "COV",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.71,
+   "lambda_def": 0.84,
+   "p_cs": 0.43,
+   "band": true
+  },
+  {
+   "club": "COV",
+   "gw": 12,
+   "opp": "LEE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 0.84,
+   "lambda_def": 1.71,
+   "p_cs": 0.18,
+   "band": true
+  },
+  {
+   "club": "MUN",
+   "gw": 12,
+   "opp": "BRE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.59,
+   "lambda_def": 1.64,
+   "p_cs": 0.19,
+   "band": false
+  },
+  {
+   "club": "BRE",
+   "gw": 12,
+   "opp": "MUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.64,
+   "lambda_def": 1.59,
+   "p_cs": 0.2,
+   "band": false
+  },
+  {
+   "club": "NFO",
+   "gw": 12,
+   "opp": "CHE",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.73,
+   "lambda_def": 1.25,
+   "p_cs": 0.29,
+   "band": false
+  },
+  {
+   "club": "CHE",
+   "gw": 12,
+   "opp": "NFO",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.25,
+   "lambda_def": 1.73,
+   "p_cs": 0.18,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 12,
+   "opp": "TOT",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.22,
+   "lambda_def": 1.12,
+   "p_cs": 0.33,
+   "band": false
+  },
+  {
+   "club": "TOT",
+   "gw": 12,
+   "opp": "SUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.12,
+   "lambda_def": 1.22,
+   "p_cs": 0.3,
+   "band": false
+  },
+  {
+   "club": "AVL",
+   "gw": 13,
+   "opp": "EVE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.49,
+   "lambda_def": 1.26,
+   "p_cs": 0.28,
+   "band": false
+  },
+  {
+   "club": "EVE",
+   "gw": 13,
+   "opp": "AVL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.26,
+   "lambda_def": 1.49,
+   "p_cs": 0.23,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 13,
+   "opp": "BHA",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.75,
+   "lambda_def": 1.36,
+   "p_cs": 0.26,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 13,
+   "opp": "BOU",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.36,
+   "lambda_def": 1.75,
+   "p_cs": 0.17,
+   "band": false
+  },
+  {
+   "club": "BRE",
+   "gw": 13,
+   "opp": "ARS",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.15,
+   "lambda_def": 1.52,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "ARS",
+   "gw": 13,
+   "opp": "BRE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.52,
+   "lambda_def": 1.15,
+   "p_cs": 0.32,
+   "band": false
+  },
+  {
+   "club": "CHE",
+   "gw": 13,
+   "opp": "CRY",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 2.09,
+   "lambda_def": 1.52,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "CRY",
+   "gw": 13,
+   "opp": "CHE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.52,
+   "lambda_def": 2.09,
+   "p_cs": 0.12,
+   "band": false
+  },
+  {
+   "club": "COV",
+   "gw": 13,
+   "opp": "IPS",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.44,
+   "lambda_def": 1.29,
+   "p_cs": 0.28,
+   "band": true
+  },
+  {
+   "club": "IPS",
+   "gw": 13,
+   "opp": "COV",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.29,
+   "lambda_def": 1.44,
+   "p_cs": 0.24,
+   "band": true
+  },
+  {
+   "club": "HUL",
+   "gw": 13,
+   "opp": "NFO",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.02,
+   "lambda_def": 1.58,
+   "p_cs": 0.21,
+   "band": true
+  },
+  {
+   "club": "NFO",
+   "gw": 13,
+   "opp": "HUL",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.58,
+   "lambda_def": 1.02,
+   "p_cs": 0.36,
+   "band": true
+  },
+  {
+   "club": "LIV",
+   "gw": 13,
+   "opp": "SUN",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.74,
+   "lambda_def": 1.06,
+   "p_cs": 0.35,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 13,
+   "opp": "LIV",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.06,
+   "lambda_def": 1.74,
+   "p_cs": 0.18,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 13,
+   "opp": "LEE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.71,
+   "lambda_def": 1.18,
+   "p_cs": 0.31,
+   "band": false
+  },
+  {
+   "club": "LEE",
+   "gw": 13,
+   "opp": "MCI",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 1.18,
+   "lambda_def": 1.71,
+   "p_cs": 0.18,
+   "band": false
+  },
+  {
+   "club": "NEW",
+   "gw": 13,
+   "opp": "MUN",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.56,
+   "lambda_def": 1.53,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "MUN",
+   "gw": 13,
+   "opp": "NEW",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.53,
+   "lambda_def": 1.56,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "TOT",
+   "gw": 13,
+   "opp": "FUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.3,
+   "lambda_def": 0.98,
+   "p_cs": 0.38,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 13,
+   "opp": "TOT",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 0.98,
+   "lambda_def": 1.3,
+   "p_cs": 0.27,
+   "band": false
+  },
+  {
+   "club": "AVL",
+   "gw": 14,
+   "opp": "CRY",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.84,
+   "lambda_def": 1.45,
+   "p_cs": 0.23,
+   "band": false
+  },
+  {
+   "club": "CRY",
+   "gw": 14,
+   "opp": "AVL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.45,
+   "lambda_def": 1.84,
+   "p_cs": 0.16,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 14,
+   "opp": "HUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 2.07,
+   "lambda_def": 0.89,
+   "p_cs": 0.41,
+   "band": true
+  },
+  {
+   "club": "HUL",
+   "gw": 14,
+   "opp": "BOU",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 0.89,
+   "lambda_def": 2.07,
+   "p_cs": 0.13,
+   "band": true
+  },
+  {
+   "club": "BRE",
+   "gw": 14,
+   "opp": "MCI",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.43,
+   "lambda_def": 1.77,
+   "p_cs": 0.17,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 14,
+   "opp": "BRE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.77,
+   "lambda_def": 1.43,
+   "p_cs": 0.24,
+   "band": false
+  },
+  {
+   "club": "CHE",
+   "gw": 14,
+   "opp": "LIV",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.4,
+   "lambda_def": 1.67,
+   "p_cs": 0.19,
+   "band": false
+  },
+  {
+   "club": "LIV",
+   "gw": 14,
+   "opp": "CHE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.67,
+   "lambda_def": 1.4,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "EVE",
+   "gw": 14,
+   "opp": "FUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.37,
+   "lambda_def": 1.21,
+   "p_cs": 0.3,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 14,
+   "opp": "EVE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.21,
+   "lambda_def": 1.37,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "LEE",
+   "gw": 14,
+   "opp": "IPS",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.96,
+   "lambda_def": 0.99,
+   "p_cs": 0.37,
+   "band": true
+  },
+  {
+   "club": "IPS",
+   "gw": 14,
+   "opp": "LEE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 0.99,
+   "lambda_def": 1.96,
+   "p_cs": 0.14,
+   "band": true
+  },
+  {
+   "club": "MUN",
+   "gw": 14,
+   "opp": "COV",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.71,
+   "lambda_def": 1.15,
+   "p_cs": 0.32,
+   "band": true
+  },
+  {
+   "club": "COV",
+   "gw": 14,
+   "opp": "MUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.15,
+   "lambda_def": 1.71,
+   "p_cs": 0.18,
+   "band": true
+  },
+  {
+   "club": "NEW",
+   "gw": 14,
+   "opp": "SUN",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.33,
+   "lambda_def": 1.41,
+   "p_cs": 0.24,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 14,
+   "opp": "NEW",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.41,
+   "lambda_def": 1.33,
+   "p_cs": 0.26,
+   "band": false
+  },
+  {
+   "club": "NFO",
+   "gw": 14,
+   "opp": "BHA",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.54,
+   "lambda_def": 1.35,
+   "p_cs": 0.26,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 14,
+   "opp": "NFO",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.35,
+   "lambda_def": 1.54,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "TOT",
+   "gw": 14,
+   "opp": "ARS",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 0.93,
+   "lambda_def": 1.26,
+   "p_cs": 0.28,
+   "band": false
+  },
+  {
+   "club": "ARS",
+   "gw": 14,
+   "opp": "TOT",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.26,
+   "lambda_def": 0.93,
+   "p_cs": 0.39,
+   "band": false
+  },
+  {
+   "club": "ARS",
+   "gw": 15,
+   "opp": "BOU",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.55,
+   "lambda_def": 1.09,
+   "p_cs": 0.34,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 15,
+   "opp": "ARS",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 1.09,
+   "lambda_def": 1.55,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 15,
+   "opp": "EVE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.82,
+   "lambda_def": 1.17,
+   "p_cs": 0.31,
+   "band": false
+  },
+  {
+   "club": "EVE",
+   "gw": 15,
+   "opp": "BHA",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.17,
+   "lambda_def": 1.82,
+   "p_cs": 0.16,
+   "band": false
+  },
+  {
+   "club": "COV",
+   "gw": 15,
+   "opp": "AVL",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.2,
+   "lambda_def": 1.36,
+   "p_cs": 0.26,
+   "band": true
+  },
+  {
+   "club": "AVL",
+   "gw": 15,
+   "opp": "COV",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.36,
+   "lambda_def": 1.2,
+   "p_cs": 0.3,
+   "band": true
+  },
+  {
+   "club": "CRY",
+   "gw": 15,
+   "opp": "MUN",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.86,
+   "lambda_def": 1.72,
+   "p_cs": 0.18,
+   "band": false
+  },
+  {
+   "club": "MUN",
+   "gw": 15,
+   "opp": "CRY",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.72,
+   "lambda_def": 1.86,
+   "p_cs": 0.16,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 15,
+   "opp": "BRE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.37,
+   "lambda_def": 1.39,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "BRE",
+   "gw": 15,
+   "opp": "FUL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.39,
+   "lambda_def": 1.37,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "HUL",
+   "gw": 15,
+   "opp": "TOT",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 0.97,
+   "lambda_def": 1.32,
+   "p_cs": 0.27,
+   "band": true
+  },
+  {
+   "club": "TOT",
+   "gw": 15,
+   "opp": "HUL",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.32,
+   "lambda_def": 0.97,
+   "p_cs": 0.38,
+   "band": true
+  },
+  {
+   "club": "IPS",
+   "gw": 15,
+   "opp": "NEW",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.55,
+   "lambda_def": 1.46,
+   "p_cs": 0.23,
+   "band": true
+  },
+  {
+   "club": "NEW",
+   "gw": 15,
+   "opp": "IPS",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.46,
+   "lambda_def": 1.55,
+   "p_cs": 0.21,
+   "band": true
+  },
+  {
+   "club": "LIV",
+   "gw": 15,
+   "opp": "LEE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.49,
+   "lambda_def": 1.15,
+   "p_cs": 0.32,
+   "band": false
+  },
+  {
+   "club": "LEE",
+   "gw": 15,
+   "opp": "LIV",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.15,
+   "lambda_def": 1.49,
+   "p_cs": 0.23,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 15,
+   "opp": "CHE",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 2.22,
+   "lambda_def": 1.24,
+   "p_cs": 0.29,
+   "band": false
+  },
+  {
+   "club": "CHE",
+   "gw": 15,
+   "opp": "MCI",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 1.24,
+   "lambda_def": 2.22,
+   "p_cs": 0.11,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 15,
+   "opp": "NFO",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.27,
+   "lambda_def": 1.34,
+   "p_cs": 0.26,
+   "band": false
+  },
+  {
+   "club": "NFO",
+   "gw": 15,
+   "opp": "SUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.34,
+   "lambda_def": 1.27,
+   "p_cs": 0.28,
+   "band": false
+  },
+  {
+   "club": "ARS",
+   "gw": 16,
+   "opp": "MUN",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 2.0,
+   "lambda_def": 0.95,
+   "p_cs": 0.39,
+   "band": false
+  },
+  {
+   "club": "MUN",
+   "gw": 16,
+   "opp": "ARS",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 0.95,
+   "lambda_def": 2.0,
+   "p_cs": 0.14,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 16,
+   "opp": "COV",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.96,
+   "lambda_def": 0.89,
+   "p_cs": 0.41,
+   "band": true
+  },
+  {
+   "club": "COV",
+   "gw": 16,
+   "opp": "BOU",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 0.89,
+   "lambda_def": 1.96,
+   "p_cs": 0.14,
+   "band": true
+  },
+  {
+   "club": "BRE",
+   "gw": 16,
+   "opp": "NEW",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.86,
+   "lambda_def": 1.18,
+   "p_cs": 0.31,
+   "band": false
+  },
+  {
+   "club": "NEW",
+   "gw": 16,
+   "opp": "BRE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.18,
+   "lambda_def": 1.86,
+   "p_cs": 0.16,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 16,
+   "opp": "IPS",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 2.21,
+   "lambda_def": 1.15,
+   "p_cs": 0.32,
+   "band": true
+  },
+  {
+   "club": "IPS",
+   "gw": 16,
+   "opp": "BHA",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.15,
+   "lambda_def": 2.21,
+   "p_cs": 0.11,
+   "band": true
+  },
+  {
+   "club": "CHE",
+   "gw": 16,
+   "opp": "AVL",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.71,
+   "lambda_def": 1.36,
+   "p_cs": 0.26,
+   "band": false
+  },
+  {
+   "club": "AVL",
+   "gw": 16,
+   "opp": "CHE",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 1.36,
+   "lambda_def": 1.71,
+   "p_cs": 0.18,
+   "band": false
+  },
+  {
+   "club": "LEE",
+   "gw": 16,
+   "opp": "FUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.54,
+   "lambda_def": 0.98,
+   "p_cs": 0.38,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 16,
+   "opp": "LEE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 0.98,
+   "lambda_def": 1.54,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "LIV",
+   "gw": 16,
+   "opp": "TOT",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.49,
+   "lambda_def": 0.97,
+   "p_cs": 0.38,
+   "band": false
+  },
+  {
+   "club": "TOT",
+   "gw": 16,
+   "opp": "LIV",
+   "venue": "A",
+   "fdr": 4,
+   "lambda_att": 0.97,
+   "lambda_def": 1.49,
+   "p_cs": 0.23,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 16,
+   "opp": "HUL",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 2.34,
+   "lambda_def": 0.87,
+   "p_cs": 0.42,
+   "band": true
+  },
+  {
+   "club": "HUL",
+   "gw": 16,
+   "opp": "MCI",
+   "venue": "A",
+   "fdr": 5,
+   "lambda_att": 0.87,
+   "lambda_def": 2.34,
+   "p_cs": 0.1,
+   "band": true
+  },
+  {
+   "club": "NFO",
+   "gw": 16,
+   "opp": "EVE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.63,
+   "lambda_def": 1.07,
+   "p_cs": 0.34,
+   "band": false
+  },
+  {
+   "club": "EVE",
+   "gw": 16,
+   "opp": "NFO",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.07,
+   "lambda_def": 1.63,
+   "p_cs": 0.2,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 16,
+   "opp": "CRY",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.84,
+   "lambda_def": 1.37,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "CRY",
+   "gw": 16,
+   "opp": "SUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.37,
+   "lambda_def": 1.84,
+   "p_cs": 0.16,
+   "band": false
+  },
+  {
+   "club": "AVL",
+   "gw": 17,
+   "opp": "LEE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.22,
+   "lambda_def": 1.41,
+   "p_cs": 0.24,
+   "band": false
+  },
+  {
+   "club": "LEE",
+   "gw": 17,
+   "opp": "AVL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.41,
+   "lambda_def": 1.22,
+   "p_cs": 0.3,
+   "band": false
+  },
+  {
+   "club": "COV",
+   "gw": 17,
+   "opp": "CHE",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.26,
+   "lambda_def": 1.55,
+   "p_cs": 0.21,
+   "band": true
+  },
+  {
+   "club": "CHE",
+   "gw": 17,
+   "opp": "COV",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.55,
+   "lambda_def": 1.26,
+   "p_cs": 0.28,
+   "band": true
+  },
+  {
+   "club": "CRY",
+   "gw": 17,
+   "opp": "ARS",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.13,
+   "lambda_def": 1.91,
+   "p_cs": 0.15,
+   "band": false
+  },
+  {
+   "club": "ARS",
+   "gw": 17,
+   "opp": "CRY",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.91,
+   "lambda_def": 1.13,
+   "p_cs": 0.32,
+   "band": false
+  },
+  {
+   "club": "EVE",
+   "gw": 17,
+   "opp": "SUN",
+   "venue": "H",
+   "fdr": 2,
+   "lambda_att": 1.37,
+   "lambda_def": 1.29,
+   "p_cs": 0.28,
+   "band": false
+  },
+  {
+   "club": "SUN",
+   "gw": 17,
+   "opp": "EVE",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.29,
+   "lambda_def": 1.37,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "FUL",
+   "gw": 17,
+   "opp": "BHA",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.31,
+   "lambda_def": 1.5,
+   "p_cs": 0.22,
+   "band": false
+  },
+  {
+   "club": "BHA",
+   "gw": 17,
+   "opp": "FUL",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.5,
+   "lambda_def": 1.31,
+   "p_cs": 0.27,
+   "band": false
+  },
+  {
+   "club": "HUL",
+   "gw": 17,
+   "opp": "LIV",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 0.98,
+   "lambda_def": 1.76,
+   "p_cs": 0.17,
+   "band": true
+  },
+  {
+   "club": "LIV",
+   "gw": 17,
+   "opp": "HUL",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.76,
+   "lambda_def": 0.98,
+   "p_cs": 0.38,
+   "band": true
+  },
+  {
+   "club": "IPS",
+   "gw": 17,
+   "opp": "BRE",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.38,
+   "lambda_def": 1.78,
+   "p_cs": 0.17,
+   "band": true
+  },
+  {
+   "club": "BRE",
+   "gw": 17,
+   "opp": "IPS",
+   "venue": "A",
+   "fdr": 2,
+   "lambda_att": 1.78,
+   "lambda_def": 1.38,
+   "p_cs": 0.25,
+   "band": true
+  },
+  {
+   "club": "MUN",
+   "gw": 17,
+   "opp": "NFO",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.38,
+   "lambda_def": 1.58,
+   "p_cs": 0.21,
+   "band": false
+  },
+  {
+   "club": "NFO",
+   "gw": 17,
+   "opp": "MUN",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.58,
+   "lambda_def": 1.38,
+   "p_cs": 0.25,
+   "band": false
+  },
+  {
+   "club": "NEW",
+   "gw": 17,
+   "opp": "MCI",
+   "venue": "H",
+   "fdr": 4,
+   "lambda_att": 1.18,
+   "lambda_def": 1.98,
+   "p_cs": 0.14,
+   "band": false
+  },
+  {
+   "club": "MCI",
+   "gw": 17,
+   "opp": "NEW",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.98,
+   "lambda_def": 1.18,
+   "p_cs": 0.31,
+   "band": false
+  },
+  {
+   "club": "TOT",
+   "gw": 17,
+   "opp": "BOU",
+   "venue": "H",
+   "fdr": 3,
+   "lambda_att": 1.18,
+   "lambda_def": 1.31,
+   "p_cs": 0.27,
+   "band": false
+  },
+  {
+   "club": "BOU",
+   "gw": 17,
+   "opp": "TOT",
+   "venue": "A",
+   "fdr": 3,
+   "lambda_att": 1.31,
+   "lambda_def": 1.18,
+   "p_cs": 0.31,
+   "band": false
+  }
+ ]
+}

@@ -1,0 +1,1948 @@
+{
+ "schema_version": 1,
+ "gw": 12,
+ "position": "MID",
+ "players": [
+  {
+   "id": 426,
+   "name": "B.Fernandes",
+   "p_start": 0.72,
+   "p_start_gw": [
+    0.72,
+    0.93,
+    0.93,
+    0.93,
+    0.93,
+    0.93
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,0,90,90,90; illness 75%: GW12 capped; 3-start streak R9-R11; pens"
+  },
+  {
+   "id": 154,
+   "name": "Palmer",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 87,90,79,90,90,90; 11/11 starts; pens"
+  },
+  {
+   "id": 12,
+   "name": "Saka",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0,
+    0,
+    0.5,
+    0.75
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,0,0,0,0; thigh, expected back 20 Dec: back_gw 16; 0 before GW16, first game back 0.5"
+  },
+  {
+   "id": 40,
+   "name": "Rogers",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 83,90,90,90,90,90; 11/11 starts"
+  },
+  {
+   "id": 397,
+   "name": "Semenyo",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.2,
+    0.4,
+    0.55,
+    0.65,
+    0.7
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,13,0,0,0,0; knee, unknown return date: GW12 0; ramp is a guess, slower than GW11 guess"
+  },
+  {
+   "id": 627,
+   "name": "Barcola",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 87,90,76,90,68,71; 8-start streak",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 399,
+   "name": "Cherki",
+   "p_start": 0.5,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 90,0,45,35,90,20; 20' sub R11 after 90 R10; MCI rotation with Doku/Foden/Ndiaye"
+  },
+  {
+   "id": 427,
+   "name": "Mbeumo",
+   "p_start": 0.93,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,90,82,21; 11/11 starts; R11 early sub at 21' unflagged (retro C19)"
+  },
+  {
+   "id": 428,
+   "name": "Cunha",
+   "p_start": 0.65,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,6,45,65,90,45; 45 R11; MUN front-three rotation"
+  },
+  {
+   "id": 480,
+   "name": "Gibbs-White",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,0,90,90,90,90; 4-start streak R8-R11; pens"
+  },
+  {
+   "id": 13,
+   "name": "Rice",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,79,90,62,90; 11/11 starts"
+  },
+  {
+   "id": 366,
+   "name": "Wirtz",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 65,90,64,80,90,90; 11/11 starts"
+  },
+  {
+   "id": 400,
+   "name": "Doku",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.92,
+    0.9,
+    0.88,
+    0.85,
+    0.83
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 34,76,90,90,90,90; 4 straight 90s; tapers as Semenyo guessed return lands"
+  },
+  {
+   "id": 78,
+   "name": "Kroupi.Jr",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,3,22,22,21; no starts; sub only; illness 75%; pen1 listed but not starting"
+  },
+  {
+   "id": 367,
+   "name": "Gakpo",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.4,
+    0.7,
+    0.8,
+    0.8,
+    0.8
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 0,0,90,66,75,0; calf, expected back 2 Dec: back_gw 13 (LIV kicks off 2 Dec), return day so GW13 low"
+  },
+  {
+   "id": 155,
+   "name": "Enzo",
+   "p_start": 0.6,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 79,40,90,63,77,5; 5' sub R11 after 4 starts; MCI rotation"
+  },
+  {
+   "id": 68,
+   "name": "Tavernier",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 72,78,86,90,90,90; 11/11 starts"
+  },
+  {
+   "id": 398,
+   "name": "Foden",
+   "p_start": 0.4,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 0,76,45,11,12,69; 69 R11 start after three sub rounds (C21 raise)"
+  },
+  {
+   "id": 429,
+   "name": "Rashford",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.08,
+    0.12,
+    0.18,
+    0.2,
+    0.22
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 1,0,0,0,0,0; hip, unknown return date: GW12 0; ramp is a guess; lost place to Amad"
+  },
+  {
+   "id": 15,
+   "name": "Ødegaard",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 89,90,90,87,90,90; 11/11 starts"
+  },
+  {
+   "id": 236,
+   "name": "Dewsbury-Hall",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,85,90,90,68; 11/11 starts"
+  },
+  {
+   "id": 368,
+   "name": "Szoboszlai",
+   "p_start": 0.85,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 0,31,0,32,68,90; started R10 and R11 after injury return; pens"
+  },
+  {
+   "id": 452,
+   "name": "Bruno G.",
+   "p_start": 0.65,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 27,65,22,61,88,69; started R10 and R11"
+  },
+  {
+   "id": 156,
+   "name": "Neto",
+   "p_start": 0.7,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 82,90,87,86,61,26; 26' sub R11 ends a 9-start streak; Estevao started R11"
+  },
+  {
+   "id": 512,
+   "name": "Kudus",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.9,
+    0.88,
+    0.88,
+    0.88,
+    0.88
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 65,86,88,90,82,90; 6-start streak; Savio hamstring 75% returning"
+  },
+  {
+   "id": 238,
+   "name": "Grealish",
+   "p_start": 0.25,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 85,84,0,0,0,45; 45 R11, 0 R8-R10; George ahead"
+  },
+  {
+   "id": 377,
+   "name": "Munoz",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,78,0,9,21,18; knee 75%; sub only R8-R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 521,
+   "name": "Kulusevski",
+   "p_start": 0.12,
+   "p_start_gw": [
+    0.12,
+    0.18,
+    0.22,
+    0.25,
+    0.28,
+    0.3
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,3,1,13,25,0; 0 R11 after rising sub minutes; ramp is a guess"
+  },
+  {
+   "id": 403,
+   "name": "Sávio",
+   "p_start": 0.35,
+   "p_start_gw": [
+    0.35,
+    0.55,
+    0.7,
+    0.75,
+    0.75,
+    0.75
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,0,0,0,0,25; hamstring 75%: GW12 capped; 25 R11 sub return"
+  },
+  {
+   "id": 67,
+   "name": "Rayan",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,88,90,87,85,89; 11/11 starts"
+  },
+  {
+   "id": 124,
+   "name": "Groß",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,70,90,90,90,90; 11/11 starts; pens"
+  },
+  {
+   "id": 157,
+   "name": "Estêvão",
+   "p_start": 0.55,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 6,0,18,86,45,63; started R9 and R11, 45 R10"
+  },
+  {
+   "id": 14,
+   "name": "Eze",
+   "p_start": 0.45,
+   "p_start_gw": [
+    0.45,
+    0.45,
+    0.45,
+    0.45,
+    0.35,
+    0.3
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,45,79,0,21,69; 69 R11 start; Saka back GW16"
+  },
+  {
+   "id": 16,
+   "name": "Madueke",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.93,
+    0.92,
+    0.9,
+    0.75,
+    0.7
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,45,90,90,90,90; 4-start streak; tapers at GW16 on Saka dated return"
+  },
+  {
+   "id": 53,
+   "name": "Manzambi",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 85,71,65,65,77,59; flag cleared; 7-start streak",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 95,
+   "name": "O.Dango",
+   "p_start": 0.55,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 23,45,77,71,45,65; BRE rotation, 65 R11"
+  },
+  {
+   "id": 208,
+   "name": "Sarr",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 7,0,0,0,0,0; groin, expected back 29 Nov: back_gw 12; fringe"
+  },
+  {
+   "id": 481,
+   "name": "Anderson",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,13,90,90,90,90; 4-start streak R8-R11",
+   "overrides": {
+    "prior_weight": 0.45,
+    "bonus_per_start": 0.12
+   },
+   "reason": "role change: 25/26 prior is Forest attacking-mid role (16 bonus); at City he plays deeper, 0 bonus from 95 BPS in 5 starts"
+  },
+  {
+   "id": 515,
+   "name": "Maddison",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 16,68,50,0,0,63; 63 R11 start (C21 raise); Kudus/Fernandes ahead"
+  },
+  {
+   "id": 94,
+   "name": "Schade",
+   "p_start": 0.7,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 51,45,61,83,90,24; 24 R11 after three starts; pen2"
+  },
+  {
+   "id": 260,
+   "name": "Wilson",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 19,0,65,83,13,1; 13 R10, 1 R11"
+  },
+  {
+   "id": 557,
+   "name": "Tzolis",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,83,68,20; 20 R11 sub; Eze started R11"
+  },
+  {
+   "id": 239,
+   "name": "Garner",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,90,90,84; 11/11 starts"
+  },
+  {
+   "id": 335,
+   "name": "Stach",
+   "p_start": 0.3,
+   "p_start_gw": [
+    0.3,
+    0.35,
+    0.4,
+    0.4,
+    0.4,
+    0.4
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,24,25,0,4; 0/4 R10-R11 unflagged; ramp is a guess"
+  },
+  {
+   "id": 453,
+   "name": "Barnes",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,76,90,90,90; 11/11 starts"
+  },
+  {
+   "id": 454,
+   "name": "Elanga",
+   "p_start": 0.35,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 0,0,13,75,5,45; 45 R11, 5 R10"
+  },
+  {
+   "id": 628,
+   "name": "Allan",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 10,0,0,11,0,12; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 631,
+   "name": "Mbaye",
+   "p_start": 0.1,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 26,18,31,24,12,30; sub only",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 69,
+   "name": "Scott",
+   "p_start": 0.3,
+   "p_start_gw": [
+    0.3,
+    0.45,
+    0.55,
+    0.6,
+    0.6,
+    0.6
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,21; flag cleared, 21 R11 sub return; ramp is a guess"
+  },
+  {
+   "id": 70,
+   "name": "Kluivert",
+   "p_start": 0.65,
+   "p_start_gw": [
+    0.65,
+    0.6,
+    0.55,
+    0.5,
+    0.5,
+    0.5
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 0,28,62,67,67,68; started R9-R11; Scott back"
+  },
+  {
+   "id": 105,
+   "name": "Anthony",
+   "p_start": 0.5,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 84,76,28,18,0,80; 80 R11 start (C21 raise)"
+  },
+  {
+   "id": 121,
+   "name": "Mitoma",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.15,
+    0.3,
+    0.4,
+    0.5,
+    0.55
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 0,0,0,0,0,0; hamstring, expected back 2 Dec: back_gw 13; no minutes all season; ramp is a guess"
+  },
+  {
+   "id": 123,
+   "name": "Hinshelwood",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,19,45,18,12,23; sub minutes"
+  },
+  {
+   "id": 209,
+   "name": "Johnson",
+   "p_start": 0.3,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 65,5,71,10,17,21; sub R9-R11"
+  },
+  {
+   "id": 457,
+   "name": "J.Murphy",
+   "p_start": 0.55,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 58,0,90,14,90,45; 45 R11 after 90 R10"
+  },
+  {
+   "id": 618,
+   "name": "Goretzka",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,18,8,65,77,72; started R9-R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 122,
+   "name": "Minteh",
+   "p_start": 0.1,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,8,23; 23 R11 sub; fringe"
+  },
+  {
+   "id": 237,
+   "name": "Ndiaye",
+   "p_start": 0.9,
+   "p_start_gw": [
+    0.9,
+    0.88,
+    0.85,
+    0.8,
+    0.77,
+    0.75
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 55,90,68,78,90,77; 4-start streak; tapers on Semenyo guessed return"
+  },
+  {
+   "id": 336,
+   "name": "Okafor",
+   "p_start": 0.5,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 70,73,25,0,13,72; 72 R11 start (C21 raise)"
+  },
+  {
+   "id": 371,
+   "name": "Gravenberch",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.3,
+    0.4,
+    0.5,
+    0.55,
+    0.55
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 61,0,90,0,0,0; foot, unknown return date: GW12 0; ramp is a guess"
+  },
+  {
+   "id": 17,
+   "name": "Merino",
+   "p_start": 0.2,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 1,24,67,2,27,1; sub minutes"
+  },
+  {
+   "id": 43,
+   "name": "Tielemans",
+   "p_start": 0.6,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 58,83,45,0,65,64; started R10 and R11"
+  },
+  {
+   "id": 160,
+   "name": "Garnacho",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,3,0,0; fringe"
+  },
+  {
+   "id": 369,
+   "name": "Ngumoha",
+   "p_start": 0.45,
+   "p_start_gw": [
+    0.45,
+    0.25,
+    0.2,
+    0.2,
+    0.2,
+    0.2
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 15,38,13,23,14,77; 77 R11 start with Gakpo out; drops when Gakpo back GW13"
+  },
+  {
+   "id": 415,
+   "name": "Dorgu",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,24,64; 64 R11 start"
+  },
+  {
+   "id": 431,
+   "name": "Amad",
+   "p_start": 0.5,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 58,90,77,76,65,0; 0 R11 unflagged after 5 starts"
+  },
+  {
+   "id": 461,
+   "name": "Touré",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 31,34,0,3,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 482,
+   "name": "Hudson-Odoi",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 18,5,21,0,0,0; flag cleared; fringe"
+  },
+  {
+   "id": 542,
+   "name": "E.Le Fée",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 80,90,78,90,87,90; 11/11 starts; pen1"
+  },
+  {
+   "id": 514,
+   "name": "Tel",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.35,
+    0.5,
+    0.55,
+    0.55
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,3,88,87,42,0; ankle, expected back 6 Dec: back_gw 14, return day so GW14 low"
+  },
+  {
+   "id": 525,
+   "name": "Fernandes",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 1,19,90,90,64,90; 4 starts R8-R11"
+  },
+  {
+   "id": 45,
+   "name": "McGinn",
+   "p_start": 0.7,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,45,65,86,70,30; 30 R11; AVL rotation"
+  },
+  {
+   "id": 54,
+   "name": "Gomes",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 85,71,81,24,12,0; benched R9-R11"
+  },
+  {
+   "id": 86,
+   "name": "Lewis-Potter",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 66,76,77,90,58,73; 11/11 starts"
+  },
+  {
+   "id": 129,
+   "name": "Ayari",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 87,80,74,90,77,66; 10/10 starts in the last ten"
+  },
+  {
+   "id": 211,
+   "name": "Yeremy",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.92,
+    0.92,
+    0.92,
+    0.92,
+    0.92
+   ],
+   "uncertainty": "MED",
+   "notes": "mins R6-11 82,60,90,59,86,78; suspended until 2 Dec: back_gw 13; 10-start streak before ban"
+  },
+  {
+   "id": 242,
+   "name": "George",
+   "p_start": 0.75,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 24,35,90,90,89,45; 45 R11 after three 90s"
+  },
+  {
+   "id": 264,
+   "name": "Bobb",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 75,77,80,78,76,76; 11/11 starts"
+  },
+  {
+   "id": 268,
+   "name": "King",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 75,77,80,78,71,69; 11/11 starts"
+  },
+  {
+   "id": 405,
+   "name": "N.Gonzalez",
+   "p_start": 0.55,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,90,90,63,60,0; 0 R11 unflagged after 5 starts"
+  },
+  {
+   "id": 432,
+   "name": "Mainoo",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,0,0,32,90,86; started R10 and R11"
+  },
+  {
+   "id": 459,
+   "name": "L.Miley",
+   "p_start": 0.65,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 58,90,0,0,29,90; 90 R11 start"
+  },
+  {
+   "id": 483,
+   "name": "Ndoye",
+   "p_start": 0.8,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 71,72,68,64,25,45; 10 starts; 45 R11"
+  },
+  {
+   "id": 486,
+   "name": "McAtee",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,84,90,90,64,71; 11/11 starts"
+  },
+  {
+   "id": 591,
+   "name": "Enciso",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 70,77,85,90,90,90; 4-start streak R8-R11"
+  },
+  {
+   "id": 616,
+   "name": "Bouaddi",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 10,90,0,54,0,84; 84 R11 start (C21 raise)",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 639,
+   "name": "Andrés",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,90,53,63,45,90; flag cleared; 90 R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 642,
+   "name": "Thomas",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 85,67,0,0,0,45; 45 R11 after 0 R8-R10",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 652,
+   "name": "Azeez",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; no minutes; fringe"
+  },
+  {
+   "id": 655,
+   "name": "Gboho",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,71,72,69; started R9-R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 97,
+   "name": "Jensen",
+   "p_start": 0.4,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 23,45,90,61,31,16; BRE midfield rotation"
+  },
+  {
+   "id": 126,
+   "name": "O'Riley",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 210,
+   "name": "Wharton",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,87,90,90; 11/11 starts"
+  },
+  {
+   "id": 261,
+   "name": "Iwobi",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 86,90,73,74,90,69; 11/11 starts"
+  },
+  {
+   "id": 315,
+   "name": "Fatawu",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,19,72,69,25,34; IPS wide rotation"
+  },
+  {
+   "id": 318,
+   "name": "Philogene",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 62,0,60,68,53,0; 0 R11 unflagged"
+  },
+  {
+   "id": 372,
+   "name": "Mac Allister",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 90,90,90,90,90,71; 6 straight starts"
+  },
+  {
+   "id": 430,
+   "name": "Mount",
+   "p_start": 0.2,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,16,90,24,24,25; sub minutes"
+  },
+  {
+   "id": 458,
+   "name": "Joelinton",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.25,
+    0.45,
+    0.6,
+    0.65,
+    0.7
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 31,89,84,74,0,0; unspecified injury, unknown return date: GW12 0; ramp is a guess"
+  },
+  {
+   "id": 516,
+   "name": "Bentancur",
+   "p_start": 0.2,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 11,0,0,0,25,0; sub minutes"
+  },
+  {
+   "id": 544,
+   "name": "Xhaka",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.3,
+    0.55,
+    0.7,
+    0.8,
+    0.85
+   ],
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,90,3,0; calf, unknown return date: GW12 0; ramp is a guess"
+  },
+  {
+   "id": 565,
+   "name": "M.Sangaré",
+   "p_start": 0.5,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 38,45,90,61,58,8; 8 R11; BRE midfield rotation",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 646,
+   "name": "Fofana",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 56,0,0,15,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 647,
+   "name": "Osorio",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,27,13,30,1; sub only",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 7,
+   "name": "Lewis-Skelly",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 62,0,67,28,0,20; 20 R11 sub"
+  },
+  {
+   "id": 20,
+   "name": "Dowman",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,10,0,0,0; ban served; fringe"
+  },
+  {
+   "id": 42,
+   "name": "Guessand",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,11; fringe"
+  },
+  {
+   "id": 96,
+   "name": "Damsgaard",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,13,28,28,0,90; 90 R11 start (C21 raise)"
+  },
+  {
+   "id": 159,
+   "name": "Caicedo",
+   "p_start": 0.85,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 71,90,90,86,90,21; 21 R11 unflagged after 5 starts"
+  },
+  {
+   "id": 161,
+   "name": "Lavia",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 18,1,0,90,90,90; 3 straight 90s"
+  },
+  {
+   "id": 164,
+   "name": "Quenda",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,1,71,1,11,17; sub minutes",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 186,
+   "name": "Mason-Clark",
+   "p_start": 0.08,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 60,12,23,0,0,0; knee 75%; dropped",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 188,
+   "name": "Torp",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 7,0,0,82,85,70; started R9-R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 190,
+   "name": "Tchaouna",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,4,0; fringe"
+  },
+  {
+   "id": 241,
+   "name": "McNeil",
+   "p_start": 0.75,
+   "p_start_gw": [
+    0.75,
+    0.45,
+    0.45,
+    0.45,
+    0.45,
+    0.45
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 1,45,62,76,3,88; 88 R11 start; Yeremy suspended GW12 then back"
+  },
+  {
+   "id": 245,
+   "name": "Dibling",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 4,0,18,0,72,0; 0 R11"
+  },
+  {
+   "id": 247,
+   "name": "Hackney",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 12,0,16,1,17,21; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 286,
+   "name": "Belloumi",
+   "p_start": 0.85,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 26,90,85,90,0,90; flag cleared; 90 R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 338,
+   "name": "Ampadu",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,90,90,90; 11/11 starts"
+  },
+  {
+   "id": 370,
+   "name": "Chiesa",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 2,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 406,
+   "name": "Kovačić",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,49,0,0,0,0; fringe"
+  },
+  {
+   "id": 455,
+   "name": "Tonali",
+   "p_start": 0.65,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,90,90,0; 0 R11 unflagged after 10 starts; Gallagher started"
+  },
+  {
+   "id": 519,
+   "name": "Gallagher",
+   "p_start": 0.5,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 73,21,39,24,25,90; 90 R11 start"
+  },
+  {
+   "id": 520,
+   "name": "Bergvall",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 65,0,0,0,0,26; flag cleared; 26 R11 sub"
+  },
+  {
+   "id": 543,
+   "name": "Diarra",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.03,
+    0.05,
+    0.05,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,31,11,0,0,0; muscular, unknown return date: GW12 0; fringe"
+  },
+  {
+   "id": 562,
+   "name": "Maeda",
+   "p_start": 0.5,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 80,70,17,20,64,55; IPS rotation, 55 R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 568,
+   "name": "Barco",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,3,0,0; fringe"
+  },
+  {
+   "id": 19,
+   "name": "Zubimendi",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.03,
+    0.05,
+    0.05,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,10,0,1,0; hamstring, unknown return date: GW12 0; fringe"
+  },
+  {
+   "id": 262,
+   "name": "Smith Rowe",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 3,0,0,0,0,0; hip, expected back 29 Nov: back_gw 12; fringe"
+  },
+  {
+   "id": 263,
+   "name": "Kevin",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 14,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 313,
+   "name": "Clarke",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 27,1,29,21,37,34; sub minutes; pen1"
+  },
+  {
+   "id": 337,
+   "name": "Aaronson",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 19,0,64,6,0,17; sub minutes"
+  },
+  {
+   "id": 549,
+   "name": "Talbi",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,11,33,87,90; started R10 and R11"
+  },
+  {
+   "id": 570,
+   "name": "Palacios",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,5,16,11,18,7; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 584,
+   "name": "Hamer",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,12,4,0,4,19; fringe"
+  },
+  {
+   "id": 127,
+   "name": "Gomez",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 87,90,90,83,90,79; 11/11 starts"
+  },
+  {
+   "id": 46,
+   "name": "Barkley",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 4,18,24,11,19,17; sub only"
+  },
+  {
+   "id": 47,
+   "name": "Kamara",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,78,90,90; 11/11 starts"
+  },
+  {
+   "id": 73,
+   "name": "Adams",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 90,88,90,90,90,68; 9-start streak"
+  },
+  {
+   "id": 75,
+   "name": "Christie",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 72,90,15,67,66,68; started R9-R11"
+  },
+  {
+   "id": 98,
+   "name": "Janelt",
+   "p_start": 0.93,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,0,90,90,81; 3-start streak R9-R11"
+  },
+  {
+   "id": 100,
+   "name": "Carvalho",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,9; 9 R11; fringe"
+  },
+  {
+   "id": 183,
+   "name": "Rudoni",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 82,86,90,90,85,90; 11-start streak; pens",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 214,
+   "name": "Kamada",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 89,80,90,87,90,90; 11/11 starts"
+  },
+  {
+   "id": 240,
+   "name": "Iroegbunam",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.3,
+    0.5,
+    0.6,
+    0.65,
+    0.7
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 25,45,71,76,74,44; hamstring, unknown return date: GW12 0; ramp is a guess"
+  },
+  {
+   "id": 244,
+   "name": "Armstrong",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 77,84,90,90,72,90; 11/11 starts"
+  },
+  {
+   "id": 340,
+   "name": "Gelhardt",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.03,
+    0.05,
+    0.05,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 64,22,4,1,30,0; thigh, unknown return date: GW12 0; fringe"
+  },
+  {
+   "id": 344,
+   "name": "Gruev",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,1,0; fringe"
+  },
+  {
+   "id": 381,
+   "name": "Koumas",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 74,11,13,9,1,5; sub only",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 460,
+   "name": "Willock",
+   "p_start": 0.7,
+   "p_start_gw": [
+    0.7,
+    0.65,
+    0.6,
+    0.55,
+    0.55,
+    0.55
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 58,55,76,63,29,82; 82 R11; Joelinton out (guessed return)"
+  },
+  {
+   "id": 551,
+   "name": "N.Angulo",
+   "p_start": 0.35,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 72,0,78,56,2,13; 2/13 R10-R11"
+  },
+  {
+   "id": 580,
+   "name": "Charles",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 70,90,90,90,90,90; 8-start streak",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 617,
+   "name": "Cho",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,25,30,59,45; started R10, 45 R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 619,
+   "name": "Palacios",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 27,90,90,90,90,55; 55 R11 after four 90s",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 635,
+   "name": "Larsson",
+   "p_start": 0.1,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 3,0,62,3,0,20; sub only",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 636,
+   "name": "Ángel",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 19,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 644,
+   "name": "Timber",
+   "p_start": 0.75,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,45,0,0,59,72; started R10 and R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 645,
+   "name": "Mouzakitis",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,15,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 35,
+   "name": "Bogarde",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 52,
+   "name": "Alysson",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 4,45,58,65,70,90; 4 starts R8-R11"
+  },
+  {
+   "id": 71,
+   "name": "Cook",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 17,61,74,22,23,21; sub R9-R11"
+  },
+  {
+   "id": 74,
+   "name": "Brooks",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 45,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 101,
+   "name": "Henderson",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 90,90,90,0,86,68; started R10 and R11"
+  },
+  {
+   "id": 131,
+   "name": "Baleba",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.25,
+    0.4,
+    0.5,
+    0.55,
+    0.55
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 31,73,71,57,0,0; hamstring, unknown return date: GW12 0; ramp is a guess"
+  },
+  {
+   "id": 246,
+   "name": "Röhl",
+   "p_start": 0.93,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,90,90,90,72,68; 5-start streak"
+  },
+  {
+   "id": 265,
+   "name": "Berge",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 90,90,27,90,90,90; 3-start streak R9-R11"
+  },
+  {
+   "id": 266,
+   "name": "Cairney",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,12,9,15,0,7; flag cleared; fringe"
+  },
+  {
+   "id": 267,
+   "name": "Lukić",
+   "p_start": 0.45,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,0,0,0,0,90; 90 R11 start (C21 raise)"
+  },
+  {
+   "id": 310,
+   "name": "Matusiwa",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,19,5,20,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 343,
+   "name": "James",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,64,0,0; Stach/Longstaff ahead"
+  },
+  {
+   "id": 345,
+   "name": "Tanaka",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 70,80,88,64,76,85; 9-start streak"
+  },
+  {
+   "id": 434,
+   "name": "J.Fletcher",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 435,
+   "name": "Lacey",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,12,0,24,0; fringe"
+  },
+  {
+   "id": 522,
+   "name": "Gray",
+   "p_start": 0.6,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 90,90,90,45,90,1; 1 R11 unflagged; TOT midfield rotation"
+  },
+  {
+   "id": 550,
+   "name": "Jocelin.T",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 17,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 576,
+   "name": "Stroud",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 26,0,90,59,74,67; started R8-R11",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 589,
+   "name": "Gourna-Douath",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,90,45; 90 R10, 45 R11"
+  },
+  {
+   "id": 595,
+   "name": "Gozo",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 600,
+   "name": "Osman",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,1; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 648,
+   "name": "Bahoya",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 4,0,0,6,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 668,
+   "name": "Tutierov",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 -,58,25,0,0,0; 0 R9-R11; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 21,
+   "name": "Nørgaard",
+   "p_start": 0.03,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 0,5,0,0,0,5; fringe"
+  },
+  {
+   "id": 72,
+   "name": "Gannon-Doak",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 45,1,27,0,0,1; fringe"
+  },
+  {
+   "id": 77,
+   "name": "Adli",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,11,3,2,5,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 103,
+   "name": "Dasilva",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fitness, expected back 5 Dec: back_gw 14; fringe"
+  },
+  {
+   "id": 104,
+   "name": "Onyeka",
+   "p_start": 0.1,
+   "uncertainty": "MED",
+   "notes": "mins R6-11 12,30,23,0,0,19; flag cleared; 19 R11 sub"
+  },
+  {
+   "id": 135,
+   "name": "Yohanna",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.02
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; unspecified injury, unknown return date: GW12 0; fringe"
+  },
+  {
+   "id": 184,
+   "name": "Grimes",
+   "p_start": 0.6,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 82,90,90,7,4,70; 70 R11 start after two sub rounds; pen4"
+  },
+  {
+   "id": 185,
+   "name": "Sakamoto",
+   "p_start": 0.93,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 29,77,85,90,86,90; 5-start streak",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 213,
+   "name": "Lerma",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 71,37,0,2,90,17; 17 R11"
+  },
+  {
+   "id": 218,
+   "name": "Doucouré",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 243,
+   "name": "Alcaraz",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 4,0,4,0,1,0; fringe"
+  },
+  {
+   "id": 292,
+   "name": "Ömür",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 309,
+   "name": "Núñez",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 324,
+   "name": "Mehmeti",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 339,
+   "name": "Longstaff",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,9,1,25,90,90; started R10 and R11"
+  },
+  {
+   "id": 374,
+   "name": "Endo",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 375,
+   "name": "Nyoni",
+   "p_start": 0.2,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 24,58,25,57,21,18; sub minutes"
+  },
+  {
+   "id": 456,
+   "name": "J.Ramsey",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,13,15,0,45; 45 R11"
+  },
+  {
+   "id": 462,
+   "name": "Steur",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,5,26,73,45; started R10, 45 R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 487,
+   "name": "Dominguez",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,73,0,0,0,0; muscular, expected back 30 Dec: back_gw >17, out all window"
+  },
+  {
+   "id": 488,
+   "name": "I.Sangaré",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 24,16,0,0,11,0; fringe"
+  },
+  {
+   "id": 545,
+   "name": "Sadiki",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 90,90,90,74,90,90; 11/11 starts"
+  },
+  {
+   "id": 548,
+   "name": "Rigg",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,64,90,56,2,0; 2/0 R10-R11"
+  },
+  {
+   "id": 559,
+   "name": "Bamba",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 571,
+   "name": "Florentino",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 62,70,84,69,84,34; 6 starts R6-R11, 34 R11",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 574,
+   "name": "Hjertø-Dahl",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,0,0,0,0,22; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 575,
+   "name": "Yirenkyi",
+   "p_start": 0.6,
+   "p_start_gw": [
+    0.6,
+    0.8,
+    0.85,
+    0.85,
+    0.85,
+    0.85
+   ],
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 77,59,66,90,90,0; unspecified 75%, 0 R11: GW12 capped",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 102,
+   "name": "Yarmoliuk",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 66,52,0,0,45,73; 73 R11 start (C21 raise)"
+  },
+  {
+   "id": 162,
+   "name": "Andrey Santos",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R6-11 0,90,90,65,0,3; 0/3 R10-R11"
+  },
+  {
+   "id": 41,
+   "name": "Buendía",
+   "p_start": 0.4,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 63,71,24,24,0,59; 59 R11 start after benching R8-R10 (C21 raise); pen2"
+  },
+  {
+   "id": 558,
+   "name": "Schlager",
+   "p_start": 0.75,
+   "uncertainty": "LOW",
+   "notes": "mins R6-11 65,90,90,45,90,45; 45 R11; NFO midfield rotation",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  }
+ ]
+}
