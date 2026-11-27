@@ -44,7 +44,7 @@ from fpl.store import SnapshotStore
 DECISIONS_ROOT = Path("data/decisions")
 ANALYSIS_ROOT = Path("data/analysis")
 SQUAD_SIZE = 15
-RELAYED = "relayed"
+SELL_BASES = ("relayed", "reconstructed")
 TIE_BREAK_LABEL = "tie-break move:"
 TIE_GROUP_LABEL = "tie-break group:"
 UNVERIFIED = "now_cost — unverified"
@@ -58,7 +58,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help=f"the squad's STATE block (default: the latest "
                              f"{DECISIONS_ROOT}/gw{{M}}/final.md with M < N)")
     parser.add_argument("--sell", type=_sell_list,
-                        help="selling prices from my-team, ID:£m,... covering all 15 ids")
+                        help="selling prices, ID:£m,... covering all 15 ids; needs --sell-basis")
+    parser.add_argument("--sell-basis", choices=SELL_BASES,
+                        help="where the --sell prices came from: relayed = each read from "
+                             "my-team; reconstructed = any of them worked out by hand")
     parser.add_argument("--bank", type=float, help="bank in £m (default: the STATE bank)")
     parser.add_argument("--free-transfers", type=int,
                         help="free transfers this deadline (default: the STATE's banked count)")
@@ -113,6 +116,8 @@ def _market(args: argparse.Namespace, bank: float, free: int, squad: list[int],
     bank_tenths = round((args.bank if args.bank is not None else bank) * 10)
     free_transfers = args.free_transfers if args.free_transfers is not None else free
     if args.sell is None:
+        if args.sell_basis is not None:
+            raise ValueError("--sell-basis labels a --sell list; pass both or neither")
         return Market({pid: blend[pid].price for pid in squad}, bank_tenths, free_transfers,
                       UNVERIFIED)
     if set(args.sell) != set(squad):
@@ -120,7 +125,10 @@ def _market(args: argparse.Namespace, bank: float, free: int, squad: list[int],
         extra = sorted(set(args.sell) - set(squad))
         raise ValueError(f"--sell must cover all {SQUAD_SIZE} squad ids or none "
                          f"(missing {missing}, not in the squad {extra})")
-    return Market(dict(args.sell), bank_tenths, free_transfers, RELAYED)
+    if args.sell_basis is None:
+        raise ValueError(f"--sell needs --sell-basis {'|'.join(SELL_BASES)}: relayed when "
+                         f"every price was read from my-team, else reconstructed")
+    return Market(dict(args.sell), bank_tenths, free_transfers, args.sell_basis)
 
 
 def _sell_list(raw: str) -> dict[int, int]:

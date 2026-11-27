@@ -492,8 +492,12 @@ it is code.
   figure is printed on both.
 - **Pool:** players in both readings whose status is `a` or `d`.
 - **Money:** integer tenths. A purchase costs `now_cost`. A sale earns the
-  relayed selling price (`--sell`); without it, `now_cost`, labelled
-  unverified. A legal squad is 2/5/5/3, at most 3 per club, bank ≥ 0.
+  selling price given with `--sell`; without it, `now_cost`, labelled
+  unverified. A `--sell` list must say where its prices came from with
+  `--sell-basis`: `relayed` when every price was read from `my-team`,
+  `reconstructed` when any was worked out by hand (purchase prices and the
+  half-rise rule). The report prints that label. A legal squad is 2/5/5/3, at
+  most 3 per club, bank ≥ 0.
 - **Move marginal:** the plan's objective minus the objective of the plan
   with that one pair undone.
 - **Gates:** a free move needs blend ≥ 2.0 and prior-only ≥ 0; a hit needs

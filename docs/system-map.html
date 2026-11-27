@@ -1399,10 +1399,10 @@ footer { font-size: 13px; color: var(--muted); }
    "agents/squad-optimizer.md"
   ],
   "commands": [
-   "uv run python -m fpl objective --gw 11 --sell 411:15.6,379:9.1,4:8.0,427:7.9,68:6.3,453:6.0,8:5.9,249:5.6,542:5.7,60:5.5,112:5.0,127:5.0,385:5.0,332:4.5,496:4.4 --bank 0.1 --free-transfers 3 --top 40",
-   "uv run python -m fpl objective --gw 11 --sell <list> --bank 0.1 --free-transfers 3 --moves 8:115 --top 10",
-   "uv run python -m fpl objective --gw 11 --sell <list> --bank 0.1 --free-transfers 3 --moves none",
-   "uv run python -m fpl objective --gw 11 --sell <list> --bank 0.1 --free-transfers 3 --chip freehit --moves <out:in,…>"
+   "uv run python -m fpl objective --gw 11 --sell 411:15.6,379:9.1,4:8.0,427:7.9,68:6.3,453:6.0,8:5.9,249:5.6,542:5.7,60:5.5,112:5.0,127:5.0,385:5.0,332:4.5,496:4.4 --sell-basis reconstructed --bank 0.1 --free-transfers 3 --top 40",
+   "uv run python -m fpl objective --gw 11 --sell <list> --sell-basis reconstructed --bank 0.1 --free-transfers 3 --moves 8:115 --top 10",
+   "uv run python -m fpl objective --gw 11 --sell <list> --sell-basis reconstructed --bank 0.1 --free-transfers 3 --moves none",
+   "uv run python -m fpl objective --gw 11 --sell <list> --sell-basis reconstructed --bank 0.1 --free-transfers 3 --chip freehit --moves <out:in,…>"
   ],
   "example": {
    "title": "Calafiori → De Cuyper, GW11",
@@ -1527,7 +1527,7 @@ footer { font-size: 13px; color: var(--muted); }
    "agents/red-team-reviewer.md"
   ],
   "commands": [
-   "uv run python -m fpl objective --gw 11 --sell <proposal list> --bank 0.1 --free-transfers 3 --moves 8:115",
+   "uv run python -m fpl objective --gw 11 --sell <proposal list> --sell-basis reconstructed --bank 0.1 --free-transfers 3 --moves 8:115",
    "uv run python -m fpl ep --gw 11 --position DEF --prior-weight 1.0 --out <scratch>/players-DEF-prior.json",
    "uv run python -m fpl final-check --gw 11 --proposal data/decisions/gw11/squad-proposal.md"
   ],

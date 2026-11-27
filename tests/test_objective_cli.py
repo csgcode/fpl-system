@@ -158,13 +158,41 @@ def test_moves_none_grades_banking(repo, capsys):
     assert "further free move passes" in capsys.readouterr().out
 
 
+SELLS = ",".join(f"{pid}:5.0" for pid in range(1, 16))
+
+
 def test_relayed_sells_must_cover_the_whole_squad(repo, capsys):
-    sells = ",".join(f"{pid}:5.0" for pid in range(1, 16))
-    assert run("--sell", sells, "--bank", "0.5", "--free-transfers", "2") == 0
+    assert run("--sell", SELLS, "--sell-basis", "relayed", "--bank", "0.5",
+               "--free-transfers", "2") == 0
     out = capsys.readouterr().out
     assert "sell basis: relayed (Σ sell 75.0 + bank 0.5 = 75.5)" in out
-    assert run("--sell", "1:5.0,2:5.0") == 1
+    assert run("--sell", "1:5.0,2:5.0", "--sell-basis", "relayed") == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_a_reconstructed_sell_list_prints_as_reconstructed(repo, capsys):
+    assert run("--sell", SELLS, "--sell-basis", "reconstructed", "--bank", "0.5") == 0
+    assert "sell basis: reconstructed (Σ sell 75.0 + bank 0.5 = 75.5)" \
+        in capsys.readouterr().out
+    assert run("--sell", SELLS, "--sell-basis", "reconstructed", "--format", "json") == 0
+    assert json.loads(capsys.readouterr().out)["sell_basis"] == "reconstructed"
+
+
+def test_a_sell_list_must_state_its_basis(repo, capsys):
+    assert run("--sell", SELLS) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "--sell-basis relayed|reconstructed" in err
+
+
+def test_a_sell_basis_without_a_sell_list_is_an_error(repo, capsys):
+    assert run("--sell-basis", "relayed") == 1
+    assert "--sell-basis" in capsys.readouterr().err
+
+
+def test_optimizer_spec_states_the_sell_basis():
+    spec = Path(__file__).resolve().parents[1] / "agents" / "squad-optimizer.md"
+    text = " ".join(spec.read_text(encoding="utf-8").split())
+    assert "--sell-basis relayed" in text and "--sell-basis reconstructed" in text
 
 
 def test_an_illegal_move_is_an_error_naming_it(repo, capsys):

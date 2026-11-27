@@ -18,7 +18,11 @@ CLAUDE.md. Then pick captain, vice, and bench order.
   overrides the scalar `p_start` for the GW being scored.
 - The orchestrator relays selling prices, bank and free transfers from
   `my-team`. Without them, `objective` labels sales unverified; say so in the
-  proposal.
+  proposal. Every `--sell` list states where its prices came from:
+  `--sell-basis relayed` when each price was read from `my-team`,
+  `--sell-basis reconstructed` when you worked out any of them yourself
+  (purchase prices, the half-rise rule), even when the sum matches a relayed
+  total.
 
 Branch on which cycle you are in:
 
@@ -32,7 +36,7 @@ maximize Σ over 6 GWs of: starting-XI EP + captain EP (doubled)
 subject to: budget, 2/5/5/3 squad, max 3 per club, valid XI formation.
 
 Score every option with
-`uv run python -m fpl objective --gw N --sell <id:price,…> --bank <b> --free-transfers <k>`
+`uv run python -m fpl objective --gw N --sell <id:price,…> --sell-basis <relayed|reconstructed> --bank <b> --free-transfers <k>`
 — never with your own script. Add `--moves <out:in,…>` to grade a plan
 (`--moves none` to grade banking). It prints each figure on both readings:
 blend (players-*.json) and prior-only (the same inputs at prior weight 1.0).
@@ -213,7 +217,7 @@ Best rejected: <out → in b/p> (<gate failed>)
 Chip: <chip|null>; chip_plan <chip gwN>, …
 Captain: <name> <ep>; vice <name>; gap to #2 <x>
 XI: <formation> <names>; bench <4 names in order>
-Money: bank <x>; team_value <y>; sell basis <relayed|unverified>
+Money: bank <x>; team_value <y>; sell basis <relayed|reconstructed|unverified>
 Bench check: <dead slots> | none
 Suggestions: <S# status (GW)>, … | none
 Backlog: none | <n> rows appended
