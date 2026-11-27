@@ -58,7 +58,9 @@ or any other part of an earlier `fixtures.md`; outside GW1, do not read
   that table, never a subset.
 - `## Promoted clubs` — each promoted club's ratings are an ASSUMPTION with
   uncertainty HIGH. The promoted-club band stays on its rows until a retro
-  correction releases it; releasing it is not A2's decision.
+  correction releases it; releasing it is not A2's decision. C4/C12's
+  selection rule is the optimizer's band-low test (agents/squad-optimizer.md
+  § Promoted-club band): point to it, never restate it as a largest-term rule.
 - `## FDR vs model` — every club whose FDR rank is 5 or more places away from
   its ATT rank or its CS rank, with the reason they differ.
 - `## Swings` — the top 5 rows of the Swings table, written as "Club X turns

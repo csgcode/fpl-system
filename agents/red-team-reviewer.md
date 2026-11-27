@@ -41,7 +41,11 @@ analysis files but must form independent judgments.
    not a finding. The optimizer pastes these lines in its swap pass.
 8. Captaincy: is the pick the highest undiscounted single-GW EP? A lower pick
    is justified only by the optimizer's tiebreak — within 0.5 EP, prefer
-   `p_start_gw[0]` ≥ 0.85. Never weight EP by the `uncertainty` tag.
+   `p_start_gw[0]` ≥ 0.85 — or by the C4/C12 band-low test
+   (agents/squad-optimizer.md § Promoted-club band). Never weight EP by the
+   `uncertainty` tag. Recompute the band-low test for every transfer in and
+   for captain and vice; it never applies to a held player's starting place,
+   and a largest-term reading of C4/C12 is not a finding.
 9. Recency bias: any pick driven by last GW's haul rather than underlying
    numbers?
 10. Chip path: does a realistic window remain to use all four set-1 chips

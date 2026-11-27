@@ -74,6 +74,30 @@ passing the free gate.
 
 Never transfer for one good fixture what the ticker says turns bad in two.
 
+## Promoted-club band (C4/C12)
+A promoted club's ratings are assumed, so its fixtures carry a ±15pp band on
+P(CS): `band: true` on the club's row in fixtures.json, listed in the
+`## Promoted band` table of fixtures-tables.md. C4/C12 is applied as one
+test, the band-low test, and only to the decisions it can still change:
+transfers in, captain and vice. A held player starts on EP order whatever
+the band; name his banded weeks in the proposal as accepted risk.
+
+Band-low drop of a player in a banded gameweek k:
+`cs_pts × min(0.15, p_cs) × p_start_gw[k]`, with cs_pts 4 for GKP and DEF,
+1 for MID, 0 for FWD. It treats P60 as 1, so it never understates the drop.
+This is the one figure you compute yourself; show each banded week's p_cs,
+p_start_gw and drop.
+
+- Transfer in: subtract the incoming player's summed band-low drop over the
+  window from the move's blend and prior-only gains. The move must still pass
+  the transfer rule; if it does not, it fails C4/C12.
+- Captain and vice: rank on GW-N EP minus the GW-N band-low drop. This
+  ranking replaces the undiscounted one in § Captaincy only when the two
+  differ.
+
+There is no largest-term test: whether a banded clean-sheet term exceeds the
+appearance, DefCon or saves term is not the rule.
+
 Tie-break: `objective`'s greedy reference already prefers the steadier
 incoming player when two singles with the same outgoing player are within 0.5
 blend EP6, and a plan that departs from it fails. Its `tie-break move:` line
