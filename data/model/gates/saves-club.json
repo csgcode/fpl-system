@@ -56,8 +56,8 @@
   "7": "bacd40409de5da26fc33596bb46528033096cca3"
  },
  "code": {
-  "head": "32363d4142387c1f9604aaa842bbbc47538802a7",
-  "dirty": true
+  "head": "3fca2dd5357c55a1000450622a9a9b28551fe892",
+  "dirty": false
  },
  "baseline_config": {
   "blend_k": 600.0,
@@ -562,7 +562,7 @@
   "ci: upper +0.001 ≥ 0",
   "effect: ΔMAE −0.0003 > −0.01"
  ],
- "recorded_at": "2026-11-27T16:49:23+00:00",
+ "recorded_at": "2026-11-27T17:02:06+00:00",
  "baseline": {
   "label": "baseline",
   "overrides": {},

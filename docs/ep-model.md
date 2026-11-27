@@ -739,6 +739,9 @@ below is generated from them by `fpl gates --render`; do not edit it by hand.
 | saves-club | model | 3-7 | — | — | −0.0003 | [−0.001, +0.001] | +0.183→+0.184 | 4/5 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0003 > −0.01 |
 | p4 | calibration | 3-7 | — | — | — | — | — | — | — | p4 skill GKP +0.160 (starters +0.0201), DEF +0.095 (starters −0.0001), MID +0.094 (starters −0.0027), FWD +0.156 (starters +0.0147) |
 | persistence | persistence | 1-7 | — | — | — | — | — | — | not significant | window 3: n 711, slope +0.034 [−0.095, +0.162], r +0.020; window 1: n 1098, slope +0.007 [−0.046, +0.060], r +0.007; window 2: n 805, slope +0.018 [−0.083, +0.119], r +0.013 |
+| persistence-gw11 | persistence | 1-11 | — | — | — | — | — | — | not significant | window 3: n 1390, slope +0.036 [−0.047, +0.119], r +0.022; window 1: n 1817, slope +0.026 [−0.015, +0.066], r +0.026; window 2: n 1417, slope +0.017 [−0.051, +0.085], r +0.012 |
+| recency-gw11 | model | 3-11 | half_life_matches=none,2,3,4,6; opponent_adjust=false,true | — | −0.0016 | [−0.004, +0.001] | +0.195→+0.199 | 6/9 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
+| recency-halflife-gw11 | model | 3-11 | half_life_matches=none,1,2,3,4,6 | — | −0.0010 | [−0.005, +0.003] | +0.195→+0.199 | 6/9 | FAIL | ci: upper +0.003 ≥ 0; effect: ΔMAE −0.0010 > −0.01; rounds: won 6 of 9, need 8 |
 | combined | combined | 3-7 | — | ships baseline (no passing entries) | — | — | — | — | — | — |
 <!-- gates:end -->
 
