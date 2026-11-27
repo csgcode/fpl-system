@@ -34,6 +34,7 @@ Rates = tuple[float, float, float, float, float]
 # -YYYYMMDD snapshot suffix, so an unlisted model refuses instead of silently
 # taking an older sibling's price.
 PRICES: dict[str, Rates] = {
+    "claude-fable-5-2": (8.0, 40.0, 10.0, 16.0, 0.2),
     "claude-fable-5-1": (10.0, 50.0, 12.5, 20.0, 0.25),
     "claude-fable-5": (10.0, 50.0, 12.5, 20.0, 1.0),
     "claude-opus-5-5": (4.0, 20.0, 5.0, 8.0, 0.2),

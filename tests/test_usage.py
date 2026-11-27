@@ -237,6 +237,9 @@ def test_subagent_attributed_by_spawn_not_by_its_own_timestamps(root: Path) -> N
 @pytest.mark.parametrize(
     ("model", "use", "expected"),
     [
+        # Fable 5.2: input $8, output $40, cache write 5m $10 / 1h $16, cache read $0.20
+        ("claude-fable-5-2", usage(inp=1_000_000, out=1_000_000, cw5=1_000_000, cw1=1_000_000, cr=1_000_000), 8 + 40 + 10 + 16 + 0.2),
+        ("claude-fable-5-2-20261101", usage(inp=1_000_000, out=1_000_000, cw5=1_000_000, cw1=1_000_000, cr=1_000_000), 8 + 40 + 10 + 16 + 0.2),
         # Fable 5.1: 1M cache read = $0.25
         ("claude-fable-5-1", usage(inp=1_000_000, out=1_000_000, cw5=1_000_000, cw1=1_000_000, cr=1_000_000), 10 + 50 + 12.5 + 20 + 0.25),
         # Fable 5: cache read at the usual 0.1x
