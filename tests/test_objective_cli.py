@@ -10,7 +10,7 @@ import pytest
 
 from fpl import objective
 from fpl.__main__ import main
-from fpl.objective_report import TIE_BREAK_LABEL, TIE_GROUP_LABEL
+from fpl.objective_report import LINKED_LABEL, TIE_BREAK_LABEL, TIE_GROUP_LABEL, UNLOCK_LABEL
 from fpl.store import SnapshotStore
 from tests.factories import bootstrap_payload, event_payload, player_payload, team_payload
 from tests.test_plan_cli import state_block
@@ -25,14 +25,18 @@ PRICE = {16: 55, 17: 50, 18: 55}
 
 
 TWIN = 18
+CHEAP = 19
 
 
-def seed(root, *, twin=False):
-    """`twin` adds P18, a MID with P16's price, start chance and fixtures."""
+def seed(root, *, twin=False, cheap=False):
+    """`twin` adds P18, a MID with P16's price, start chance and fixtures;
+    `cheap` adds P19, a £4.5m forward."""
     store = SnapshotStore(root / "data" / "raw")
-    layout = {**LAYOUT, TWIN: 3} if twin else LAYOUT
+    layout = {**LAYOUT, TWIN: 3} if twin else dict(LAYOUT)
+    if cheap:
+        layout[CHEAP] = 4
     players = [player_payload(id=pid, web_name=f"P{pid}", team=pid % 6 + 1, element_type=pos,
-                              now_cost=PRICE.get(pid, 50))
+                              now_cost=45 if pid == CHEAP else PRICE.get(pid, 50))
                for pid, pos in layout.items()]
     teams = [team_payload(id=i + 1, short_name=name) for i, name in enumerate(CLUBS)]
     store.save(GW, "bootstrap", bootstrap_payload(
@@ -71,6 +75,14 @@ def seed(root, *, twin=False):
 @pytest.fixture
 def repo(tmp_path, monkeypatch, capsys):
     seed(tmp_path)
+    capsys.readouterr()
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def cheap(tmp_path, monkeypatch, capsys):
+    seed(tmp_path, cheap=True)
     capsys.readouterr()
     monkeypatch.chdir(tmp_path)
     return tmp_path
@@ -311,3 +323,43 @@ def test_optimizer_spec_stops_on_the_model_version_refusal():
 def test_red_team_spec_quotes_the_tie_group_label():
     spec = Path(__file__).resolve().parents[1] / "agents" / "red-team-reviewer.md"
     assert TIE_GROUP_LABEL in spec.read_text(encoding="utf-8")
+
+
+def test_bank_unlock_names_the_extra_bank_a_blocked_move_needs(repo, capsys):
+    assert run("--bank", "0") == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    head = next(i for i, line in enumerate(lines) if line.startswith(f"{UNLOCK_LABEL}:"))
+    assert lines[head + 1].startswith("  1 | +£0.5m | P8 → P16 | +")
+    assert head < next(i for i, line in enumerate(lines) if line.startswith("verdict:"))
+
+
+def test_linked_pairs_print_an_upgrade_and_the_sale_that_pays_for_it(cheap, capsys):
+    assert run("--bank", "0") == 0
+    lines = capsys.readouterr().out.splitlines()
+    head = next(i for i, line in enumerate(lines) if line.startswith(f"{LINKED_LABEL}:"))
+    row = lines[head + 1]
+    assert row.startswith(f"  1 | P8 → P16 + P13 → P{CHEAP} | +")
+    assert row.endswith("| bank 0.0")
+
+
+def test_no_linked_pair_says_none(repo, capsys):
+    assert run("--bank", "0") == 0
+    assert f"{LINKED_LABEL}: none" in capsys.readouterr().out
+
+
+def test_json_carries_linked_pairs_and_bank_unlocks(cheap, capsys):
+    assert run("--bank", "0", "--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    pair = document["linked_pairs"][0]
+    assert (pair["upgrade"]["out"], pair["upgrade"]["in"], pair["funding"]["in"]) \
+        == (8, 16, CHEAP)
+    assert pair["bank_after"] == 0.0 and isinstance(pair["blend"], float)
+    unlock = document["bank_unlock"][0]
+    assert (unlock["out"], unlock["in"], unlock["extra"]) == (8, 16, 0.5)
+
+
+def test_a_chip_plan_prints_no_linked_pairs_or_bank_unlocks(repo, capsys):
+    run("--bank", "0", "--chip", "wildcard", "--moves", "11:17")
+    out = capsys.readouterr().out
+    assert LINKED_LABEL not in out and UNLOCK_LABEL not in out

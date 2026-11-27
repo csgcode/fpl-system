@@ -4,6 +4,7 @@ reference — over synthetic views (no real-player data)."""
 from __future__ import annotations
 
 import json
+import random
 
 import pytest
 
@@ -18,6 +19,7 @@ from fpl.objective import (
     Scored,
     TieBreak,
     apply_moves,
+    bank_unlocks,
     best_lineup,
     boundary_pairs,
     captain_ranking,
@@ -26,6 +28,7 @@ from fpl.objective import (
     ft_next,
     greedy_reference,
     legal_singles,
+    linked_pairs,
     load_views,
     move_marginals,
     objective,
@@ -504,6 +507,80 @@ def test_next_best_after_the_winner_skips_the_displaced_swap():
     report = evaluate_plan(SQUAD, [Move(11, 21)], market(free=2), view, view, calibrated=MID)
     assert report.verdict_reasons == ()
     assert report.next_best is not None and report.next_best.move != Move(21, 20)
+
+
+# ------------------------------------------ bank unlocks and linked pairs
+
+
+def test_bank_unlock_names_the_smallest_extra_bank_that_lets_a_move_pass_the_free_gate():
+    blend = gains_view(row(20, M, 4, price=63), row(21, M, 4, price=55),
+                       row(22, M, 3 + 1.0 / 6, price=52), row(23, M, 9, price=50))
+    unlocks = bank_unlocks(SQUAD, market(), blend, blend, n=10)
+    assert [(u.move, u.extra) for u in unlocks] == [
+        (Move(11, 21), 5), (Move(12, 21), 5), (Move(11, 20), 13), (Move(12, 20), 13)]
+    assert unlocks[0].blend == pytest.approx(6.0) and unlocks[0].prior == pytest.approx(6.0)
+    assert bank_unlocks(SQUAD, market(bank=3), blend, blend, n=1)[0].extra == 2
+
+
+def test_bank_unlock_needs_the_prior_reading_too_and_respects_the_club_limit():
+    blend = gains_view(row(20, M, 4, price=63), row(21, M, 4, price=55, club=70))
+    prior = gains_view(row(20, M, 2, price=63), row(21, M, 4, price=55, club=70))
+    for pid in (2, 3, 4):
+        blend[pid] = prior[pid] = row(pid, blend[pid].position, blend[pid].ep_gw, club=70)
+    assert bank_unlocks(SQUAD, market(), blend, prior) == []
+
+
+def linked_view(*extra):
+    """Upgrade P11 (MID, 3 EP) to P30 (5 EP, £6.0m) needs £1.0m that only
+    selling P15 (bench FWD, 1 EP) for a £4.0m forward frees."""
+    return with_pool(squad_view(), row(30, M, 5, price=60), row(31, F, 1, price=40), *extra)
+
+
+def test_a_linked_pair_is_an_unaffordable_upgrade_funded_by_the_other_move():
+    blend = linked_view(row(32, M, 4, price=50), row(33, M, 9, price=80))
+    pairs = linked_pairs(SQUAD, market(), blend, blend, n=50)
+    pair = pairs[0]
+    assert (pair.upgrade, pair.funding, pair.bank_after) == (Move(11, 30), Move(15, 31), 0)
+    assert {p.upgrade.into for p in pairs} == {30}  # 32 is affordable, 33 never is
+    assert {p.funding.into for p in pairs} == {31}
+    plan = apply_moves(SQUAD, [pair.upgrade, pair.funding], market(), blend)[0]
+    assert pair.blend == pytest.approx(objective(plan, blend) - objective(SQUAD, blend))
+    assert pair.prior == pytest.approx(12.0)
+
+
+def test_a_linked_pair_keeps_the_club_limit_and_one_row_per_two_sales():
+    blend = linked_view(row(34, F, 1, price=40, club=70), row(35, F, 1, price=38))
+    blend[30] = row(30, M, 5, price=60, club=70)
+    for pid in (2, 3):
+        blend[pid] = row(pid, blend[pid].position, blend[pid].ep_gw, club=70)
+    pairs = linked_pairs(SQUAD, market(), blend, blend, n=50)
+    assert (pairs[0].upgrade, pairs[0].funding, pairs[0].bank_after) == \
+        (Move(11, 30), Move(15, 35), 2)
+    assert 34 not in {p.funding.into for p in pairs}
+    sales = [frozenset((p.upgrade.out, p.funding.out)) for p in pairs]
+    assert len(sales) == len(set(sales))
+
+
+def random_market(seed: int):
+    rng = random.Random(seed)
+    eps = [rng.uniform(1, 6) for _ in SQUAD]
+    view = {pid: row(pid, pos, ep, club=rng.randint(1, 8), price=rng.randint(40, 80))
+            for pid, pos, ep in zip(SQUAD, LAYOUT, eps)}
+    for pid in range(100, 220):
+        position = LAYOUT[rng.randrange(len(LAYOUT))]
+        view[pid] = row(pid, position, tuple(rng.uniform(0.5, 7) for _ in range(6)),
+                        club=rng.randint(1, 20), price=rng.randint(39, 100))
+    sell = {pid: view[pid].price for pid in SQUAD}
+    return view, Market(sell, rng.randint(0, 10), 2, "relayed")
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_the_pruned_linked_pair_search_matches_the_exhaustive_one(seed):
+    view, money = random_market(seed)
+    pruned = linked_pairs(SQUAD, money, view, view)
+    exhaustive = linked_pairs(SQUAD, money, view, view, depth=None)
+    assert exhaustive
+    assert pruned == exhaustive
 
 
 def test_rows_without_consistency_fields_load():

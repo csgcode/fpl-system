@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from fpl import objective
@@ -19,20 +20,25 @@ from fpl.objective import (
     FREE_GATE,
     HIT_GATE,
     HORIZON,
+    LINKED_TOP,
     NEAR_TIE,
     NEAR_TIE_MOVE,
     TRANSFER_CHIPS,
+    LinkedPair,
     Market,
     Move,
     PlanReport,
     Row,
     Scored,
+    Unlock,
+    bank_unlocks,
     best_lineup,
     boundary_pairs,
     captain_ranking,
     dead_bench,
     evaluate_plan,
     legal_singles,
+    linked_pairs,
     load_views,
     pool,
     ret5_text,
@@ -47,6 +53,8 @@ SQUAD_SIZE = 15
 SELL_BASES = ("relayed", "reconstructed")
 TIE_BREAK_LABEL = "tie-break move:"
 TIE_GROUP_LABEL = "tie-break group:"
+LINKED_LABEL = "linked pairs"
+UNLOCK_LABEL = "bank unlock"
 UNVERIFIED = "now_cost — unverified"
 _FINAL_DIR = re.compile(r"^gw(\d+)$")
 
@@ -89,15 +97,26 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     moves = args.moves if args.moves is not None else []
     report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip)
     singles = legal_singles(squad, market, blend, prior)
+    blocked = None if args.chip else Blocked(linked_pairs(squad, market, blend, prior),
+                                             bank_unlocks(squad, market, blend, prior))
     if args.format == "json":
         print(json.dumps(_document(gw, final_path, squad, market, report, singles, blend,
-                                   prior, args), indent=1, ensure_ascii=False))
+                                   prior, args, blocked), indent=1, ensure_ascii=False))
     else:
-        for line in _table(gw, final_path, squad, market, report, singles, blend, prior, args):
+        for line in _table(gw, final_path, squad, market, report, singles, blend, prior, args,
+                           blocked):
             print(line)
     if args.moves is None:
         return 0
     return 1 if report.verdict_reasons else 0
+
+
+@dataclass(frozen=True)
+class Blocked:
+    """Moves the bank blocks on their own: printed, never graded."""
+
+    pairs: list[LinkedPair]
+    unlocks: list[Unlock]
 
 
 def latest_final(gw: int, root: Path = DECISIONS_ROOT) -> Path:
@@ -162,8 +181,12 @@ def _m(tenths: int) -> str:
     return f"{tenths / 10:.1f}"
 
 
+def _move_text(move: Move, view: dict[int, Row]) -> str:
+    return f"{view[move.out].name} → {view[move.into].name}"
+
+
 def _pair(scored: Scored, view: dict[int, Row]) -> str:
-    return f"{view[scored.move.out].name} → {view[scored.move.into].name}"
+    return _move_text(scored.move, view)
 
 
 def _gate_note(scored: Scored, *, free: bool = True) -> str:
@@ -175,7 +198,8 @@ def _gate_note(scored: Scored, *, free: bool = True) -> str:
     return f"fails (blend < {gate})"
 
 
-def _table(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args):
+def _table(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args,
+           blocked: Blocked | None = None):
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     total = sum(market.sell[pid] for pid in squad)
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {final_path}")
@@ -211,6 +235,8 @@ def _table(gw, final_path, squad, market, report: PlanReport, singles, blend, pr
     else:
         yield "reference (greedy): bank — no move passes its gate"
     yield from _tie_break_lines(report, blend, graded=args.moves is not None)
+    if blocked is not None:
+        yield from _blocked_lines(blocked, blend)
     if args.moves is None:
         yield "verdict: none — pass --moves OUT:IN,... (or --moves none to bank) to grade a plan"
     elif report.verdict_reasons:
@@ -253,6 +279,27 @@ def _tie_break_lines(report: PlanReport, blend, *, graded: bool):
                    f"{winner}")
         else:
             yield f"tie-break: plan takes none of the tie; winner {winner}"
+
+
+def _blocked_lines(blocked: Blocked, blend):
+    if not blocked.pairs:
+        yield f"{LINKED_LABEL}: none — no unaffordable buy has a second sale that pays for it"
+    else:
+        yield (f"{LINKED_LABEL}: top {LINKED_TOP} by blend, one per two sales — the first buy "
+               f"is unaffordable alone, the second sale pays for it; gains score the pair as "
+               f"one plan, while the gate judges each move's marginal")
+    for rank, pair in enumerate(blocked.pairs, start=1):
+        yield (f"  {rank} | {_move_text(pair.upgrade, blend)} + "
+               f"{_move_text(pair.funding, blend)} | {pair.blend:+.3f} | {pair.prior:+.3f} | "
+               f"bank {_m(pair.bank_after)}")
+    if not blocked.unlocks:
+        yield f"{UNLOCK_LABEL}: none — no unaffordable single would pass the free gate"
+    else:
+        yield (f"{UNLOCK_LABEL}: smallest extra bank that lets an unaffordable single pass "
+               f"the free gate (blend ≥ {FREE_GATE}, prior ≥ 0)")
+    for rank, unlock in enumerate(blocked.unlocks, start=1):
+        yield (f"  {rank} | +£{_m(unlock.extra)}m | {_move_text(unlock.move, blend)} | "
+               f"{unlock.blend:+.3f} | {unlock.prior:+.3f}")
 
 
 def _plan_line(report: PlanReport, market: Market, blend) -> str:
@@ -298,7 +345,27 @@ def _p4_value(row: Row) -> float | None:
     return None if _p4_text(row) == "-" else round(row.p4_3 or 0.0, 3)
 
 
-def _document(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args):
+def _move_dict(move: Move, view) -> dict:
+    return {"out": move.out, "in": move.into, "name": _move_text(move, view)}
+
+
+def _blocked_document(blocked: Blocked | None, blend) -> dict:
+    if blocked is None:
+        return {"linked_pairs": None, "bank_unlock": None}
+    return {
+        "linked_pairs": [{"upgrade": _move_dict(pair.upgrade, blend),
+                          "funding": _move_dict(pair.funding, blend),
+                          "blend": round(pair.blend, 3), "prior": round(pair.prior, 3),
+                          "bank_after": pair.bank_after / 10}
+                         for pair in blocked.pairs],
+        "bank_unlock": [{**_move_dict(unlock.move, blend), "extra": unlock.extra / 10,
+                         "blend": round(unlock.blend, 3), "prior": round(unlock.prior, 3)}
+                        for unlock in blocked.unlocks],
+    }
+
+
+def _document(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args,
+              blocked: Blocked | None = None):
     lineup = best_lineup(list(report.squad_after), blend, 0)
     return {
         "gw": gw,
@@ -330,6 +397,7 @@ def _document(gw, final_path, squad, market, report: PlanReport, singles, blend,
                        for group in report.tie_groups],
         "reference_gain": {"blend": round(report.reference_gain[0], 3),
                            "prior": round(report.reference_gain[1], 3)},
+        **_blocked_document(blocked, blend),
         "verdict": (None if args.moves is None
                     else "FAIL" if report.verdict_reasons else "PASS"),
         "verdict_reasons": list(report.verdict_reasons),

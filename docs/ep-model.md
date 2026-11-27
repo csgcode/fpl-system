@@ -516,6 +516,31 @@ it is code.
 - **Reported, never priced:** near-tie XI↔bench pairs (formation-legal swaps
   within 0.25 GW-N EP, with each player's DefCon share of EP6) and dead bench
   slots (`p_start_gw[0]` < 0.5).
+- **Moves the bank blocks (printed, never graded; not printed with a chip):**
+  - *Bank unlock:* every single that is club-legal but costs more than the
+    bank plus its sale, and that would pass the free gate if it were
+    affordable. Each row shows the extra money needed in £0.1m steps; the
+    smallest are printed (`UNLOCK_TOP`). GW12 example: £1.3m more unlocks
+    Barnes → Gibbs-White, +2.888 blend / +0.907 prior-only.
+  - *Linked pairs:* two moves where the first (the upgrade) is unaffordable
+    on its own and gains on blend on its own, and the second sale frees at
+    least the money the upgrade lacks. The two together must be legal: bank
+    ≥ 0 and at most 3 per club. Both are scored as one plan on both
+    readings. There is one row per pair of players sold, holding its best
+    buys (then the most bank left); the best by blend are printed
+    (`LINKED_TOP`). Two moves that are each affordable alone, but legal
+    together only because of the club limit, are not searched.
+  - These lines change no gate. The transfer rule still judges each move on
+    its own marginal, so the money-freeing move of a pair usually fails it.
+  - *Search:* each upgrade and each money-freeing single is first scored
+    alone. For each outgoing player, a single is left out of the pair search
+    when three other singles with that outgoing player cost no more and each
+    gains at least 0.5 more on its own (`LINK_DEPTH`, `LINK_SLACK`). A
+    partner move can block one of those three by buying the same player or
+    filling a club, so a cheaper, better single almost always remains. On
+    GW4–7 and GW9–12 this search printed the same top ten as scoring every
+    pair, in at most about half the time in the early weeks, when more
+    upgrades gain.
 
 ## 8. Backtest
 

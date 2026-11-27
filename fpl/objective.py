@@ -23,6 +23,7 @@ Money is integer tenths throughout, as the API states it.
 
 from __future__ import annotations
 
+import bisect
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -61,6 +62,13 @@ BLEND_DECIDED = "blend"
 DEAD_BENCH = 0.5
 MAX_FREE_TRANSFERS = 5
 REFERENCE_TOLERANCE = 0.05
+LINKED_TOP = 5
+UNLOCK_TOP = 3
+# Linked-pair pruning (docs/ep-model.md §7): a single is not paired when
+# LINK_DEPTH others with its outgoing player cost no more and gain at least
+# LINK_SLACK more.
+LINK_SLACK = 0.5
+LINK_DEPTH = 3
 TRANSFER_CHIPS = ("wildcard", "freehit")
 SHAPE = {Position.GKP: 2, Position.DEF: 5, Position.MID: 5, Position.FWD: 3}
 CLUB_LIMIT = 3
@@ -164,6 +172,29 @@ class TieGroup:
     def deciding(self) -> TieBreak:
         """The tie in which the final winner took over."""
         return next(tie for tie in self.ties if tie.challenger == self.winner)
+
+
+@dataclass(frozen=True)
+class Unlock:
+    """A single the bank alone blocks: `extra` tenths more would make it
+    affordable, and it passes the free gate. Gains are the single's."""
+
+    move: Move
+    extra: int
+    blend: float
+    prior: float
+
+
+@dataclass(frozen=True)
+class LinkedPair:
+    """`upgrade` is unaffordable on its own; `funding` frees the money it
+    needs. Gains are the two moves scored as one plan."""
+
+    upgrade: Move
+    funding: Move
+    blend: float
+    prior: float
+    bank_after: int
 
 
 @dataclass(frozen=True)
@@ -593,6 +624,124 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         squad_after=tuple(plan), tie_groups=groups,
         blend_reference_gain=blend_reference_gain,
     )
+
+
+# --------------------------------------------------- money-blocked moves
+
+
+def _club_legal(clubs: Counter, view: View, moves: Sequence[Move]) -> bool:
+    after = clubs.copy()
+    for move in moves:
+        after[view[move.out].club] -= 1
+        after[view[move.into].club] += 1
+    return all(after[view[move.into].club] <= CLUB_LIMIT for move in moves)
+
+
+def _same_position_moves(squad: Sequence[int], blend: View, prior: View) -> list[Move]:
+    buyable = sorted(pool(blend, prior))
+    return [Move(out, into) for out in squad for into in buyable
+            if into not in squad and blend[into].position == blend[out].position]
+
+
+def _freed(move: Move, market: Market, view: View) -> int:
+    return _sell_price(move.out, market, view) - view[move.into].price
+
+
+def bank_unlocks(squad: Sequence[int], market: Market, blend: View, prior: View, *,
+                 n: int = UNLOCK_TOP) -> list[Unlock]:
+    """The `n` club-legal singles that only the bank blocks and that would
+    pass the free gate, fewest extra tenths first, then blend gain desc, out
+    id, in id."""
+    clubs = Counter(blend[pid].club for pid in squad)
+    base_blend, base_prior = objective(squad, blend), objective(squad, prior)
+    found = []
+    for move in _same_position_moves(squad, blend, prior):
+        extra = -(market.bank + _freed(move, market, blend))
+        if extra <= 0 or not _club_legal(clubs, blend, [move]):
+            continue
+        after = _swap(squad, move.out, move.into)
+        gain = objective(after, blend) - base_blend
+        if gain < FREE_GATE - _EPS:
+            continue
+        scored = Scored(move, gain, objective(after, prior) - base_prior, -extra)
+        if _passes(scored, free=True):
+            found.append(Unlock(move, extra, scored.blend, scored.prior))
+    found.sort(key=lambda u: (u.extra, -round(u.blend, _ORDER_DP), u.move.out, u.move.into))
+    return found[:n]
+
+
+def _frontier(moves: Iterable[Move], gains: Mapping[Move, float], view: View, slack: float,
+              depth: int | None) -> list[Move]:
+    """The singles worth pairing: per outgoing player, a move is dropped when
+    `depth` others cost no more and gain at least `slack` more on their own.
+    A partner blocks one of those others by buying the same player or filling
+    its club, so with `depth` > 1 a cheaper, better single usually remains."""
+    by_out: dict[int, list[Move]] = {}
+    for move in moves:
+        by_out.setdefault(move.out, []).append(move)
+    kept = []
+    for group in by_out.values():
+        group.sort(key=lambda m: (view[m.into].price, -round(gains[m], _ORDER_DP), m.into))
+        seen: list[float] = []
+        for move in group:
+            gain = gains[move]
+            better = len(seen) - bisect.bisect_left(seen, gain + slack - _EPS)
+            if depth is None or better < depth:
+                kept.append(move)
+            bisect.insort(seen, gain)
+    return kept
+
+
+def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View, *,
+                 n: int = LINKED_TOP, slack: float = LINK_SLACK,
+                 depth: int | None = LINK_DEPTH) -> list[LinkedPair]:
+    """The `n` best linked pairs by combined blend gain, then bank left.
+
+    An upgrade is a single the bank cannot pay for on its own and that gains
+    on blend on its own; its funding is another single that frees at least
+    the shortfall. The two must be legal together (bank ≥ 0, club limit).
+    One row per two players sold: the buys with the best combined gain, then
+    the most bank left. Only singles `_frontier` keeps are paired;
+    depth=None pairs every single."""
+    clubs = Counter(blend[pid].club for pid in squad)
+    base_blend = objective(squad, blend)
+    freed: dict[Move, int] = {}
+    gains: dict[Move, float] = {}
+    upgrades, funding = [], []
+    for move in _same_position_moves(squad, blend, prior):
+        money = _freed(move, market, blend)
+        if money + market.bank >= 0 and money <= 0:
+            continue
+        freed[move] = money
+        gains[move] = objective(_swap(squad, move.out, move.into), blend) - base_blend
+        (upgrades if money + market.bank < 0 else funding).append(move)
+    upgrades = _frontier((m for m in upgrades if gains[m] > _EPS), gains, blend, slack, depth)
+    funding = sorted(_frontier(funding, gains, blend, slack, depth),
+                     key=lambda m: (-freed[m], m.out, m.into))
+
+    def plan(up: Move, fund: Move) -> list[int]:
+        return [up.into if pid == up.out else fund.into if pid == fund.out else pid
+                for pid in squad]
+
+    best: dict[frozenset[int], tuple[float, int, tuple[int, ...], Move, Move]] = {}
+    for up in upgrades:
+        shortfall = -(market.bank + freed[up])
+        for fund in funding:
+            if freed[fund] < shortfall:
+                break
+            if fund.out == up.out or fund.into == up.into \
+                    or not _club_legal(clubs, blend, (up, fund)):
+                continue
+            gain = round(objective(plan(up, fund), blend) - base_blend, _ORDER_DP)
+            order = (-up.out, -up.into, -fund.out, -fund.into)
+            candidate = (gain, market.bank + freed[up] + freed[fund], order, up, fund)
+            key = frozenset((up.out, fund.out))
+            if key not in best or candidate[:3] > best[key][:3]:
+                best[key] = candidate
+    ranked = sorted(best.values(), key=lambda c: c[:3], reverse=True)[:n]
+    base_prior = objective(squad, prior)
+    return [LinkedPair(up, fund, gain, objective(plan(up, fund), prior) - base_prior, bank)
+            for gain, bank, _, up, fund in ranked]
 
 
 # ------------------------------------------------------- captain / bench
