@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from fpl import objective
+from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
     FREE_GATE,
@@ -38,7 +39,8 @@ from fpl.objective import (
     ret5_text,
 )
 from fpl.season_store import History
-from fpl.state import parse_state
+from fpl.service import load_cached_bootstrap
+from fpl.state import ChipUse, parse_state
 from fpl.store import SnapshotStore
 
 DECISIONS_ROOT = Path("data/decisions")
@@ -84,13 +86,23 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         raise ValueError(f"squad ids missing from the EP views: {', '.join(map(str, missing))}")
     market = _market(args, state.bank, state.free_transfers_banked, squad, blend)
     moves = args.moves if args.moves is not None else []
-    report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip)
+    played = state.chips_used + ((ChipUse(chip=state.chip, gw=state.gw),) if state.chip else ())
+    tables = chip_tables(squad, market, blend, prior, gw=gw,
+                         chips=load_cached_bootstrap(SnapshotStore(data_root), gw).chips,
+                         used=played)
+    expiring = any(t.chip.name == args.chip and t.chip.start_event <= gw and t.verdict.play
+                   for t in tables)
+    report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip,
+                           expiring=expiring)
     singles = legal_singles(squad, market, blend, prior)
     if args.format == "json":
-        print(json.dumps(_document(gw, final_path, squad, market, report, singles, blend,
-                                   prior, args), indent=1, ensure_ascii=False))
+        document = _document(gw, final_path, squad, market, report, singles, blend, prior, args)
+        document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
+        print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, final_path, squad, market, report, singles, blend, prior, args):
+            print(line)
+        for line in _chip_lines(tables, squad, gw, blend):
             print(line)
     if args.moves is None:
         return 0
@@ -212,6 +224,35 @@ def _table(gw, final_path, squad, market, report: PlanReport, singles, blend, pr
     yield from _lineup_lines(gw, list(report.squad_after), blend)
 
 
+def _moves_text(table: ChipTable, squad, blend) -> str:
+    moves = free_hit_moves(squad, table.free_hit_now, blend)
+    return ",".join(f"{m.out}:{m.into}" for m in moves) or "none"
+
+
+def _chip_lines(tables, squad, gw, blend):
+    for table in tables:
+        window = table.chip
+        readings = ", ".join(f"GW{r.gw} {r.blend:+.3f} / {r.prior:+.3f}" for r in table.rows)
+        yield (f"chip {window.name} GW{window.start_event}–{window.stop_event}: {readings} — "
+               f"verdict: {table.verdict.text}")
+        if table.free_hit_now is not None:
+            squad_now = table.free_hit_now
+            yield (f"  freehit squad GW{gw}: --moves {_moves_text(table, squad, blend)} "
+                   f"(cost {_m(squad_now.cost)}, captain {blend[squad_now.captain].name})")
+
+
+def _chip_dict(table: ChipTable, squad, blend) -> dict:
+    return {
+        "chip": table.chip.name, "start": table.chip.start_event, "stop": table.chip.stop_event,
+        "rows": [{"gw": r.gw, "blend": round(r.blend, 3), "prior": round(r.prior, 3)}
+                 for r in table.rows],
+        "verdict": {"expiring": table.verdict.expiring, "play": table.verdict.play,
+                    "best_gw": table.verdict.best_gw, "text": table.verdict.text},
+        "free_hit_moves": (_moves_text(table, squad, blend)
+                           if table.free_hit_now is not None else None),
+    }
+
+
 def _p4_text(row: Row) -> str:
     if row.p4_3 is None or row.position not in objective.P4_CALIBRATED:
         return "-"
@@ -250,8 +291,10 @@ def _tie_break_lines(report: PlanReport, blend, *, graded: bool):
 def _plan_line(report: PlanReport, market: Market, blend) -> str:
     moves = ", ".join(_pair(s, blend) for s in report.marginals) or "none"
     if report.chip:
+        gate = ("expiring-chip gate: > 0 over the greedy plan" if report.expiring
+                else f"chip gate: ≥ {CHIP_GATE} over the greedy plan")
         tail = (f"transfers {report.used} under {report.chip} (FT unchanged "
-                f"({market.free_transfers})); chip gate: ≥ {CHIP_GATE} over the greedy plan")
+                f"({market.free_transfers})); {gate}")
     else:
         tail = (f"transfers {report.used} (free {market.free_transfers}, hits {report.hits}); "
                 f"FT next {report.ft_next}")

@@ -283,3 +283,76 @@ def test_optimizer_spec_stops_on_the_model_version_refusal():
 def test_red_team_spec_quotes_the_tie_group_label():
     spec = Path(__file__).resolve().parents[1] / "agents" / "red-team-reviewer.md"
     assert TIE_GROUP_LABEL in spec.read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------ chip table
+
+
+def with_chips(root, *windows):
+    """Rewrites the cached bootstrap with these (name, start, stop) chips."""
+    from tests.factories import chip_payload
+    store = SnapshotStore(root / "data" / "raw")
+    path = store.path(GW, "bootstrap")
+    payload = json.loads(path.read_text())
+    payload["chips"] = [chip_payload(id=i + 1, name=name, start_event=start, stop_event=stop)
+                        for i, (name, start, stop) in enumerate(windows)]
+    path.write_text(json.dumps(payload))
+
+
+def chip_lines(out: str) -> list[str]:
+    return [line for line in out.splitlines() if line.startswith(("chip ", "  freehit squad"))]
+
+
+def test_prints_a_chip_line_per_open_window_with_its_verdict(repo, capsys):
+    with_chips(repo, ("wildcard", 2, 19), ("freehit", 2, 19), ("bboost", 2, 19),
+               ("freehit", 20, 38))
+    assert run() == 0
+    lines = chip_lines(capsys.readouterr().out)
+    assert [line.split(":")[0] for line in lines] == [
+        "chip freehit GW2–19", "  freehit squad GW3", "chip bboost GW2–19"]
+    assert lines[0].count(" / ") == 6
+    assert lines[0].endswith("verdict: not expiring (window ends after GW8)")
+    assert "--moves " in lines[1]
+
+
+def test_the_previous_finals_chip_counts_as_played(repo, capsys):
+    with_chips(repo, ("freehit", 2, 19), ("bboost", 2, 19))
+    final = repo / "data" / "decisions" / f"gw{GW - 1}" / "final.md"
+    final.write_text(final.read_text().replace("chips_used: []", "chips_used: []\nchip: bboost"))
+    assert run() == 0
+    lines = chip_lines(capsys.readouterr().out)
+    assert lines[0].startswith("chip freehit GW2–19")
+    assert not any(line.startswith("chip bboost") for line in lines)
+
+
+def test_an_expiring_free_hit_is_graded_on_the_expiring_gate(repo, capsys):
+    with_chips(repo, ("freehit", 2, GW))
+    assert run() == 0
+    out = capsys.readouterr().out
+    lines = chip_lines(out)
+    assert "verdict: expiring, play now" in lines[0]
+    moves = lines[1].split("--moves ")[1].split()[0]
+    # With no free transfer the greedy plan banks, so the free hit gains.
+    code = run("--chip", "freehit", "--moves", moves, "--free-transfers", "0")
+    graded = capsys.readouterr().out
+    assert "expiring-chip gate: > 0 over the greedy plan" in graded
+    assert code == 0, graded
+
+
+def test_an_expiring_free_hit_that_only_matches_the_free_move_fails(repo, capsys):
+    with_chips(repo, ("freehit", 2, GW))
+    run()
+    moves = chip_lines(capsys.readouterr().out)[1].split("--moves ")[1].split()[0]
+    assert run("--chip", "freehit", "--moves", moves) == 1
+    assert "fails the expiring-chip gate: +0.000" in capsys.readouterr().out
+
+
+def test_the_json_document_carries_the_chip_table(repo, capsys):
+    with_chips(repo, ("freehit", 2, GW))
+    assert run("--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    [table] = document["chips"]
+    assert (table["chip"], table["start"], table["stop"]) == ("freehit", 2, GW)
+    assert [row["gw"] for row in table["rows"]] == [GW]
+    assert table["verdict"]["play"] is True
+    assert table["free_hit_moves"]
