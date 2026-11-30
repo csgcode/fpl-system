@@ -44,19 +44,31 @@ points.
 
 On any stop, the return is the stop reason and the evidence lines exactly as
 printed (`gate:` lines and the `wrote …flags-delta…` path, or the `FAIL`
-lines, or the two numbers). Say nothing about what the change does to EP,
-transfers, the XI, the captain or any decision margin: re-scoring is the
-analysts' and optimizer's job, and a guess here reaches the user unchecked.
+lines, or the §2 numbers or read-failure reason).
+Say nothing about what the change does to EP, transfers, the XI, the captain
+or any decision margin: re-scoring is the analysts' and optimizer's job, and a
+guess here reaches the user unchecked.
 
 ## 2. Assemble data/decisions/gw{N}/final.md
 Only when the gate passes.
 
 Before writing final.md: when data/auth.json exists, run
-`uv run python -m fpl my-team --gw N` once and compare its `budget` line with
-the proposal's `team_value`. A difference of 0.1 or more means the prices
-moved or the proposal used another basis: stop and report both numbers, and
-write no final.md. Never rewrite the value. Ignore `market_sum` and
-`api_value`.
+`uv run python -m fpl my-team --gw N` once. A failed check below is a stop
+that leaves no final.md; never rewrite a STATE value to make a check pass.
+
+When the read succeeds, compare its `budget` line with the proposal's
+`team_value`. A difference of 0.1 or more means the prices moved or the
+proposal used another basis: stop and report both numbers. Ignore
+`market_sum` and `api_value`.
+
+When the read fails (non-zero exit: session expired, `invalid_grant`, HTTP
+error), never retry it. Name the reason in a few words; never quote cookie or
+header names.
+- The plan makes transfers: stop, and return the reason with "re-capture
+  credentials (docs/api-write.md §1, then `auth-import`)".
+- The plan makes none: go on, and write this line in the prose just above
+  the STATE block: "team_value, bank and free_transfers_banked: unverified —
+  my-team read failed (<reason>); copied from the proposal".
 
 Contents:
 - Squad table with predicted points per player — the calibration raw material.
@@ -165,7 +177,7 @@ Chip: <chip|null>; chip_plan: <chip gwN, …>
 STATE: team_value <x>; bank <y>; free_transfers_banked <k>
 Accepted risks: <review ids> | none
 Ledger rows for the cycle report: <S# status (GW)>, … | none
-Checks: final-check exit 0; plan parse OK
+Checks: final-check exit 0; plan parse OK; my-team verified | unverified (<reason>) | not run (no data/auth.json)
 Backlog: none | <n> rows appended
 ```
 

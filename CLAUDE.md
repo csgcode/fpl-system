@@ -49,7 +49,12 @@ Scoring context that changes valuation this season:
    exists and team_id is non-null, and reports PASS or FAIL. On FAIL, ask the
    user to re-capture credentials now (docs/api-write.md §1), not at step 8 —
    an expired session found minutes before the deadline means the transfers
-   never get POSTed.
+   never get POSTed. A re-capture counts only once imported: when the user
+   reports it done, a haiku subagent runs `auth-import --curl-file
+   curl-request` if that file is newer than data/auth.json, then
+   `auth-check`; carry on only on PASS. A session that fails later stops the
+   finalizer when the plan has transfers; without transfers it finalizes with
+   the money and free transfers marked unverified (agents/finalizer.md §2).
 2. Run `agents/fixture-analyst.md`  → data/analysis/gw{N}/fixtures.md (agent);
                                        fixtures.json + fixtures-tables.md (`fpl fixtures-rate`)
 3. Run `agents/player-analyst.md` (once per position: GKP, DEF, MID, FWD)
