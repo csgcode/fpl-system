@@ -195,9 +195,11 @@ that would be POSTed and send nothing.
   transfer id: 3f9c0a1b2d4e
   ```
 
-  The id is a hash of the entry, the gameweek, the out/in pairs and the chip.
-  Prices are left out: drift the bank can absorb does not void an approval,
-  and the bank guard still refuses drift it cannot. The user approves that id;
+  The id is a hash of the entry, the gameweek, each transfer's out/in pair
+  with its selling and purchase price, and the chip. A price that moves
+  between the dry run and `--apply` therefore changes the id: the apply
+  refuses, and the new prices need a fresh dry run and a fresh approval. The
+  user approves that id;
   the executor then runs
   `make-transfers --apply --approve <transfer id>`. Without `--approve`, or
   with an id that does not match the payload about to be sent, the command
@@ -280,16 +282,26 @@ slots, captain, chip — with two exceptions, marked in the file by
 | `selling_price` (always `null`) | The sell price is per-entry, not per-player: it encodes your own purchase price and FPL's 50%-of-profit rounding rule. It exists only in the authenticated `my-team` read. A number copied into a plan file would be wrong for anyone, and wrong for you the moment a price moves |
 | `purchase_price_at_plan` | Bootstrap's `now_cost` changes overnight. The value in the plan is a snapshot taken when the plan was built, for audit, not for posting |
 
-So at POST time the CLI always re-resolves both — selling price from
-`my-team`, purchase price from the live bootstrap — and the plan's numbers are
-only used to detect movement:
+So every `make-transfers` run that has transfers to make — the dry run and
+`--apply` alike — re-resolves both: selling price from `my-team`, purchase
+price from a bootstrap it fetches from the public API at that moment. The
+plan's numbers are only used to detect movement.
+
+The fresh bootstrap goes through the same fetch path as the `bootstrap`
+command: it is validated, saved as data/raw/gw{N}/bootstrap.json, and the copy
+it replaces is archived. The fetch refuses when the fresh copy shows the
+deadline passed, so a past gameweek keeps its pre-deadline snapshot. When the
+fetch fails, the command refuses and sends nothing; it never falls back to the
+saved copy. A run with nothing left to transfer ("already applied") fetches
+nothing.
 
 - **Warn** when a live purchase price differs from `purchase_price_at_plan`:
   `price drift: element 68 planned at £6.0m, now £6.2m`. Informational; the
   dry run still prints the payload.
 - **Refuse** when the live prices no longer fit the bank. The message names
-  the shortfall and both totals. Re-run `bootstrap` and `plan`, then retry —
-  never edit the plan by hand to make the arithmetic work.
+  the shortfall and both totals. The refused run has already saved the fresh
+  bootstrap; re-plan against it, then retry — never edit the plan by hand to
+  make the arithmetic work.
 
 The bank gate only applies on the `--from-plan` path, where a planned price
 exists to compare against. Explicit `--out`/`--in` stays the operator's call,
