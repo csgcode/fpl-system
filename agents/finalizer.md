@@ -56,10 +56,23 @@ Before writing final.md: when data/auth.json exists, run
 `uv run python -m fpl my-team --gw N` once. A failed check below is a stop
 that leaves no final.md; never rewrite a STATE value to make a check pass.
 
-When the read succeeds, compare its `budget` line with the proposal's
-`team_value`. A difference of 0.1 or more means the prices moved or the
-proposal used another basis: stop and report both numbers. Ignore
-`market_sum` and `api_value`.
+When the read succeeds, check two values:
+- Its `budget` line against the proposal's `team_value`. A difference of 0.1
+  or more means the prices moved or the proposal used another basis: stop and
+  report both numbers. Ignore `market_sum` and `api_value`.
+- Its `free transfers <f>` against the proposal's `free_transfers_banked`,
+  with u = the number of `transfers_made` rows. Under `chip: wildcard` or
+  `chip: freehit` the forecast must be 1 (CLAUDE.md § Chips). Otherwise it
+  must be min(5, f − u + 1) when u ≤ f, else 1. Any other value: stop and
+  report f, u, the chip and both counts.
+
+Then compare f with the previous final.md's `free_transfers_banked`, its
+forecast for this deadline. Append one backlog row (kind DATA) when they
+differ, or when the previous final.md played `wildcard` or `freehit` and the
+final.md before it had `free_transfers_banked` of 2 or more. The row gives the
+previous final.md's chip, the count held into that week (the final.md before
+it), the forecast and f: it is the evidence for CLAUDE.md's free-transfer
+rule. Neither case is a stop.
 
 When the read fails (non-zero exit: session expired, `invalid_grant`, HTTP
 error), never retry it. Name the reason in a few words; never quote cookie or
