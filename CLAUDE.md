@@ -49,7 +49,11 @@ Scoring context that changes valuation this season:
    exists and team_id is non-null, and reports PASS or FAIL. On FAIL, ask the
    user to re-capture credentials now (docs/api-write.md §1), not at step 8 —
    an expired session found minutes before the deadline means the transfers
-   never get POSTed.
+   never get POSTed. After the re-capture, re-run the collector for its
+   "Auth re-check" alone.
+   On PASS, auth-check writes data/executor/gw{N}/sell-prices.json — the
+   `my-team` selling prices, bank and free transfers — and the collector
+   reports its path on a `sell file:` line.
 2. Run `agents/fixture-analyst.md`  → data/analysis/gw{N}/fixtures.md (agent);
                                        fixtures.json + fixtures-tables.md (`fpl fixtures-rate`)
 3. Run `agents/player-analyst.md` (once per position: GKP, DEF, MID, FWD)
@@ -59,7 +63,10 @@ Scoring context that changes valuation this season:
                                        the agent supplies p_start, overrides, notes.
 4. Run `agents/squad-optimizer.md`  → data/decisions/gw{N}/squad-proposal.md
    Reads any open rows of data/suggestions.md (no prior ledger → every row
-   in window is open).
+   in window is open). Its brief carries the collector's `sell file:` path
+   when one was written; the optimizer passes it to `objective --sell-file`,
+   so no price is ever copied by hand. Without one, `objective` grades on
+   the STATE team_value, labelled unverified.
 5. Run `agents/red-team-reviewer.md`→ data/decisions/gw{N}/review.md
 6. Run `agents/finalizer.md`        → data/decisions/gw{N}/final.md
 7. Run `agents/plan-builder.md`     → data/decisions/gw{N}/plan.json
@@ -304,8 +311,8 @@ All FPL API access goes through the deterministic CLI
 | `ep --position POS [--analysis-root <p> --inputs <p> --fixtures <p> --out <p> --decisions-root <p> --format table\|json --limit N --allow-missing-ids <ids> --share-detail] \| --check [--history-from store\|summaries --store <p>]` | compiles inputs-{pos}.json + fixtures.json + cached snapshots into players-{pos}.json (prediction schema plus per-term breakdown); refuses malformed or incomplete inputs with the offending row. `--allow-missing-ids` lets the listed a/d players above £4.5m lack an inputs row: they go unscored and are named in the warnings. `--check` validates fixtures.json (and inputs when `--position` is given) and writes no analysis file; with `--position` it reads the season store and, like every reader, may sync it first. `--share-detail` names each row the team-xG share check flags. Refuses to write players-{pos}.json once data/decisions/gw{N}/final.md exists; what-ifs still write with `--out`. This season's matches come from the season store (default `--history-from store`): the players shortlisted in the gw N bootstrap plus the inputs ids, each with the past seasons of whichever summary data/raw holds. A store behind data/raw is synced first, with one `season store … synced (…)` line on stderr; a round with no final event-live refuses, naming the `event-live` command. `--history-from summaries` reads gw N's cached summaries instead. A missing-summary warning names `summaries --missing-past`. `--store` without `--history-from store` refuses, on `ep`, `objective`, `players` and `fixtures-rate` alike. Contracts and formula: docs/ep-model.md | local only |
 | `plan [--from-final <path>] [--prev-final <path>] [--analysis-root <p>] [--format table\|json] [--out <path>]` | compiles final.md's STATE block + cached bootstrap into the execution plan JSON. Before the GW deadline it also writes data/decisions/gw{N}/predictions.lock.json from the players-*.json under `--analysis-root`, replacing a lock those files no longer match (old lock archived as predictions.lock.v{k}.json, one WARNING); after the deadline it warns and writes no lock | local only |
 | `final-check [--proposal <p>] [--final <p>] [--prev-final <p>] [--suggestions <p>]` | carry rules for final.md: the proposal's STATE parses; its ledger is present and drops nothing against the previous final.md; final.md's STATE equals the proposal's; explicit chip keys; ledger verbatim; STATE last. Exit 0/1 | local only |
-| `objective [--analysis-root <p>] [--from-final <p>] [--sell ID:£m,… --sell-basis relayed\|reconstructed] [--bank B] [--free-transfers K] [--moves OUT:IN,…\|none] [--chip wildcard\|freehit] [--top N] [--format table\|json] [--history-from store\|summaries --store <p>]` | the squad optimizer's scorer: Σ over 6 GWs of best-XI EP + captain EP, on blend (players-*.json) and prior-only (the same inputs at prior weight 1.0, built in memory). Squad from the latest earlier final.md; prints the baseline, the legal single moves, the plan's per-move marginals against the transfer rule, the greedy reference, the GW-N XI, captain ranking, near-tie pairs and dead bench slots; without a chip, also the smallest extra bank that lets an unaffordable single pass the free gate and the best linked pairs (an unaffordable buy plus the sale that pays for it, scored as one plan), both printed only, never graded; then one `chip` line per open, unplayed Free Hit / Bench Boost window in the horizon (windows from the bootstrap `chips` array): the per-gameweek gain with the squad held still and the expiring-chip verdict, plus the GW-N free hit squad as `--moves`. Without `--sell`, selling price = now_cost, labelled unverified; a `--sell` list must state its basis, `relayed` (every price read from `my-team`) or `reconstructed` (any worked out by hand), and prints it. Exit 1 when `--moves` fails the rule. `--history-from` as for `ep`. Formula: docs/ep-model.md §7 | local only |
-| `auth-check [--team-id <id>]` | session pre-flight: redacted credential-key report + one `my-team` read. PASS → exit 0; FAIL (expired/HTTP/missing auth/null team_id) → exit 1 | always (auth) |
+| `objective [--analysis-root <p>] [--from-final <p>] [--sell-file <p> \| --sell ID:£m,… --sell-basis relayed\|reconstructed [--bank B]] [--free-transfers K] [--moves OUT:IN,…\|none] [--chip wildcard\|freehit] [--top N] [--format table\|json] [--history-from store\|summaries --store <p>]` | the squad optimizer's scorer: Σ over 6 GWs of best-XI EP + captain EP, on blend (players-*.json) and prior-only (the same inputs at prior weight 1.0, built in memory). Squad from the latest earlier final.md; prints the baseline, the legal single moves, the plan's per-move marginals against the transfer rule, the greedy reference, the GW-N XI, captain ranking, near-tie pairs and dead bench slots; without a chip, also the smallest extra bank that lets an unaffordable single pass the free gate and the best linked pairs (an unaffordable buy plus the sale that pays for it, scored as one plan), both printed only, never graded; then one `chip` line per open, unplayed Free Hit / Bench Boost window in the horizon (windows from the bootstrap `chips` array): the per-gameweek gain with the squad held still and the expiring-chip verdict, plus the GW-N free hit squad as `--moves`. `--sell-file` reads the selling prices, bank and free transfers `auth-check` saved (basis `relayed`; refuses another gameweek's or another squad's file); a `--sell` list must state its basis, `relayed` (every price read from `my-team`) or `reconstructed` (any worked out by hand); with neither, owned players sell at now_cost and the bank is cut so the budget is min(STATE team_value, Σ now_cost + bank), labelled `STATE team_value — unverified`. The `sell basis:` line prints the basis and budget. Exit 1 when `--moves` fails the rule. `--history-from` as for `ep`. Formula: docs/ep-model.md §7 | local only |
+| `auth-check [--team-id <id>]` | session pre-flight: redacted credential-key report + one `my-team` read. On PASS writes data/executor/gw{N}/sell-prices.json (selling prices, bank, free transfers; an earlier one archived) and prints its path on a `sell file:` line. PASS → exit 0; FAIL (expired/HTTP/missing auth/null team_id) → exit 1 | always (auth) |
 | `my-team --team-id <id>` | authenticated read: squad, SELL prices, chips, transfer state | always (auth) |
 | `set-lineup --team-id <id> --from-plan <plan.json> [--apply]` | XI/captain/vice/bench/chip POST; dry-run without `--apply`; verifies after write | write (auth) |
 | `make-transfers --team-id <id> --from-plan <plan.json> [--apply --approve <transfer id>]` | transfer POST; dry-run without `--apply`; `--apply` needs the user-approved transfer id | write (auth) |
@@ -333,7 +340,10 @@ Authenticated write mechanics (details: docs/api-write.md):
 - If current state already matches, commands print "already applied" and send
   nothing. Selling prices come from `my-team`, never bootstrap.
 - Authenticated responses are never cached into data/raw/; every `--apply`
-  leaves a timestamped audit record under data/executor/gw{N}/.
+  leaves a timestamped audit record under data/executor/gw{N}/. The one
+  other file kept from a `my-team` read is the sell file
+  (data/executor/gw{N}/sell-prices.json, written by `auth-check`): selling
+  and purchase prices, bank and free transfers, nothing else.
 - Every auth-check, make-transfers and set-lineup run appends one JSON line to
   data/executor/gw{N}/runs.jsonl — what was checked, dry-run, refused or
   applied. The CLI writes it; agents never do.
