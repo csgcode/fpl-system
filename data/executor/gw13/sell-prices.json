@@ -1,9 +1,9 @@
 {
  "schema_version": 1,
  "gw": 13,
- "read_at": "2026-11-30T19:54:22.058678Z",
- "bank": 5,
- "sell_sum": 994,
+ "read_at": "2026-11-30T20:31:23.229963Z",
+ "bank": 4,
+ "sell_sum": 995,
  "budget": 999,
  "free_transfers": 4,
  "picks": [
@@ -38,9 +38,9 @@
    "purchase_price": 49
   },
   {
-   "element": 427,
-   "selling_price": 77,
-   "purchase_price": 80
+   "element": 480,
+   "selling_price": 78,
+   "purchase_price": 78
   },
   {
    "element": 68,
