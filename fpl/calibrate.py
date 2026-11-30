@@ -14,7 +14,7 @@ unknown fields are ignored, not contract.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -51,9 +51,22 @@ class PlayerPrediction(BaseModel):
         return self.ep_gw[0]
 
 
+class ConditionReading(BaseModel):
+    """One transfer-bar condition read on a player before the round
+    (docs/ep-model.md §7): `holds` is None when it could not be read;
+    `values` are the numbers it was judged on."""
+
+    model_config = ConfigDict(frozen=True)
+
+    holds: bool | None
+    values: dict[str, float] = Field(default_factory=dict)
+
+
 class PlayerLine(BaseModel):
     """One matched prediction: what we said, what happened. `error` is
-    actual − predicted, so positive means we under-predicted."""
+    actual − predicted, so positive means we under-predicted. `conditions`
+    are the move conditions read on his own numbers before the round, as if
+    he were both sold and bought."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -69,6 +82,7 @@ class PlayerLine(BaseModel):
     error: float
     minutes: int
     started: bool
+    conditions: dict[str, ConditionReading] = Field(default_factory=dict)
 
 
 class Aggregate(BaseModel):
@@ -181,6 +195,67 @@ class HeavySellingCheck(BaseModel):
     rest: StartsSlice
 
 
+class ErrorSlice(BaseModel):
+    """`n` players and their mean error, None when n is 0."""
+
+    model_config = ConfigDict(frozen=True)
+
+    n: int
+    error: float | None
+
+
+class ConditionSplit(BaseModel):
+    """One condition's players split by whether it held; `unread` counts the
+    players it could not be read on. `diff` is flagged minus rest."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    flagged: ErrorSlice
+    rest: ErrorSlice
+    unread: int
+
+    @property
+    def diff(self) -> float | None:
+        if self.flagged.error is None or self.rest.error is None:
+            return None
+        return self.flagged.error - self.rest.error
+
+
+class MoveLine(BaseModel):
+    """One transfer the round's decision made, paired by position. An error
+    is None when that player had no prediction in the round."""
+
+    model_config = ConfigDict(frozen=True)
+
+    out: int
+    into: int
+    into_team: str
+    out_error: float | None = None
+    into_error: float | None = None
+
+    @property
+    def residual(self) -> float | None:
+        """How far the move's realised gain beat its predicted gain this round."""
+        if self.out_error is None or self.into_error is None:
+            return None
+        return self.into_error - self.out_error
+
+
+class DecisionLine(BaseModel):
+    """The round's decision: the free transfers held at its deadline (from
+    `source`, the latest final.md before it), the chip played, the moves
+    made, and the deadline conditions (`ft_held`) read on it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    free_transfers: int
+    source: str
+    chip: str | None
+    moves: tuple[MoveLine, ...]
+    conditions: dict[str, ConditionReading] = Field(default_factory=dict)
+
+
 class CumulativeStats(BaseModel):
     """Pooled per-player rows across every calibrated round so far — the
     6-GW calibration horizon reads from here, not from any single retro."""
@@ -213,6 +288,9 @@ class CalibrationReport(BaseModel):
     warnings: tuple[str, ...] = ()
     predictions_source: str = "worktree"
     drifted: tuple[str, ...] = ()
+    condition_splits: tuple[ConditionSplit, ...] = ()
+    decision: DecisionLine | None = None
+    conditions_note: str | None = None
 
 
 def build_report(
@@ -225,8 +303,15 @@ def build_report(
     predictions_source: str = "worktree",
     drifted: Sequence[str] = (),
     decision_bootstrap: Bootstrap | None = None,
+    conditions: Mapping[int, Mapping[str, ConditionReading]] | None = None,
+    decision: DecisionLine | None = None,
+    conditions_note: str | None = None,
 ) -> CalibrationReport:
+    """`conditions` maps a player id to his condition readings; `decision`
+    is the round's decision with its moves' errors still unset;
+    `conditions_note` says why the conditions were not read."""
     stats_by_id = live.by_id()
+    conditions = conditions or {}
     players = []
     unmatched = []
     for prediction in predictions:
@@ -248,6 +333,7 @@ def build_report(
                 error=round(stats.total_points - prediction.predicted, 3),
                 minutes=stats.minutes,
                 started=stats.started,
+                conditions=dict(conditions.get(prediction.id, {})),
             )
         )
     if not players:
@@ -279,7 +365,37 @@ def build_report(
         warnings=tuple(warnings),
         predictions_source=predictions_source,
         drifted=tuple(drifted),
+        condition_splits=condition_splits(players),
+        decision=_with_errors(decision, players) if decision is not None else None,
+        conditions_note=conditions_note,
     )
+
+
+def condition_splits(players: Sequence[PlayerLine]) -> tuple[ConditionSplit, ...]:
+    """Each condition read on any player, in first-read order."""
+    codes = list(dict.fromkeys(code for line in players for code in line.conditions))
+    splits = []
+    for code in codes:
+        read = [(line.conditions[code].holds, line.error)
+                for line in players if code in line.conditions]
+        flagged = [error for holds, error in read if holds is True]
+        rest = [error for holds, error in read if holds is False]
+        splits.append(ConditionSplit(
+            code=code, flagged=_error_slice(flagged), rest=_error_slice(rest),
+            unread=sum(1 for holds, _ in read if holds is None)))
+    return tuple(splits)
+
+
+def _error_slice(errors: Sequence[float]) -> ErrorSlice:
+    return ErrorSlice(n=len(errors), error=sum(errors) / len(errors) if errors else None)
+
+
+def _with_errors(decision: DecisionLine, players: Sequence[PlayerLine]) -> DecisionLine:
+    error = {line.id: line.error for line in players}
+    moves = tuple(move.model_copy(update={"out_error": error.get(move.out),
+                                          "into_error": error.get(move.into)})
+                  for move in decision.moves)
+    return decision.model_copy(update={"moves": moves})
 
 
 def _heavy_selling(

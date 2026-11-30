@@ -599,3 +599,76 @@ def test_old_ledger_without_heavy_selling_still_loads(tmp_path):
     path = tmp_path / "gw1-calibration.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     assert load_report(path).heavy_selling is None
+
+
+# --- condition tracking ---------------------------------------------------
+
+
+def four_players(points=(1, 5, 4, 3)):
+    """Four MIDs predicted 3.0: errors −2, +2, +1, 0 by default."""
+    from tests.factories import live_element_payload
+
+    rows = predictions(*[prediction_row(id=i, name=f"P{i}", position=3, ep_gw=[3.0] * 6)
+                         for i in (1, 2, 3, 4)])
+    live = live_of(*[live_element_payload(element_id=i, total_points=p)
+                     for i, p in zip((1, 2, 3, 4), points, strict=True)])
+    return rows, live
+
+
+def test_report_records_each_players_condition_readings_and_splits_the_error():
+    from fpl.calibrate import ConditionReading, build_report
+
+    rows, live = four_players()
+    conditions = {
+        1: {"sold_own_form": ConditionReading(holds=True, values={"ratio": 0.4})},
+        2: {"sold_own_form": ConditionReading(holds=False, values={"ratio": 1.0})},
+        3: {"sold_own_form": ConditionReading(holds=False)},
+        4: {"sold_own_form": ConditionReading(holds=None, values={"minutes": 30})},
+    }
+    report = build_report(rows, live, match_round=5, conditions=conditions)
+    by_id = {line.id: line for line in report.players}
+    assert by_id[1].conditions["sold_own_form"].values == {"ratio": 0.4}
+    split, = report.condition_splits
+    assert (split.code, split.flagged.n, split.rest.n, split.unread) == ("sold_own_form", 1, 2, 1)
+    assert (split.flagged.error, split.rest.error) == (pytest.approx(-2.0), pytest.approx(1.5))
+    assert split.diff == pytest.approx(-3.5)
+
+
+def test_a_condition_nobody_holds_has_no_difference():
+    from fpl.calibrate import ConditionReading, build_report
+
+    rows, live = four_players()
+    conditions = {i: {"bought_form": ConditionReading(holds=False)} for i in (1, 2, 3, 4)}
+    split, = build_report(rows, live, match_round=5, conditions=conditions).condition_splits
+    assert (split.flagged.n, split.flagged.error, split.diff) == (0, None, None)
+
+
+def test_report_records_the_decision_moves_with_each_sides_error():
+    from fpl.calibrate import ConditionReading, DecisionLine, MoveLine, build_report
+
+    rows, live = four_players()
+    decision = DecisionLine(
+        free_transfers=3, source="gw4/final.md", chip=None,
+        moves=(MoveLine(out=1, into=2, into_team="BBB"), MoveLine(out=9, into=3, into_team="CCC")),
+        conditions={"ft_held": ConditionReading(holds=True, values={"free_transfers": 3})})
+    report = build_report(rows, live, match_round=5, decision=decision)
+    first, unpredicted = report.decision.moves
+    assert (first.out_error, first.into_error, first.residual) == (
+        pytest.approx(-2.0), pytest.approx(2.0), pytest.approx(4.0))
+    assert (unpredicted.out_error, unpredicted.residual) == (None, None)
+    assert report.decision.conditions["ft_held"].holds is True
+
+
+def test_old_ledger_without_conditions_still_loads(tmp_path):
+    from fpl.calibrate import load_report
+
+    document = json.loads(small_report(1, points=6).model_dump_json())
+    for key in ("condition_splits", "decision", "conditions_note"):
+        document.pop(key, None)
+    for line in document["players"]:
+        line.pop("conditions", None)
+    path = tmp_path / "gw1-calibration.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    report = load_report(path)
+    assert (report.decision, report.condition_splits) == (None, ())
+    assert all(line.conditions == {} for line in report.players)

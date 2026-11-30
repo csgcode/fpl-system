@@ -80,7 +80,9 @@ def test_gw5_after_the_first_move(view_id, legal_after):
     shaw = next(s for s in scored if names(s, blend) == "Shaw→Justin")
     assert figures(shaw) == (1.013, 0.443)
     reference = greedy_reference(squad, GW5_MARKET, blend, prior)
-    assert [names(s, blend) for s in reference] == ["Ndiaye→E.Le Fée"]
+    # Anderson→Schade passes the second free slot: blend 1.853 ≥ 1.5 and
+    # blend + prior +0.746 ≥ 0.
+    assert [names(s, blend) for s in reference] == ["Ndiaye→E.Le Fée", "Anderson→Schade"]
 
 
 def test_gw6_greedy_pair_marginals_and_after_plan():

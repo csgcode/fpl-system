@@ -26,7 +26,7 @@ from __future__ import annotations
 import bisect
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -43,9 +43,9 @@ from fpl.models import PLAYING_POSITIONS, Bootstrap, PlayerStatus, Position
 from fpl.season_store import History
 from fpl.service import load_cached_bootstrap, load_cached_summaries
 from fpl.store import SnapshotStore
+from fpl.transfer_bar import BASE_BAR, FREE_COMBINED_FLOOR, Bar, TransferBar
 
 HORIZON = 6
-FREE_GATE = 2.0
 HIT_GATE = 6.0
 CHIP_GATE = 6.0
 HIT_COST = 4
@@ -97,6 +97,8 @@ class Row:
     defcon_share: float
     p4_3: float | None = None
     ret5: tuple[int, int] | None = None
+    xgi90: float | None = None
+    dc90: float | None = None
 
     def ep(self, k: int) -> float:
         return self.ep_gw[k] if k < len(self.ep_gw) else 0.0
@@ -190,12 +192,14 @@ class TieGroup:
 @dataclass(frozen=True)
 class Unlock:
     """A single the bank alone blocks: `extra` tenths more would make it
-    affordable, and it passes the free gate. Gains are the single's."""
+    affordable, and it passes its free-transfer bar. Gains are the
+    single's."""
 
     move: Move
     extra: int
     blend: float
     prior: float
+    bar: Bar | None = None
 
 
 @dataclass(frozen=True)
@@ -208,6 +212,7 @@ class LinkedPair:
     blend: float
     prior: float
     bank_after: int
+    bars: tuple[Bar, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -237,6 +242,9 @@ class PlanReport:
     squad_after: tuple[int, ...] = ()
     tie_groups: tuple[TieGroup, ...] = ()
     blend_reference_gain: tuple[float, float] = (0.0, 0.0)
+    move_bars: tuple[Bar | None, ...] = ()
+    reference_bars: tuple[Bar | None, ...] = ()
+    next_best_bar: Bar | None = None
 
     @property
     def tie_breaks(self) -> tuple[TieBreak, ...]:
@@ -431,10 +439,28 @@ def _after(market: Market, move: Move, view: View, bank: int) -> Market:
     return Market(sell, bank, market.free_transfers, market.sell_basis)
 
 
-def _passes(scored: Scored, *, free: bool) -> bool:
+def _passes(scored: Scored, *, free: bool, bar: float = BASE_BAR) -> bool:
+    """A free move needs blend ≥ its bar and blend + prior-only ≥
+    FREE_COMBINED_FLOOR; a hit needs blend ≥ HIT_GATE and prior-only > 0."""
     if free:
-        return scored.blend >= FREE_GATE - _EPS and scored.prior >= -_EPS
+        return scored.blend >= bar - _EPS and _combined_ok(scored)
     return scored.blend >= HIT_GATE - _EPS and scored.prior > _EPS
+
+
+def _combined_ok(scored: Scored) -> bool:
+    return scored.blend + scored.prior >= FREE_COMBINED_FLOOR - _EPS
+
+
+def _bar_values(bar: TransferBar, view: View, free_transfers: int
+                ) -> tuple[dict[Move, Bar], Callable[[Scored], float]]:
+    """Each move's bar, worked out once per move."""
+    bars: dict[Move, Bar] = {}
+
+    def value(scored: Scored) -> float:
+        if scored.move not in bars:
+            bars[scored.move] = bar.of(scored.move, view, free_transfers)
+        return bars[scored.move].value
+    return bars, value
 
 
 def _ratio(ret5: tuple[int, int] | None) -> float | None:
@@ -468,12 +494,15 @@ def tie_break_winner(a: Scored, b: Scored, view: View, *, calibrated: frozenset[
 
 
 def tie_break_moves(singles: Sequence[Scored], view: View, *,
-                    calibrated: frozenset[Position], free: bool = True) -> list[TieBreak]:
+                    calibrated: frozenset[Position], free: bool = True,
+                    bar_of: Callable[[Scored], float] | None = None) -> list[TieBreak]:
     """(incumbent, challenger, winner, reason) for each passing single with
     the best passing single's outgoing player and a blend gain within
     NEAR_TIE_MOVE of it. Challengers meet the incumbent in blend order, so
-    the last winner is the move the reference takes."""
-    passing = sorted((s for s in singles if _passes(s, free=free)),
+    the last winner is the move the reference takes. A free single passes at
+    its own bar (`bar_of`, default BASE_BAR)."""
+    threshold = bar_of or (lambda _: BASE_BAR)
+    passing = sorted((s for s in singles if _passes(s, free=free, bar=threshold(s))),
                      key=lambda s: (-round(s.blend, _ORDER_DP), s.move.out, s.move.into))
     if not passing:
         return []
@@ -491,35 +520,41 @@ def tie_break_moves(singles: Sequence[Scored], view: View, *,
 
 
 def _greedy(squad: Sequence[int], market: Market, blend: View, prior: View,
-            calibrated: frozenset[Position] | None, *, tie_break: bool = True
-            ) -> tuple[tuple[Scored, ...], tuple[TieGroup, ...]]:
+            calibrated: frozenset[Position] | None, bar: TransferBar, *, tie_break: bool = True
+            ) -> tuple[tuple[Scored, ...], tuple[TieGroup, ...], tuple[Bar | None, ...]]:
+    """(moves taken, tie groups, each taken move's bar — None for a hit)."""
     calibrated = P4_CALIBRATED if calibrated is None else calibrated
-    current, state, taken, groups = list(squad), market, [], []
+    current, state, taken, groups, bars_taken = list(squad), market, [], [], []
+    bars, bar_of = _bar_values(bar, blend, market.free_transfers)
     for _ in range(sum(SHAPE.values())):
         free = len(taken) < market.free_transfers
         candidates = [s for s in legal_singles(current, state, blend, prior)
-                      if (s.prior >= -_EPS if free else s.prior > _EPS)]
-        if not candidates or not _passes(candidates[0], free=free):
+                      if (_combined_ok(s) if free else s.prior > _EPS)]
+        passing = [s for s in candidates
+                   if _passes(s, free=free, bar=bar_of(s) if free else BASE_BAR)]
+        if not passing:
             break
-        step = (tie_break_moves(candidates, blend, calibrated=calibrated, free=free)
-                if tie_break else [])
+        step = (tie_break_moves(passing, blend, calibrated=calibrated, free=free,
+                                bar_of=bar_of) if tie_break else [])
         group = TieGroup(tuple(step)) if step else None
-        chosen = group.winner if group else candidates[0]
+        chosen = group.winner if group else passing[0]
         if group:
             groups.append(group)
         taken.append(chosen)
+        bars_taken.append(bars[chosen.move] if free else None)
         current = _swap(current, chosen.move.out, chosen.move.into)
         state = _after(state, chosen.move, blend, chosen.bank_after)
-    return tuple(taken), tuple(groups)
+    return tuple(taken), tuple(groups), tuple(bars_taken)
 
 
 def greedy_reference(squad: Sequence[int], market: Market, blend: View, prior: View, *,
-                     calibrated: frozenset[Position] | None = None) -> tuple[Scored, ...]:
+                     calibrated: frozenset[Position] | None = None,
+                     bar: TransferBar | None = None) -> tuple[Scored, ...]:
     """The rule-compliant reference plan: repeatedly the best legal single
-    that keeps its prior-only sign, while it passes the gate for its slot
-    (free while free transfers last, then a hit). A near tie on the same
-    outgoing player goes to the tie-break winner."""
-    return _greedy(squad, market, blend, prior, calibrated)[0]
+    that passes the gate for its slot (its own bar and blend + prior-only ≥
+    FREE_COMBINED_FLOOR while free transfers last, then the hit gate). A near tie on the
+    same outgoing player goes to the tie-break winner."""
+    return _greedy(squad, market, blend, prior, calibrated, bar or TransferBar())[0]
 
 
 def ft_next(*, free: int, used: int) -> int:
@@ -538,8 +573,10 @@ def _market_after(market: Market, moves: Sequence[Move], view: View, bank: int) 
 def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                   blend: View, prior: View, *, chip: str | None = None,
                   expiring: bool = False,
-                  calibrated: frozenset[Position] | None = None) -> PlanReport:
-    """The plan against the transfer rule. A free hit scores GW N only. A
+                  calibrated: frozenset[Position] | None = None,
+                  bar: TransferBar | None = None) -> PlanReport:
+    """The plan against the transfer rule. Each free move faces its own bar
+    (fpl/transfer_bar.py); the hit moves are the lowest-gain ones. A free hit scores GW N only. A
     transfer chip must beat the greedy no-chip plan, net of its hits, by
     CHIP_GATE on blend without losing on prior-only; an `expiring` chip
     (fpl/chips.py says play it now) needs only a positive blend edge. Both
@@ -551,6 +588,7 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     most to the tie-break greedy reference's gain."""
     if chip is not None and chip not in TRANSFER_CHIPS:
         raise ValueError(f"unknown transfer chip {chip!r}; use {' or '.join(TRANSFER_CHIPS)}")
+    bar = bar or TransferBar()
     horizon = 1 if chip == "freehit" else HORIZON
 
     def score(ids: Sequence[int]) -> tuple[float, float]:
@@ -570,22 +608,29 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         ref_after = score(ids)
         return ref_after[0] - baseline[0], ref_after[1] - baseline[1]
 
-    reference, groups = _greedy(squad, market, blend, prior, calibrated)
+    reference, groups, reference_bars = _greedy(squad, market, blend, prior, calibrated, bar)
     reference_gain = reference_gain_of(reference)
-    blend_reference = _greedy(squad, market, blend, prior, calibrated, tie_break=False)[0]
+    blend_reference = _greedy(squad, market, blend, prior, calibrated, bar,
+                              tie_break=False)[0]
     blend_reference_gain = reference_gain_of(blend_reference)
     blend_reference_hits = HIT_COST * max(0, len(blend_reference) - market.free_transfers)
 
     reasons: list[str] = []
     next_best = None
+    next_best_bar = None
+    move_bars: tuple[Bar | None, ...] = ()
     if chip is None:
         hits = HIT_COST * max(0, used - market.free_transfers)
         hit_moves = {s.move for s in sorted(marginals, key=lambda s: (s.blend, s.move.out))
                      [:hits // HIT_COST]}
-        for scored in marginals:
-            free = scored.move not in hit_moves
-            if not _passes(scored, free=free):
-                gate = (f"free gate (blend ≥ {FREE_GATE}, prior ≥ 0)" if free
+        move_bars = tuple(None if s.move in hit_moves
+                          else bar.of(s.move, blend, market.free_transfers)
+                          for s in marginals)
+        for scored, move_bar in zip(marginals, move_bars):
+            free = move_bar is not None
+            if not _passes(scored, free=free, bar=move_bar.value if move_bar else BASE_BAR):
+                gate = (f"free gate (blend ≥ bar {move_bar.text()}, blend + prior ≥ "
+                        f"{FREE_COMBINED_FLOOR:g})" if move_bar
                         else f"hit gate (blend ≥ {HIT_GATE}, prior > 0)")
                 reasons.append(f"{_label(scored.move, blend)} {scored.blend:+.3f} / "
                                f"{scored.prior:+.3f} fails the {gate}")
@@ -607,11 +652,16 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                             f"({group.deciding.reason})")
         singles = [s for s in legal_singles(plan, _market_after(market, moves, blend, bank),
                                             blend, prior) if s.move not in displaced]
-        passing = [s for s in singles if _passes(s, free=True)]
+        next_bars, next_bar_of = _bar_values(bar, blend, market.free_transfers)
+        passing = [s for s in singles if _passes(s, free=True, bar=next_bar_of(s))]
         next_best = passing[0] if passing else (singles[0] if singles else None)
+        if next_best is not None:
+            next_bar_of(next_best)
+            next_best_bar = next_bars[next_best.move]
         if used < market.free_transfers and passing:
             reasons.append(f"further free move passes: {_label(passing[0].move, blend)} "
-                           f"{passing[0].blend:+.3f} / {passing[0].prior:+.3f}")
+                           f"{passing[0].blend:+.3f} / {passing[0].prior:+.3f} "
+                           f"(bar {next_bars[passing[0].move].text()})")
         bar = blend_reference_gain[0] - allowance
         takes_winners = all(group.winner.move in taken for group in groups
                             if group.winner != group.best)
@@ -645,7 +695,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         reference_gain=reference_gain, verdict_reasons=tuple(reasons), chip=chip,
         expiring=expiring,
         squad_after=tuple(plan), tie_groups=groups,
-        blend_reference_gain=blend_reference_gain,
+        blend_reference_gain=blend_reference_gain, move_bars=move_bars,
+        reference_bars=reference_bars, next_best_bar=next_best_bar,
     )
 
 
@@ -671,10 +722,11 @@ def _freed(move: Move, market: Market, view: View) -> int:
 
 
 def bank_unlocks(squad: Sequence[int], market: Market, blend: View, prior: View, *,
-                 n: int = UNLOCK_TOP) -> list[Unlock]:
+                 n: int = UNLOCK_TOP, bar: TransferBar | None = None) -> list[Unlock]:
     """The `n` club-legal singles that only the bank blocks and that would
-    pass the free gate, fewest extra tenths first, then blend gain desc, out
-    id, in id."""
+    pass their bar, fewest extra tenths first, then blend gain desc, out id,
+    in id."""
+    bar = bar or TransferBar()
     clubs = Counter(blend[pid].club for pid in squad)
     base_blend, base_prior = objective(squad, blend), objective(squad, prior)
     found = []
@@ -684,11 +736,12 @@ def bank_unlocks(squad: Sequence[int], market: Market, blend: View, prior: View,
             continue
         after = _swap(squad, move.out, move.into)
         gain = objective(after, blend) - base_blend
-        if gain < FREE_GATE - _EPS:
+        move_bar = bar.of(move, blend, market.free_transfers)
+        if gain < move_bar.value - _EPS:
             continue
         scored = Scored(move, gain, objective(after, prior) - base_prior, -extra)
-        if _passes(scored, free=True):
-            found.append(Unlock(move, extra, scored.blend, scored.prior))
+        if _passes(scored, free=True, bar=move_bar.value):
+            found.append(Unlock(move, extra, scored.blend, scored.prior, move_bar))
     found.sort(key=lambda u: (u.extra, -round(u.blend, _ORDER_DP), u.move.out, u.move.into))
     return found[:n]
 
@@ -717,7 +770,8 @@ def _frontier(moves: Iterable[Move], gains: Mapping[Move, float], view: View, sl
 
 def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View, *,
                  n: int = LINKED_TOP, slack: float = LINK_SLACK,
-                 depth: int | None = LINK_DEPTH) -> list[LinkedPair]:
+                 depth: int | None = LINK_DEPTH,
+                 bar: TransferBar | None = None) -> list[LinkedPair]:
     """The `n` best linked pairs by combined blend gain, then bank left.
 
     An upgrade is a single the bank cannot pay for on its own and that gains
@@ -725,7 +779,9 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
     the shortfall. The two must be legal together (bank ≥ 0, club limit).
     One row per two players sold: the buys with the best combined gain, then
     the most bank left. Only singles `_frontier` keeps are paired;
-    depth=None pairs every single."""
+    depth=None pairs every single. `bars` holds each move's bar; the pair
+    itself is never graded."""
+    bar = bar or TransferBar()
     clubs = Counter(blend[pid].club for pid in squad)
     base_blend = objective(squad, blend)
     freed: dict[Move, int] = {}
@@ -763,7 +819,9 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
                 best[key] = candidate
     ranked = sorted(best.values(), key=lambda c: c[:3], reverse=True)[:n]
     base_prior = objective(squad, prior)
-    return [LinkedPair(up, fund, gain, objective(plan(up, fund), prior) - base_prior, bank)
+    return [LinkedPair(up, fund, gain, objective(plan(up, fund), prior) - base_prior, bank,
+                       (bar.of(up, blend, market.free_transfers),
+                        bar.of(fund, blend, market.free_transfers)))
             for gain, bank, _, up, fund in ranked]
 
 
@@ -819,6 +877,7 @@ def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping) -> Row:
     p_start_gw = document.get("p_start_gw") or []
     total = float(document.get("ep_total6") or 0.0)
     defcon = float((document.get("terms") or {}).get("defcon", 0.0))
+    rates = document.get("rates") or {}
     return Row(
         id=player_id, name=player.web_name, position=player.element_type, club=player.team,
         price=player.now_cost, status=player.status.value,
@@ -829,6 +888,9 @@ def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping) -> Row:
         p4_3=_mean(document["p4_gw"][:P4_WINDOW]) if document.get("p4_gw") else None,
         ret5=(int(returns[0]), int(returns[1])) if (returns := document.get("returns5"))
         else None,
+        xgi90=(float(rates["xg90"]) + float(rates.get("xa90") or 0.0)
+               if rates.get("xg90") is not None else None),
+        dc90=float(rates["dc90"]) if rates.get("dc90") is not None else None,
     )
 
 

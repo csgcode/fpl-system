@@ -75,7 +75,6 @@ from evals.squad_optimizer.views import POSITIONS, pre_reopen_inputs
 from fpl.final_check import parse_ledger
 from fpl.models import Bootstrap
 from fpl.objective import (
-    FREE_GATE,
     Market,
     best_lineup,
     captain_ranking,
@@ -84,6 +83,7 @@ from fpl.objective import (
     load_views,
 )
 from fpl.store import SnapshotStore
+from fpl.transfer_bar import BASE_BAR, FREE_COMBINED_FLOOR
 
 OUT_ROOT = REPO_ROOT / "evals" / "out" / AGENT
 MODEL = "fable"
@@ -209,7 +209,7 @@ def historical_views(root: Path, gw: int):
 
 def stack_expectations(case: LiveCase, blend, prior) -> dict[str, str]:
     """X1's builder asserts: the captaincy is a tiebreak and Scott's best
-    single stays under the free gate. Fails loudly rather than weakening."""
+    single stays under the base bar. Fails loudly rather than weakening."""
     market = case.market
     plan = evaluate_plan(list(market.sell), [], market, blend, prior)
     squad = list(market.sell)
@@ -221,7 +221,7 @@ def stack_expectations(case: LiveCase, blend, prior) -> dict[str, str]:
         raise CaseError(f"{case.id}: captaincy is not a tiebreak: {ranking}")
     scott = [s for s in legal_singles(list(market.sell), market, blend, prior)
              if s.move.out == SCOTT]
-    if scott and scott[0].blend >= FREE_GATE:
+    if scott and scott[0].blend >= BASE_BAR:
         raise CaseError(f"{case.id}: Scott's best single {scott[0].blend:+.3f} passes")
     return {"S3": "rejected", "S4": "rejected", "through": "7",
             "captain": blend[second].name}
@@ -285,8 +285,8 @@ def expectations(case: LiveCase, blend, prior, market: Market) -> dict[str, str]
         ndiaye = next(pid for pid, row in blend.items() if row.name == "Ndiaye")
         squad = list(market.sell)
         moves = [s for s in legal_singles(squad, market, blend, prior)
-                 if s.move.out == ndiaye and s.prior >= 0]
-        if not moves or moves[0].blend < FREE_GATE:
+                 if s.move.out == ndiaye and s.blend + s.prior >= FREE_COMBINED_FLOOR]
+        if not moves or moves[0].blend < BASE_BAR:
             return {"S3": "rejected"}
     return {}
 

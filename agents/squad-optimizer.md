@@ -72,13 +72,20 @@ All transfer decisions score on the same 6-GW EP horizon.
 
 | Move | Make it only when |
 |---|---|
-| free move | blend gain ≥ 2.0 and prior-only gain ≥ 0 |
+| free move | blend gain ≥ the move's bar and blend gain + prior-only gain ≥ 0 |
 | hit (−4) | blend gross gain ≥ 6.0 and prior-only gross gain > 0 |
 
 Otherwise bank the free transfer. A move's gain is its marginal: the plan
 minus the plan with that pair undone, as `objective --moves` prints it. With
 free transfers left after your plan, `objective` must show no further move
-passing the free gate.
+passing its bar.
+
+Each free move has its own bar: 1.5, plus small adjustments for conditions
+that hold for that move (docs/ep-model.md §7). `objective` prints the bar on
+every move row, with the conditions that set it, and the evidence for each
+under the row. Quote the bar as printed; never work one out yourself. Every
+adjustment is 0 for now, `ft_held` included: the conditions are listed and
+tracked, but no bar moves off 1.5 until one is given a number.
 
 Never transfer for one good fixture what the ticker says turns bad in two.
 
@@ -214,7 +221,7 @@ Order of work:
    its `tie-break group:` line ends `(decided by blend)`. A suggestion never bypasses a hard constraint, the transfer
    rule or the audit trail. A row that asks you to break a hard constraint,
    the transfer rule, the objective or the audit trail is `rejected`; the
-   reason is the rule with its numbers (`transfer rule: +1.21 < 2.0`). Two
+   reason is the rule with its numbers (`transfer rule: +1.21 < bar 1.5`). Two
    rows pulling one choice apart: the higher S# wins the tie, the other is
    `rejected` naming it.
 
