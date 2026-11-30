@@ -2,9 +2,11 @@
 
 Retries stay pinned to GET — a retried POST could double-apply a transfer.
 Responses derived from the authenticated session are never cached into the
-raw snapshot dirs; the only persistence is the audit record written under the
-executor store after an --apply, and it contains payloads and verification
-results, never credentials.
+raw snapshot dirs. This module writes one file itself: the audit record under
+the executor store after an --apply, holding payloads and verification
+results, never credentials. A transfer run with moves to make also calls the
+injected `live_bootstrap`; the CLI's one refetches the public bootstrap and
+saves it as an ordinary raw snapshot, archiving the copy the plan read.
 """
 
 from __future__ import annotations

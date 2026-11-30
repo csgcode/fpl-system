@@ -629,7 +629,12 @@ footer { font-size: 13px; color: var(--muted); }
    {
     "name": "meta.md and auth result",
     "to": "you",
-    "detail": "A FAIL on the auth line means you must re-capture credentials now, not at the executor step."
+    "detail": "A FAIL on the auth line means you must re-capture credentials now, not at the executor step. After you re-capture, the collector reruns its auth re-check alone: it imports a ./curl-request newer than data/auth.json, then reruns auth-check; the cycle carries on only on PASS."
+   },
+   {
+    "name": "Sell file",
+    "to": "proposal",
+    "detail": "On PASS, auth-check writes data/executor/gw{N}/sell-prices.json (selling and purchase prices, bank and free transfers from my-team) and the collector copies its path to meta.md's `sell file:` line. It stays out of data/raw/ because it comes from the authenticated session."
    }
   ],
   "rules": [
@@ -654,7 +659,9 @@ footer { font-size: 13px; color: var(--muted); }
    "data/raw/gw{N}/.meta/",
    "data/raw/gw1/prior-season.json",
    "data/entry.json",
+   "data/executor/gw{N}/sell-prices.json",
    "agents/data-collector.md",
+   "fpl/sell_file.py",
    "fpl/store.py",
    "fpl/service.py"
   ],
@@ -1281,9 +1288,9 @@ footer { font-size: 13px; color: var(--muted); }
     "detail": "The STATE block of the latest earlier final.md: picks, team_value (bank already included), bank, free transfers, chips used."
    },
    {
-    "name": "Selling prices, bank, free transfers",
-    "from": "api",
-    "detail": "Relayed by the orchestrator from the authenticated my-team read; without them `objective` labels sales unverified."
+    "name": "Sell file",
+    "from": "raw",
+    "detail": "data/executor/gw{N}/sell-prices.json, written by the collector's auth-check from the my-team read; the orchestrator names its path in the brief and `objective --sell-file` reads it, so no price is copied by hand."
    },
    {
     "name": "Suggestions",
@@ -1309,7 +1316,7 @@ footer { font-size: 13px; color: var(--muted); }
   "stages": [
    {
     "name": "Set money and squad",
-    "detail": "Takes the squad from the previous STATE block and builds the --sell list from relayed selling prices. Budget is team_value, which already includes the bank.",
+    "detail": "Takes the squad from the previous STATE block and grades on the sell file with `--sell-file`. With no sell file, owned players sell at now_cost and the budget is min(STATE team_value, Σ now_cost + bank), labelled `STATE team_value — unverified`. team_value already includes the bank.",
     "where": "agents/squad-optimizer.md § Input; fpl/objective.py"
    },
    {
@@ -1578,7 +1585,7 @@ footer { font-size: 13px; color: var(--muted); }
    {
     "name": "my-team budget",
     "from": "api",
-    "detail": "When data/auth.json exists, one authenticated read whose `budget` line must match the proposal's team_value."
+    "detail": "When data/auth.json exists, one authenticated read whose `budget` line and free transfers must match the proposal's team_value and free-transfer forecast."
    }
   ],
   "stages": [
@@ -1594,7 +1601,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Budget cross-check",
-    "detail": "When data/auth.json exists, compares the `my-team` budget with the proposal's team_value. A difference of 0.1 or more stops with both numbers and no final.md.",
+    "detail": "When data/auth.json exists, compares the `my-team` budget with the proposal's team_value (a difference of 0.1 or more stops) and its free transfers with the proposal's forecast (1 after a wildcard or free hit). A failed read is never retried: with transfers in the plan it stops and asks for a re-capture; without, it finalizes with team_value, bank and free transfers marked unverified.",
     "where": "agents/finalizer.md §2"
    },
    {
@@ -1823,7 +1830,7 @@ footer { font-size: 13px; color: var(--muted); }
    {
     "name": "my-team read and bootstrap prices",
     "from": "api",
-    "detail": "Selling prices come from the authenticated my-team read at POST time and purchase prices from the GW's bootstrap snapshot, not from plan.json."
+    "detail": "Selling prices come from the authenticated my-team read and purchase prices from a bootstrap make-transfers fetches and saves at send time, not from plan.json."
    }
   ],
   "stages": [

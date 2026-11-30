@@ -161,6 +161,12 @@ wildcard or rebuild can spend, and it is what STATE `team_value` records:
 | `market_sum` | sum of `now_cost` from the cached bootstrap (`n/a` when none is cached) |
 | `api_value` | the API's `transfers.value`: market basis, never selling prices |
 
+On PASS, `auth-check` also writes `data/executor/gw{N}/sell-prices.json` (the
+sell file): the selling and purchase prices, bank and free transfers from that
+read, nothing else. An earlier one is archived. It prints the path on a
+`sell file:` line, and `objective --sell-file` grades on it. When `my-team`
+states no bank, it prints `sell file: not written (…)` instead.
+
 ## 3. Token expiry and shape drift
 
 Browser sessions expire (typically after weeks), but `datadome` and
@@ -320,7 +326,8 @@ with the FPL server as the authority.
   double-apply a transfer.
 - **Audit trail**: every `--apply` writes a timestamped record (payload +
   verification result, never credentials) under `data/executor/gw{N}/`.
-  Authenticated responses are never cached into `data/raw/`.
+  Authenticated responses are never cached into `data/raw/`; the sell file
+  (§2) is the one other record kept from a `my-team` read.
 - **Run log**: every `auth-check`, `make-transfers` and `set-lineup` run
   appends one JSON line to `data/executor/gw{N}/runs.jsonl`, whatever the
   outcome: `pass`/`fail` for auth-check; `dry-run`, `already-applied`,
