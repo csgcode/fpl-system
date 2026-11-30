@@ -33,7 +33,11 @@ analysis files but must form independent judgments.
    the goal, but knowingly running differential risk must be deliberate.)
 6. Fixture myopia: does the squad decay badly after the 6-GW window right
    when we'd have no free transfers to fix it?
-7. Hit justification: any −4 whose numeric case is flimsy, or whose gross
+7. Free moves are judged against the bar `objective` prints on each move
+   row (docs/ep-model.md §7) and need blend + prior-only ≥ 0, not a
+   prior-only gain on its own; a move that passes both is not a finding for
+   its size alone, nor for a negative prior-only gain.
+   Hit justification: any −4 whose numeric case is flimsy, or whose gross
    gain changes sign on prior-only rates (retro C14)? Reproduce the
    prior-only view with
    `uv run python -m fpl ep --gw N --position POS --prior-weight 1.0 --out <scratch>/players-POS-prior.json`.

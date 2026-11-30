@@ -76,6 +76,7 @@ from fpl.freshness import BASELINE_MAX_AGE_HOURS, FlagChange
 from fpl import (
     backlog,
     backtest,
+    condition_check,
     gates,
     history_view,
     objective,
@@ -84,7 +85,7 @@ from fpl import (
     season_store,
     team_share,
 )
-from fpl.season_store import History
+from fpl.season_store import History, default_store_path
 from fpl.sell_file import from_my_team as sell_from_my_team
 from fpl.sell_file import save_sell_file
 from fpl.kickoffs import STALE, back_gw, club_kickoffs, return_date
@@ -500,6 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.register(add)
     gates.register(add)
     persistence.register(add)
+    condition_check.register(add)
 
     calibrate = add("calibrate", "join EP predictions vs a completed round's actuals")
     calibrate.add_argument(
@@ -816,6 +818,8 @@ def main(
             return gates.run(args)
         if args.command == "persistence":
             return persistence.run(args)
+        if args.command == "conditions":
+            return condition_check.run(args)
         if args.command == "corrections":
             return run_corrections(args)
         if args.command == "store":
@@ -1079,6 +1083,8 @@ def run_calibrate(
         gw, event=args.round, max_age_hours=args.max_age, force=args.force
     )
     cache_note = _cache_note(service)
+    conditions, decision, note = _condition_inputs(
+        store, args, [prediction.id for prediction in record.predictions])
     report = build_report(
         record.predictions,
         live,
@@ -1090,6 +1096,9 @@ def run_calibrate(
         predictions_source=record.source,
         drifted=record.drifted,
         decision_bootstrap=_decision_bootstrap(store, args.round),
+        conditions=conditions,
+        decision=decision,
+        conditions_note=note,
     )
     document = report.model_dump_json(indent=1)
     # The ledger is derived — a pure function of the analysis files, final.md
@@ -1423,6 +1432,32 @@ def _calibration_picks(final_path: Path, match_round: int) -> PlannedPicks | Non
     return state.picks
 
 
+def _condition_inputs(store: SnapshotStore, args: argparse.Namespace, ids: list[int]):
+    """(conditions by id, decision, note): the transfer-bar conditions read
+    before the round and the round's decision, for the ledger. A missing
+    input skips that part with a note rather than refusing the calibration."""
+    notes = []
+    conditions = decision = None
+    history = History("store", args.data_root, default_store_path(args.data_root))
+    try:
+        conditions = condition_check.read_conditions(
+            history, store, args.analysis_root, args.retro_root, args.round, ids)
+    except (ValueError, OSError) as exc:
+        notes.append(f"conditions not read ({_first_line(exc)})")
+    try:
+        decision = condition_check.read_decision(
+            args.decisions_root, load_cached_bootstrap(store, args.round), args.round)
+    except (ValueError, OSError, KeyError) as exc:
+        notes.append(f"decision not read ({_first_line(exc)})")
+    for note in notes:
+        _stderr(f"note: {note}")
+    return conditions, decision, "; ".join(notes) or None
+
+
+def _first_line(exc: BaseException) -> str:
+    return str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+
+
 def _decision_bootstrap(store: SnapshotStore, match_round: int) -> Bootstrap | None:
     """The gw{M} bootstrap: the last snapshot before round M's deadline, the
     one the decision was made on."""
@@ -1473,6 +1508,8 @@ def print_calibration(report: CalibrationReport, cache_note: str) -> None:
         f"gap {minutes.expected_starts - minutes.actual_starts:+.1f}"
     )
     print(_heavy_selling_line(report.heavy_selling))
+    for line in _condition_lines(report):
+        print(line)
     if report.defcon:
         hits = sum(1 for line in report.defcon if line.hit)
         print(f"defcon: {hits}/{len(report.defcon)} hits (players with 60'+)")
@@ -1497,6 +1534,33 @@ def print_calibration(report: CalibrationReport, cache_note: str) -> None:
     )
     _print_misses("under-predicted (err > +3)", under)
     _print_misses("over-predicted (err < -3)", over)
+
+
+def _condition_lines(report: CalibrationReport) -> list[str]:
+    """One line per condition: flagged against unflagged mean error this
+    round, then the decision's free transfers and moves."""
+    def err(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:+.2f}"
+
+    def state(holds: bool | None) -> str:
+        return "n/a" if holds is None else "holds" if holds else "does not hold"
+
+    lines = [f"condition {split.code}: flagged n {split.flagged.n}, err {err(split.flagged.error)}"
+             f" | rest n {split.rest.n}, err {err(split.rest.error)} | diff {err(split.diff)}"
+             f" | n/a {split.unread}"
+             for split in report.condition_splits]
+    decision = report.decision
+    if decision is not None:
+        held = ", ".join(f"{code} {state(found.holds)}"
+                         for code, found in decision.conditions.items())
+        residuals = [m.residual for m in decision.moves if m.residual is not None]
+        mean = sum(residuals) / len(residuals) if residuals else None
+        chip = f", chip {decision.chip}" if decision.chip else ""
+        lines.append(f"decision: {decision.free_transfers} free transfers held ({held}){chip}; "
+                     f"moves {len(decision.moves)}, in − out err {err(mean)}")
+    if report.conditions_note:
+        lines.append(f"conditions: {report.conditions_note}")
+    return lines
 
 
 def _heavy_selling_line(check: HeavySellingCheck | None) -> str:

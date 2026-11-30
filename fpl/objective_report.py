@@ -19,7 +19,6 @@ from fpl import objective
 from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
-    FREE_GATE,
     HIT_GATE,
     HORIZON,
     LINKED_TOP,
@@ -46,11 +45,21 @@ from fpl.objective import (
     ret5_text,
     team_value_market,
 )
+from fpl.persistence import RETRO_ROOT
 from fpl.season_store import History
-from fpl.service import load_cached_bootstrap
 from fpl.sell_file import load_sell_file
+from fpl.service import load_cached_bootstrap
 from fpl.state import ChipUse, DecisionState, parse_state
 from fpl.store import SnapshotStore
+from fpl.transfer_bar import (
+    CLUB_READINGS,
+    DEFAULT_BAR,
+    FREE_COMBINED_FLOOR,
+    MOVE_SCOPE,
+    Bar,
+    TransferBar,
+    load_form,
+)
 
 DECISIONS_ROOT = Path("data/decisions")
 ANALYSIS_ROOT = Path("data/analysis")
@@ -61,6 +70,8 @@ TIE_BREAK_LABEL = "tie-break move:"
 TIE_GROUP_LABEL = "tie-break group:"
 LINKED_LABEL = "linked pairs"
 UNLOCK_LABEL = "bank unlock"
+BAR_LABEL = "transfer bar"
+EVIDENCE_INDENT = " " * 6
 _FINAL_DIR = re.compile(r"^gw(\d+)$")
 
 
@@ -87,6 +98,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                              "grades it (exit 1 on FAIL)")
     parser.add_argument("--chip", choices=TRANSFER_CHIPS)
     parser.add_argument("--top", type=int, default=10, help="single moves listed")
+    parser.add_argument("--retro-root", type=Path, default=RETRO_ROOT,
+                        help="calibration ledgers gw{M}-calibration.json the points-form "
+                             "conditions read")
     parser.add_argument("--format", choices=("table", "json"), default="table")
 
 
@@ -97,13 +111,17 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     if state.picks is None:
         raise ValueError(f"{final_path} has no picks: in its STATE block")
     squad = [pick.id for pick in sorted(state.picks.picks, key=lambda p: p.position)]
-    blend, prior = load_views(SnapshotStore(data_root), args.analysis_root, gw,
-                              History.from_args(data_root, args))
+    history = History.from_args(data_root, args)
+    blend, prior = load_views(SnapshotStore(data_root), args.analysis_root, gw, history)
     missing = [pid for pid in squad if pid not in blend or pid not in prior]
     if missing:
         raise ValueError(f"squad ids missing from the EP views: {', '.join(map(str, missing))}")
     money = _money(args, state, squad, blend)
     market = money.market
+    form = (load_form(history, gw, sorted(set(squad) | pool(blend, prior)),
+                      retro_root=args.retro_root)
+            if any(c.reads for c in DEFAULT_BAR.conditions) else None)
+    bar = TransferBar(DEFAULT_BAR, form)
     moves = args.moves if args.moves is not None else []
     played = state.chips_used + ((ChipUse(chip=state.chip, gw=state.gw),) if state.chip else ())
     tables = chip_tables(squad, market, blend, prior, gw=gw,
@@ -112,18 +130,21 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     expiring = any(t.chip.name == args.chip and t.chip.start_event <= gw and t.verdict.play
                    for t in tables)
     report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip,
-                           expiring=expiring)
+                           expiring=expiring, bar=bar)
     singles = legal_singles(squad, market, blend, prior)
-    blocked = None if args.chip else Blocked(linked_pairs(squad, market, blend, prior),
-                                             bank_unlocks(squad, market, blend, prior))
+    single_bars = {s.move: bar.of(s.move, blend, market.free_transfers)
+                   for s in singles[:args.top]}
+    blocked = None if args.chip else Blocked(
+        linked_pairs(squad, market, blend, prior, bar=bar),
+        bank_unlocks(squad, market, blend, prior, bar=bar))
     if args.format == "json":
         document = _document(gw, final_path, squad, money, report, singles, blend, prior, args,
-                             blocked)
+                             blocked, bar, single_bars)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, final_path, squad, money, report, singles, blend, prior, args,
-                           blocked):
+                           blocked, bar, single_bars):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
@@ -264,48 +285,97 @@ def _pair(scored: Scored, view: dict[int, Row]) -> str:
     return _move_text(scored.move, view)
 
 
-def _gate_note(scored: Scored, *, free: bool = True) -> str:
-    gate = FREE_GATE if free else HIT_GATE
-    if scored.blend >= gate - 1e-9 and (scored.prior >= -1e-9 if free else scored.prior > 1e-9):
+def _gate_note(scored: Scored, bar: Bar | None) -> str:
+    """The verdict on one move: a free move against its bar, a hit (no bar)
+    against the hit gate."""
+    free = bar is not None
+    gate = bar.value if bar is not None else HIT_GATE
+    combined = scored.blend + scored.prior
+    prior_ok = (combined >= FREE_COMBINED_FLOOR - 1e-9 if free else scored.prior > 1e-9)
+    if scored.blend >= gate - 1e-9 and prior_ok:
         return f"passes {'free' if free else 'hit'} gate"
-    if scored.prior < -1e-9 or (not free and scored.prior <= 1e-9):
+    if free and not prior_ok:
+        return f"fails (blend + prior {_minus(combined)} < {FREE_COMBINED_FLOOR:g})"
+    if not prior_ok:
         return "fails (prior sign flip)"
-    return f"fails (blend < {gate})"
+    return f"fails (blend < {bar.text() if bar is not None else gate})"
+
+
+def _minus(value: float) -> str:
+    return f"{value:+.2f}".replace("-", "−")
+
+
+def _bar_note(scored: Scored, bar: Bar | None) -> str:
+    head = f"bar {bar.text()}" if bar is not None else f"hit gate {HIT_GATE}"
+    return f"{head}: {_gate_note(scored, bar)}{_unread('; ', bar)}"
+
+
+def _unread(separator: str, bar: Bar | None) -> str:
+    """The conditions that could not be read for this move."""
+    return f"{separator}n/a: {bar.unread_text()}" if bar is not None and bar.unread else ""
+
+
+def _evidence_lines(bar: Bar | None):
+    """The evidence of each move-specific condition that holds; deadline-wide
+    ones print once under the `transfer bar:` line."""
+    for held in bar.held if bar is not None else ():
+        if held.scope == MOVE_SCOPE:
+            yield f"{EVIDENCE_INDENT}{held.code}: {held.evidence}"
+
+
+def _bar_lines(bar: TransferBar, free_transfers: int):
+    line = f"{BAR_LABEL}: {bar.config.describe()}"
+    if bar.config.reads(CLUB_READINGS) and not (bar.form and bar.form.clubs_read):
+        line += ("; club readings: none — only the season store holds every club's "
+                 "matches (--history-from store)")
+    yield line
+    for held in bar.deadline(free_transfers):
+        yield f"  {held.code}: {held.evidence}"
 
 
 def _table(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
-           args, blocked: Blocked | None = None):
+           args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
     market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {final_path}")
     yield money.basis_line
+    yield from _bar_lines(bar, market.free_transfers)
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
     yield (f"legal single moves: {len(singles)} (pool {len(pool(blend, prior))}); "
            f"top {args.top} by blend:")
     for rank, scored in enumerate(singles[:args.top], start=1):
         incoming = blend[scored.move.into]
+        move_bar = single_bars[scored.move]
         yield (f"  {rank} | {_pair(scored, blend)} | {scored.blend:+.3f} | "
                f"{scored.prior:+.3f} | bank {_m(scored.bank_after)} | "
-               f"p4₃ {_p4_text(incoming)} | ret5 {ret5_text(incoming.ret5)} | {_gate_note(scored)}")
+               f"p4₃ {_p4_text(incoming)} | ret5 {ret5_text(incoming.ret5)} | "
+               f"bar {move_bar.text()} | {_gate_note(scored, move_bar)}"
+               f"{_unread(' | ', move_bar)}")
+        yield from _evidence_lines(move_bar)
     yield _plan_line(report, market, blend)
-    hit_count = report.hits // 4
-    by_gain = sorted(report.marginals, key=lambda s: (s.blend, s.move.out))
-    hits = {s.move for s in by_gain[:hit_count]}
-    for scored in report.marginals:
-        note = ("chip package" if report.chip
-                else _gate_note(scored, free=scored.move not in hits))
-        yield f"  move {_pair(scored, blend)}: {scored.blend:+.3f} / {scored.prior:+.3f} — {note}"
+    for index, scored in enumerate(report.marginals):
+        line = f"  move {_pair(scored, blend)}: {scored.blend:+.3f} / {scored.prior:+.3f} — "
+        if report.chip:
+            yield line + "chip package"
+            continue
+        move_bar = report.move_bars[index]
+        yield line + _bar_note(scored, move_bar)
+        yield from _evidence_lines(move_bar)
     if report.next_best is not None:
         nb = report.next_best
         yield (f"after plan, best single: {_pair(nb, blend)} {nb.blend:+.3f} / "
-               f"{nb.prior:+.3f} — {_gate_note(nb)}")
+               f"{nb.prior:+.3f} — {_bar_note(nb, report.next_best_bar)}")
+        yield from _evidence_lines(report.next_best_bar)
     else:
         yield "after plan, best single: none legal"
     if report.reference:
-        moves = ", ".join(f"{_pair(s, blend)} {s.blend:+.3f} / {s.prior:+.3f}"
-                          for s in report.reference)
+        moves = ", ".join(f"{_pair(s, blend)} {s.blend:+.3f} / {s.prior:+.3f} "
+                          f"({_slot_text(b)})"
+                          for s, b in zip(report.reference, report.reference_bars))
         yield (f"reference (greedy): {moves} — blend {report.reference_gain[0]:+.3f} "
                f"prior {report.reference_gain[1]:+.3f}")
+        for move_bar in report.reference_bars:
+            yield from _evidence_lines(move_bar)
     else:
         yield "reference (greedy): bank — no move passes its gate"
     yield from _tie_break_lines(report, blend, graded=args.moves is not None)
@@ -316,8 +386,20 @@ def _table(gw, final_path, squad, money: Money, report: PlanReport, singles, ble
     elif report.verdict_reasons:
         yield "verdict: FAIL: " + "; ".join(report.verdict_reasons)
     else:
-        yield "verdict: PASS"
+        yield "verdict: PASS" + _judged_text(report, blend)
     yield from _lineup_lines(gw, list(report.squad_after), blend)
+
+
+def _slot_text(bar: Bar | None) -> str:
+    return f"bar {bar.text()}" if bar is not None else f"hit gate {HIT_GATE}"
+
+
+def _judged_text(report: PlanReport, blend) -> str:
+    if report.chip or not report.marginals:
+        return ""
+    judged = "; ".join(f"{_pair(s, blend)} against {_slot_text(b)}"
+                       for s, b in zip(report.marginals, report.move_bars))
+    return f" — {judged}"
 
 
 def _moves_text(table: ChipTable, squad, blend) -> str:
@@ -390,19 +472,24 @@ def _blocked_lines(blocked: Blocked, blend):
     else:
         yield (f"{LINKED_LABEL}: top {LINKED_TOP} by blend, one per two sales — the first buy "
                f"is unaffordable alone, the second sale pays for it; gains score the pair as "
-               f"one plan, while the gate judges each move's marginal")
+               f"one plan, while the gate judges each move's marginal against its bar")
     for rank, pair in enumerate(blocked.pairs, start=1):
+        bars = " / ".join(b.text() for b in pair.bars)
         yield (f"  {rank} | {_move_text(pair.upgrade, blend)} + "
                f"{_move_text(pair.funding, blend)} | {pair.blend:+.3f} | {pair.prior:+.3f} | "
-               f"bank {_m(pair.bank_after)}")
+               f"bank {_m(pair.bank_after)} | bars {bars}")
+        for move_bar in pair.bars:
+            yield from _evidence_lines(move_bar)
     if not blocked.unlocks:
-        yield f"{UNLOCK_LABEL}: none — no unaffordable single would pass the free gate"
+        yield f"{UNLOCK_LABEL}: none — no unaffordable single would pass its bar"
     else:
         yield (f"{UNLOCK_LABEL}: smallest extra bank that lets an unaffordable single pass "
-               f"the free gate (blend ≥ {FREE_GATE}, prior ≥ 0)")
+               f"its bar (blend ≥ bar, blend + prior ≥ {FREE_COMBINED_FLOOR:g})")
     for rank, unlock in enumerate(blocked.unlocks, start=1):
         yield (f"  {rank} | +£{_m(unlock.extra)}m | {_move_text(unlock.move, blend)} | "
-               f"{unlock.blend:+.3f} | {unlock.prior:+.3f}")
+               f"{unlock.blend:+.3f} | {unlock.prior:+.3f} | bar {unlock.bar.text()}"
+               f"{_unread(' | ', unlock.bar)}")
+        yield from _evidence_lines(unlock.bar)
 
 
 def _plan_line(report: PlanReport, market: Market, blend) -> str:
@@ -446,6 +533,20 @@ def _scored_dict(scored: Scored, view) -> dict:
             "bank_after": scored.bank_after / 10}
 
 
+def _bar_dict(bar: Bar | None) -> dict | None:
+    """None for a hit, which faces the hit gate instead."""
+    if bar is None:
+        return None
+    return {"value": round(bar.value, 3),
+            "held": [{"code": h.code, "adjustment": h.adjustment, "evidence": h.evidence}
+                     for h in bar.held],
+            "unread": [{"code": code, "why": why} for code, why in bar.unread]}
+
+
+def _with_bar(scored: Scored, view, bar: Bar | None) -> dict:
+    return {**_scored_dict(scored, view), "bar": _bar_dict(bar)}
+
+
 def _p4_value(row: Row) -> float | None:
     return None if _p4_text(row) == "-" else round(row.p4_3 or 0.0, 3)
 
@@ -461,16 +562,18 @@ def _blocked_document(blocked: Blocked | None, blend) -> dict:
         "linked_pairs": [{"upgrade": _move_dict(pair.upgrade, blend),
                           "funding": _move_dict(pair.funding, blend),
                           "blend": round(pair.blend, 3), "prior": round(pair.prior, 3),
-                          "bank_after": pair.bank_after / 10}
+                          "bank_after": pair.bank_after / 10,
+                          "bars": [_bar_dict(b) for b in pair.bars]}
                          for pair in blocked.pairs],
         "bank_unlock": [{**_move_dict(unlock.move, blend), "extra": unlock.extra / 10,
-                         "blend": round(unlock.blend, 3), "prior": round(unlock.prior, 3)}
+                         "blend": round(unlock.blend, 3), "prior": round(unlock.prior, 3),
+                         "bar": _bar_dict(unlock.bar)}
                         for unlock in blocked.unlocks],
     }
 
 
 def _document(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
-              args, blocked: Blocked | None = None):
+              args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
     market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
     return {
@@ -479,21 +582,31 @@ def _document(gw, final_path, squad, money: Money, report: PlanReport, singles, 
         "sell_basis": market.sell_basis,
         "sell_file": None if money.sell_file is None else str(money.sell_file),
         "budget": (sum(market.sell[pid] for pid in squad) + market.bank) / 10,
+        "transfer_bar": {"base": bar.config.base, "combined_floor": FREE_COMBINED_FLOOR,
+                         "description": bar.config.describe(),
+                         "club_readings": bool(bar.form and bar.form.clubs_read),
+                         "deadline": [{"code": h.code, "adjustment": h.adjustment,
+                                       "evidence": h.evidence}
+                                      for h in bar.deadline(market.free_transfers)]},
         "baseline": {"blend": round(report.baseline[0], 3),
                      "prior": round(report.baseline[1], 3)},
         "legal_singles": len(singles),
         "pool": len(pool(blend, prior)),
-        "top": [{**_scored_dict(s, blend), "p4_3": _p4_value(blend[s.move.into]),
+        "top": [{**_with_bar(s, blend, single_bars[s.move]),
+                 "p4_3": _p4_value(blend[s.move.into]),
                  "ret5": list(blend[s.move.into].ret5) if blend[s.move.into].ret5 else None}
                 for s in singles[:args.top]],
         "plan": {
-            "moves": [_scored_dict(s, blend) for s in report.marginals],
+            "moves": [_with_bar(s, blend, b) for s, b in
+                      zip(report.marginals, report.move_bars or (None,) * len(report.marginals))],
             "gain": {"blend": round(report.gain[0], 3), "prior": round(report.gain[1], 3)},
             "bank_after": report.bank_after / 10, "used": report.used, "hits": report.hits,
             "ft_next": report.ft_next, "chip": report.chip,
         },
-        "next_best": _scored_dict(report.next_best, blend) if report.next_best else None,
-        "reference": [_scored_dict(s, blend) for s in report.reference],
+        "next_best": (_with_bar(report.next_best, blend, report.next_best_bar)
+                      if report.next_best else None),
+        "reference": [_with_bar(s, blend, b)
+                      for s, b in zip(report.reference, report.reference_bars)],
         "tie_breaks": [{"incumbent": _scored_dict(tie.incumbent, blend),
                         "challenger": _scored_dict(tie.challenger, blend),
                         "winner": _scored_dict(tie.winner, blend), "reason": tie.reason}

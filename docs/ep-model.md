@@ -522,14 +522,108 @@ it is code.
   moves.
 - **Move marginal:** the plan's objective minus the objective of the plan
   with that one pair undone.
-- **Gates:** a free move needs blend ≥ 2.0 and prior-only ≥ 0; a hit needs
-  blend ≥ 6.0 and prior-only > 0. When a plan takes hits, its lowest-gain
-  moves are the paid ones. With free transfers left, no further single move
-  may pass the free gate.
+- **Gates:** a free move needs a blend gain of at least its own bar, and its
+  blend gain plus its prior-only gain must be at least 0
+  (`FREE_COMBINED_FLOOR`). Earlier seasons can then block a free move only
+  when the loss they show is bigger than this season's gain: +2.0 / −1.5
+  passes, +2.0 / −3.0 fails as `fails (blend + prior −1.00 < 0)`. A hit
+  needs blend ≥ 6.0 and prior-only > 0. When a plan takes hits, its lowest-gain moves are the
+  paid ones. With free transfers left, no further single move may pass its
+  bar.
+- **The free-transfer bar** (`fpl/transfer_bar.py`): each free move's bar is
+  the base bar, 1.5 (`BASE_BAR`), plus the adjustment of every condition
+  that holds for that move. The adjustments are small and add up; no single
+  one is meant to justify a sale by itself. Every condition is read for
+  every move and printed, including those whose adjustment is 0: those are
+  tracked, so a later study can switch one on by giving it a number.
+
+  | Condition | Holds when | Adjustment |
+  |---|---|---|
+  | `ft_held` | the free transfers held at this deadline are 3 or more | 0 (tracked) |
+  | `sold_own_form` | the sold player's rate over the last 3 completed rounds is below 0.6 × his model rate | 0 (tracked) |
+  | `sold_club_form` | the sold player's club's xG for − xG against per match over the last 3 completed rounds is −0.5 or lower | 0 (tracked) |
+  | `sold_points_form` | the sold player's actual points − predicted EP, per round over the last 3 completed rounds, is −1.0 or lower | 0 (tracked) |
+  | `bought_form` | the bought player's rate over the last 3 completed rounds is at least 1.5 × his model rate | 0 (tracked) |
+  | `bought_club_form` | the bought player's club's xG difference per match over the last 3 completed rounds is +0.5 or higher | 0 (tracked) |
+  | `bought_points_form` | the bought player's actual − predicted, per round over the last 3 completed rounds, is +1.0 or higher | 0 (tracked) |
+
+  Each window, threshold and adjustment is one named setting at the top of
+  `fpl/transfer_bar.py`. The readings use only the rounds before GW N:
+  - *Rate:* xG + xA per 90 minutes for a midfielder or forward, DefCon per
+    90 for a defender, summed over the window's rounds. A goalkeeper never
+    holds. The player needs 45 minutes per round of the window (135 for
+    3 rounds); with fewer the condition is not available. The model rate
+    is the effective per-90 rate in players-{pos}.json `rates` (`xg90` +
+    `xa90`, or `dc90`): the blend of the prior and this season that EP
+    itself uses.
+  - *Club xG difference:* every finished match of the window's rounds, a
+    double gameweek counting twice, with each side's xG as the season
+    store adds it up from the players who played for that side. Only the
+    season store holds every club, so with `--history-from summaries` the
+    club conditions are not available.
+  - *Points:* the `error` (actual − predicted) of the player's row in each
+    window round's calibration ledger (data/retro/gw{M}-calibration.json,
+    `--retro-root`). A round with no ledger, or a ledger with no row for the
+    player, makes the condition not available; it is never guessed.
+
+  A condition that cannot be read is listed as `n/a` and moves nothing.
+  Transfers, ownership and price never enter a condition.
+
+  `objective` prints the base and each condition's adjustment on its
+  `transfer bar:` line, then the evidence of any condition that holds for
+  every move at this deadline (`ft_held`). Each move row shows its bar as
+  `bar 1.5 (ft_held 0.0, sold_club_form 0.0)`: the value, then every
+  condition that holds with its adjustment. Below the row, one indented line
+  per move-specific condition that holds gives its evidence, and the row
+  ends `n/a: …` naming the conditions that could not be read. The rows are
+  the singles table, the plan's moves, the best single after the plan, the
+  greedy reference, the linked pairs and the bank unlocks. A failed free
+  move names the bar it missed, and `verdict: PASS` names the bar each free
+  move was judged against. The JSON carries the same bar on each move:
+  `value`, `held` (code, adjustment, evidence) and `unread` (code, why).
+- **Tracking the conditions** (`fpl/condition_check.py`): every condition
+  is 0 until the ledgers show it predicts something. `calibrate --round M`
+  records the inputs in the calibration ledger:
+  - each predicted player's row gets `conditions`: every move condition
+    read on his own numbers before round M, as if he were both sold and
+    bought, with `holds` (true, false, or null for n/a) and the `values`
+    it was judged on (`observed`, `model`, `ratio`, `minutes` for the
+    rates; `xg_diff`, `matches` for the clubs; `error` for the points).
+    The model rate comes from gw{M}'s players-*.json on disk.
+  - `decision`: the free transfers held at the GW M deadline (the latest
+    earlier final.md's `free_transfers_banked`), the chip, the moves made
+    (the picks diff, paired by position) with each side's error this round,
+    and the deadline conditions (`ft_held`) read on it.
+  - A missing input (no gw{M} bootstrap or players-*.json, a season store
+    that cannot be read, no earlier final.md) skips that part with a
+    `note:` on stderr and a `conditions:` line in the table; the
+    calibration itself still runs.
+
+  The calibrate table prints one line per condition after the
+  `heavy selling:` line, then the decision:
+
+  ```
+  condition sold_points_form: flagged n 75, err -0.51 | rest n 367, err +0.37 | diff -0.88 | n/a 41
+  decision: 3 free transfers held (ft_held holds); moves 1, in − out err -0.38
+  ```
+
+  `fpl conditions --gw N [--retro-root <p>] [--format table|json]` pools
+  every ledger before GW N and prints, for each condition, the flagged and
+  unflagged mean error, their difference, and its standard error clustered
+  by club and, separately, by gameweek, with the number of clubs and
+  gameweeks. A player condition is judged on every predicted player it was
+  read on; `ft_held` is judged on the moves made outside a wildcard or free
+  hit week, each move's error being the bought player's minus the sold
+  player's, moves made holding 3 or more against the rest. It is read-only:
+  a difference that holds up is a case for giving the condition a number
+  in `fpl/transfer_bar.py`, which is a model change made by hand. Ledgers
+  written before this change carry no conditions; re-running `calibrate`
+  for a past round adds them.
 - **Greedy reference:** repeatedly take the best legal single move (blend
-  gain, then out id, then in id) that keeps its prior-only sign, while it
-  passes the gate for its slot: free while free transfers last, then a hit.
-  A plan's blend gain may fall at most 0.05 below the reference's.
+  gain, then out id, then in id) that passes the gate for its slot: its own
+  bar and blend + prior-only ≥ 0 while free transfers last, then the hit
+  gate. A plan's blend gain may fall at most 0.05 below the
+  reference's.
 - **Chips:** a wildcard or free hit must beat the greedy plan, net of its hit
   costs, by ≥ 6.0 on blend and ≥ 0 on prior-only. A free hit is scored on
   GW N alone. An expiring chip whose verdict is "play now" (below) must beat
@@ -566,7 +660,7 @@ it is code.
   slots (`p_start_gw[0]` < 0.5).
 - **Moves the bank blocks (printed, never graded; not printed with a chip):**
   - *Bank unlock:* every single that is club-legal but costs more than the
-    bank plus its sale, and that would pass the free gate if it were
+    bank plus its sale, and that would pass its bar if it were
     affordable. Each row shows the extra money needed in £0.1m steps; the
     smallest are printed (`UNLOCK_TOP`). GW12 example: £1.3m more unlocks
     Barnes → Gibbs-White, +2.888 blend / +0.907 prior-only.

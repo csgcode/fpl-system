@@ -407,7 +407,7 @@ footer { font-size: 13px; color: var(--muted); }
       <dt>EP6</dt><dd>Expected points summed over the next six gameweeks. Every transfer, captain and bench choice is scored in it.</dd>
       <dt>p_start</dt><dd>The chance a player starts in each gameweek. Analysts set it, and it is the main place judgement enters the model.</dd>
       <dt>Blend and prior-only</dt><dd>Two readings of EP: this season's data blended with priors, and priors alone. A move must hold up on both.</dd>
-      <dt>Transfer gate</dt><dd>A free transfer needs +2.0 EP6 on the blend and no loss on prior-only. A −4 hit needs +6.0. Otherwise the transfer is banked, up to 5.</dd>
+      <dt>Transfer gate</dt><dd>A free transfer needs its own bar on the blend (1.5 EP6 plus the adjustments of the conditions that hold for it; each is 0 for now, tracked in the calibration ledgers until the data supports a number) and its blend gain plus its prior-only gain must not be below 0. A −4 hit needs +6.0 and a prior-only gain. Otherwise the transfer is banked, up to 5.</dd>
       <dt>STATE block</dt><dd>The YAML at the end of <code>final.md</code>. It is parsed strictly and is the only thing that can drive a send to FPL.</dd>
       <dt>Freshness gate</dt><dd><code>fpl flags</code> re-checks injury and news for the squad and every buy just before the decision is written. Any change forces a REOPEN.</dd>
       <dt>Predictions lock</dt><dd>The EP files frozen before the deadline, so the retro scores what was actually decided.</dd>
@@ -1378,8 +1378,8 @@ footer { font-size: 13px; color: var(--muted); }
    }
   ],
   "rules": [
-   "Free move: blend gain ≥ 2.0 and prior-only gain ≥ 0. Hit (−4 points): blend gross gain ≥ 6.0 and prior-only gross gain > 0. Otherwise the free transfer is banked.",
-   "When a plan takes hits, its lowest-gain moves are the paid ones. With free transfers left after the plan, `objective` must show no further move passing the free gate.",
+   "Free move: blend gain ≥ the move's bar (1.5 plus the adjustments of the conditions that hold for it, printed on its row) and blend gain + prior-only gain ≥ 0. Hit (−4 points): blend gross gain ≥ 6.0 and prior-only gross gain > 0. Otherwise the free transfer is banked.",
+   "When a plan takes hits, its lowest-gain moves are the paid ones. With free transfers left after the plan, `objective` must show no further move passing its bar.",
    "Tie-break: when two moves share the same outgoing player and are within 0.5 blend EP6, the reference prefers the steadier incoming player: higher 3-GW mean p4_gw by at least 0.03 (GKP and FWD only), else a return rate higher by at least 0.2 with 3+ rounds each, else EP6. A plan that takes the other move fails.",
    "Hard constraints: budget = team_value (never add bank again), 2 GKP / 5 DEF / 5 MID / 3 FWD, at most 3 per club, a legal XI formation.",
    "Captain: the highest undiscounted single-GW EP in the XI. Only within 0.5 EP may the pick prefer a player with p_start_gw[0] ≥ 0.85. The uncertainty tag never scales EP.",
@@ -1416,9 +1416,9 @@ footer { font-size: 13px; color: var(--muted); }
    "lines": [
     "Relayed: 3 free transfers, bank 0.1, selling-price sum 99.5, budget 99.6.",
     "Baseline over GW11–16: blend 345.346, prior-only 334.971. 1564 legal single moves; only five gain on blend, all selling Calafiori.",
-    "Calafiori → De Cuyper: +2.374 blend (≥ 2.0) and +1.881 prior-only (≥ 0): passes the free gate.",
+    "Calafiori → De Cuyper: +2.374 blend (≥ its bar) and +1.881 prior-only (sum ≥ 0): passes the free gate.",
     "Calafiori → Silva: +2.042 / +0.646 also passes but is within 0.5; the tie-break picks De Cuyper on returns 4/5 v 3/5.",
-    "After the plan the best single is Barnes → Groß +0.621 / −1.723, which fails on the prior sign, so two free transfers are banked (3 at the GW12 deadline).",
+    "After the plan the best single is Barnes → Groß +0.621 / −1.723, which fails its bar and blend + prior (−1.10 < 0), so two free transfers are banked (3 at the GW12 deadline).",
     "Captain Haaland 6.047, 0.741 clear of Isak 5.306. Vice Gabriel 5.229 over Isak (0.077 gap, inside 0.5) by suggestion S8.",
     "Free hit on GW11 alone: +0.313 / +0.276 over the greedy plan, far below 6.0, so chip: null.",
     "Bank 0.1 + 5.9 − 5.5 = 0.5; team_value stays 99.6."
@@ -2193,7 +2193,7 @@ footer { font-size: 13px; color: var(--muted); }
   ],
   "rules": [
    "followed (closed): done in full, or a single-choice steer done in part with the reason naming what was not taken.",
-   "rejected (closed): not worth it or infeasible; the reason gives the rule with numbers, e.g. `transfer rule: +1.21 < 2.0`.",
+   "rejected (closed): not worth it or infeasible; the reason gives the rule with numbers, e.g. `transfer rule: +1.21 < bar 1.5`.",
    "deferred (open): right idea, wrong week; names a revisit GW ≤ N+2.",
    "standing (open): an accepted policy or multi-transfer move, honoured and re-affirmed every cycle until closed.",
    "expired (closed): Until GW passed with the row still open.",

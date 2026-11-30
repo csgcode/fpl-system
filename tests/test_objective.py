@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import random
+from dataclasses import dataclass
+from typing import ClassVar
 
 import pytest
 
@@ -13,10 +15,10 @@ from fpl.models import Bootstrap, Position
 from fpl.objective import (
     FORMATIONS,
     TEAM_VALUE_BASIS,
+    Criterion,
     Market,
     Move,
     Row,
-    Criterion,
     Scored,
     TieBreak,
     apply_moves,
@@ -41,6 +43,7 @@ from fpl.objective import (
     tie_break_winner,
 )
 from fpl.store import SnapshotStore
+from fpl.transfer_bar import BarConfig, FtHeld, Reading, TransferBar
 from tests.factories import (
     bootstrap_payload,
     element_summary_payload,
@@ -228,21 +231,64 @@ def gains_view(*extra):
     return with_pool(squad_view(), *extra)
 
 
-def test_greedy_takes_a_free_move_at_or_above_two():
-    blend = gains_view(row(20, M, 3 + 2.0 / 6))  # replaces a 3-EP bench-edge MID
+def test_greedy_takes_a_free_move_at_or_above_the_base_bar():
+    blend = gains_view(row(20, M, 3 + 1.5 / 6))  # replaces a 3-EP bench-edge MID
     assert [s.move for s in greedy_reference(SQUAD, market(), blend, blend)] == [Move(11, 20)]
 
 
-def test_greedy_banks_below_two():
-    blend = gains_view(row(20, M, 3 + 1.9 / 6))
+def test_greedy_banks_below_the_base_bar():
+    blend = gains_view(row(20, M, 3 + 1.4 / 6))
     assert greedy_reference(SQUAD, market(), blend, blend) == ()
 
 
-def test_greedy_skips_a_prior_sign_flip_for_the_next_best():
-    blend = gains_view(row(20, M, 4), row(21, M, 3.5))
-    prior = gains_view(row(20, M, 2), row(21, M, 3.5))
+@dataclass(frozen=True)
+class Buying:
+    """A test condition: buying player `into` moves the bar by `adjustment`."""
+
+    into: int
+    adjustment: float
+    code: ClassVar[str] = "buying"
+    reads: ClassVar[str] = ""
+    scope: ClassVar[str] = "move"
+
+    def reading(self, facts):
+        return Reading(facts.into.id == self.into, f"buys P{facts.into.id}")
+
+
+def bar_with(*conditions) -> TransferBar:
+    return TransferBar(BarConfig(conditions=conditions))
+
+
+LOWERED = bar_with(FtHeld(adjustment=-0.25))
+
+
+def test_greedy_takes_a_weaker_move_whose_own_bar_it_passes():
+    blend = gains_view(row(20, M, 3 + 1.4 / 6), row(21, M, 3 + 1.0 / 6))
+    taken = greedy_reference(SQUAD, market(), blend, blend, bar=bar_with(Buying(21, -1.0)))
+    assert [s.move for s in taken] == [Move(11, 21)]
+
+
+def test_greedy_lowers_the_bar_when_three_free_transfers_are_held():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6))
+    assert greedy_reference(SQUAD, market(free=2), blend, blend, bar=LOWERED) == ()
+    taken = greedy_reference(SQUAD, market(free=3), blend, blend, bar=LOWERED)
+    assert [s.move for s in taken] == [Move(11, 20)]
+    assert greedy_reference(SQUAD, market(free=3), blend, blend) == ()
+
+
+def test_greedy_skips_a_free_move_whose_prior_loss_exceeds_its_blend_gain():
+    blend = gains_view(row(20, M, 3.5), row(21, M, 3.4))   # +3.0 and +2.4 on blend
+    prior = gains_view(row(20, M, 0), row(21, M, 3.4))     # −6.0 and +2.4 on prior
     taken = greedy_reference(SQUAD, market(), blend, prior)
     assert [s.move for s in taken] == [Move(11, 21)]
+
+
+def test_greedy_takes_a_free_move_whose_blend_gain_covers_its_prior_loss():
+    blend = gains_view(row(20, M, 4))                      # +6.0 on blend
+    prior = gains_view(row(20, M, 2.5))                    # −3.0 on prior
+    taken = greedy_reference(SQUAD, market(), blend, prior)
+    assert [s.move for s in taken] == [Move(11, 20)]
+    assert taken[0].prior == pytest.approx(-3.0)
 
 
 def test_greedy_needs_six_and_positive_prior_once_free_transfers_run_out():
@@ -281,6 +327,69 @@ def test_evaluate_plan_reports_gates_hits_and_the_next_best():
     hit = evaluate_plan(SQUAD, [Move(11, 20), Move(12, 21)], market(free=1), blend, blend)
     assert hit.hits == 4 and hit.ft_next == 1
     assert any("hit gate" in r for r in hit.verdict_reasons)
+
+
+def test_a_failing_free_move_names_the_bar_it_was_judged_against():
+    blend = gains_view(row(21, M, 3.2))
+    report = evaluate_plan(SQUAD, [Move(12, 21)], market(), blend, blend)
+    assert any("+1.200 / +1.200 fails the free gate (blend ≥ bar 1.5, blend + prior ≥ 0)"
+               in r for r in report.verdict_reasons)
+    lowered = evaluate_plan(SQUAD, [Move(12, 21)], market(), blend, blend,
+                            bar=bar_with(Buying(21, -0.5)))
+    assert lowered.verdict_reasons == ()
+    assert [b.text() for b in lowered.move_bars] == ["1.0 (buying −0.5)"]
+
+
+def test_every_free_move_of_a_plan_holding_three_free_transfers_faces_the_lower_bar():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6), row(21, M, 3 + 1.3 / 6))
+    plan = [Move(11, 20), Move(12, 21)]
+    held = evaluate_plan(SQUAD, plan, market(free=3), blend, blend, bar=LOWERED)
+    assert held.verdict_reasons == ()
+    assert [b.text() for b in held.move_bars] == ["1.25 (ft_held −0.25)"] * 2
+    fewer = evaluate_plan(SQUAD, plan, market(free=2), blend, blend, bar=LOWERED)
+    assert sum("fails the free gate" in r for r in fewer.verdict_reasons) == 2
+
+
+def test_by_default_free_transfers_held_are_tracked_without_lowering_the_bar():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6))
+    held = evaluate_plan(SQUAD, [Move(11, 20)], market(free=3), blend, blend)
+    assert [b.text() for b in held.move_bars] == ["1.5 (ft_held 0.0)"]
+    assert any("fails the free gate" in r for r in held.verdict_reasons)
+
+
+def test_banking_fails_when_a_move_passes_the_lowered_bar():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6))
+    report = evaluate_plan(SQUAD, [], market(free=3), blend, blend, bar=LOWERED)
+    assert any("further free move passes" in r and "(bar 1.25 (ft_held −0.25))" in r
+               for r in report.verdict_reasons)
+    assert report.next_best_bar.codes == ("ft_held",)
+
+
+def test_a_free_move_fails_when_blend_plus_prior_is_below_zero():
+    blend = gains_view(row(20, M, 3.5))
+    passing = evaluate_plan(SQUAD, [Move(11, 20)], market(), blend, gains_view(row(20, M, 2.75)))
+    assert passing.verdict_reasons == ()                   # +3.0 blend, −1.5 prior
+    failing = evaluate_plan(SQUAD, [Move(11, 20)], market(), blend, gains_view(row(20, M, 0)))
+    assert any("+3.000 / -6.000 fails the free gate" in r for r in failing.verdict_reasons)
+
+
+def test_a_hit_still_needs_a_positive_prior_gain():
+    blend = gains_view(row(20, M, 4), row(21, M, 5))
+    prior = gains_view(row(20, M, 3), row(21, M, 5))       # the hit's prior gain is 0
+    report = evaluate_plan(SQUAD, [Move(11, 21), Move(12, 20)], market(free=1), blend, prior)
+    assert any("hit gate (blend ≥ 6.0, prior > 0)" in r for r in report.verdict_reasons)
+
+
+def test_hit_moves_carry_no_free_bar():
+    blend = gains_view(row(20, M, 4), row(21, M, 3.2))
+    hit = evaluate_plan(SQUAD, [Move(11, 20), Move(12, 21)], market(free=1), blend, blend)
+    assert [b is None for b in hit.move_bars] == [False, True]
+
+
+def test_the_reference_records_the_bar_of_each_step():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6))
+    report = evaluate_plan(SQUAD, [Move(11, 20)], market(free=3), blend, blend, bar=LOWERED)
+    assert [b.text() for b in report.reference_bars] == ["1.25 (ft_held −0.25)"]
 
 
 def test_evaluate_plan_flags_a_free_transfer_left_unused_on_a_passing_move():
@@ -387,7 +496,7 @@ def test_ties_need_the_same_out_player():
 
 
 def test_a_challenger_must_pass_the_free_gate():
-    a, b = single(11, 20, 2.40), single(11, 21, 1.95)
+    a, b = single(11, 20, 1.90), single(11, 21, 1.45)
     assert tie_break_moves([a, b], tie_view(), calibrated=MID) == []
 
 
@@ -568,9 +677,16 @@ def test_bank_unlock_names_the_smallest_extra_bank_that_lets_a_move_pass_the_fre
     assert bank_unlocks(SQUAD, market(bank=3), blend, blend, n=1)[0].extra == 2
 
 
+def test_bank_unlock_judges_each_single_against_its_own_bar():
+    blend = gains_view(row(20, M, 3 + 1.3 / 6, price=55))
+    assert bank_unlocks(SQUAD, market(), blend, blend, bar=LOWERED) == []
+    unlock, = bank_unlocks(SQUAD, market(free=3), blend, blend, n=1, bar=LOWERED)
+    assert (unlock.move, unlock.bar.text()) == (Move(11, 20), "1.25 (ft_held −0.25)")
+
+
 def test_bank_unlock_needs_the_prior_reading_too_and_respects_the_club_limit():
-    blend = gains_view(row(20, M, 4, price=63), row(21, M, 4, price=55, club=70))
-    prior = gains_view(row(20, M, 2, price=63), row(21, M, 4, price=55, club=70))
+    blend = gains_view(row(20, M, 3.5, price=63), row(21, M, 4, price=55, club=70))
+    prior = gains_view(row(20, M, 0, price=63), row(21, M, 4, price=55, club=70))
     for pid in (2, 3, 4):
         blend[pid] = prior[pid] = row(pid, blend[pid].position, blend[pid].ep_gw, club=70)
     assert bank_unlocks(SQUAD, market(), blend, prior) == []
@@ -592,6 +708,12 @@ def test_a_linked_pair_is_an_unaffordable_upgrade_funded_by_the_other_move():
     plan = apply_moves(SQUAD, [pair.upgrade, pair.funding], market(), blend)[0]
     assert pair.blend == pytest.approx(objective(plan, blend) - objective(SQUAD, blend))
     assert pair.prior == pytest.approx(12.0)
+
+
+def test_a_linked_pair_names_the_bar_each_of_its_moves_faces():
+    blend = linked_view()
+    pair = linked_pairs(SQUAD, market(free=5), blend, blend, bar=bar_with(Buying(31, -1.0)))[0]
+    assert [b.text() for b in pair.bars] == ["1.5", "0.5 (buying −1.0)"]
 
 
 def test_a_linked_pair_keeps_the_club_limit_and_one_row_per_two_sales():
@@ -638,6 +760,17 @@ def test_rows_without_consistency_fields_load():
     rows = rows_from_documents([old, new], bootstrap)
     assert rows[1].p4_3 is None and rows[1].ret5 is None
     assert rows[2].p4_3 == pytest.approx(0.3) and rows[2].ret5 == (2, 4)
+
+
+def test_rows_carry_the_model_rates_the_form_conditions_compare_against():
+    bootstrap = Bootstrap.model_validate(bootstrap_payload(
+        elements=[player_payload(id=1, element_type=3), player_payload(id=2, element_type=3)],
+        teams=[team_payload(id=1)], events=[event_payload(id=GW, is_next=True)]))
+    rated = {"id": 1, "ep_gw": [1.0] * 6,
+             "rates": {"xg90": 0.3, "xa90": 0.15, "dc90": 7.5}}
+    rows = rows_from_documents([rated, {"id": 2, "ep_gw": [1.0] * 6}], bootstrap)
+    assert rows[1].xgi90 == pytest.approx(0.45) and rows[1].dc90 == pytest.approx(7.5)
+    assert rows[2].xgi90 is None and rows[2].dc90 is None
 
 
 # ----------------------------------------------------------- load_views

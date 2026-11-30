@@ -11,9 +11,21 @@ import pytest
 
 from fpl import objective
 from fpl.__main__ import main
-from fpl.objective_report import LINKED_LABEL, TIE_BREAK_LABEL, TIE_GROUP_LABEL, UNLOCK_LABEL
+from fpl.objective_report import (
+    LINKED_LABEL,
+    TIE_BREAK_LABEL,
+    TIE_GROUP_LABEL,
+    UNLOCK_LABEL,
+    _gate_note,
+)
 from fpl.store import SnapshotStore
-from tests.factories import bootstrap_payload, event_payload, player_payload, team_payload
+from fpl.transfer_bar import Bar
+from tests.factories import (
+    bootstrap_payload,
+    event_payload,
+    player_payload,
+    team_payload,
+)
 from tests.test_auth_cli import write_auth
 from tests.test_plan_cli import state_block
 from tests.test_write import MY_TEAM_URL, FakeWriteGateway, current_my_team
@@ -452,7 +464,88 @@ def test_linked_pairs_print_an_upgrade_and_the_sale_that_pays_for_it(cheap, caps
     head = next(i for i, line in enumerate(lines) if line.startswith(f"{LINKED_LABEL}:"))
     row = lines[head + 1]
     assert row.startswith(f"  1 | P8 → P16 + P13 → P{CHEAP} | +")
-    assert row.endswith("| bank 0.0")
+    assert row.endswith("| bank 0.0 | bars 1.5 / 1.5")
+
+
+def test_a_bank_unlock_row_names_the_bar_it_passes(repo, capsys):
+    assert run("--bank", "0") == 0
+    lines = capsys.readouterr().out.splitlines()
+    head = next(i for i, line in enumerate(lines) if line.startswith(f"{UNLOCK_LABEL}:"))
+    assert "pass its bar" in lines[head]
+    assert "| bar 1.5 |" in lines[head + 1] or lines[head + 1].endswith("| bar 1.5")
+
+
+# ------------------------------------------------------- transfer bar
+
+
+def single_rows(out: str) -> list[str]:
+    return [line for line in out.splitlines() if re.match(r"  \d+ \| ", line)]
+
+
+def test_the_bar_line_names_the_base_and_each_conditions_adjustment(repo, capsys):
+    assert run() == 0
+    line = lines_of(capsys.readouterr().out)["transfer bar"]
+    assert line.startswith("transfer bar: base 1.5; conditions: ft_held 0.0 (tracked), "
+                           "sold_own_form 0.0 (tracked)")
+    assert "club readings: none" in line
+
+
+def test_each_single_row_shows_the_bar_it_faces_and_the_unread_conditions(repo, capsys):
+    assert run() == 0
+    rows = single_rows(capsys.readouterr().out)
+    assert rows and all("| bar 1.5 | " in row for row in rows)
+    assert all(row.split(" | n/a: ")[1].count("sold_club_form") == 1 for row in rows)
+
+
+def test_three_free_transfers_held_are_listed_on_every_bar_and_explained_once(repo, capsys):
+    assert run("--free-transfers", "3") == 0
+    out = capsys.readouterr().out
+    rows = single_rows(out)
+    assert rows and all("| bar 1.5 (ft_held 0.0) | " in row for row in rows)
+    assert out.count("ft_held: 3 free transfers held (≥ 3)") == 1
+
+
+def test_the_verdict_names_the_bar_each_free_move_was_judged_against(repo, capsys):
+    assert run("--moves", "11:16") == 0
+    out = capsys.readouterr().out
+    assert "verdict: PASS — P11 → P16 against bar 1.5" in out
+    assert run("--moves", "11:17") == 1
+    assert "fails the free gate (blend ≥ bar 1.5, blend + prior ≥ 0)" in capsys.readouterr().out
+
+
+def test_a_free_move_that_fails_on_earlier_seasons_names_the_combined_sum():
+    bar = Bar(1.5)
+    move = objective.Move(11, 16)
+    assert _gate_note(objective.Scored(move, 2.0, -3.01, 0), bar) == \
+        "fails (blend + prior −1.01 < 0)"
+    assert _gate_note(objective.Scored(move, 2.0, -1.5, 0), bar) == "passes free gate"
+    assert _gate_note(objective.Scored(move, 7.0, -0.5, 0), None) == "fails (prior sign flip)"
+
+
+def test_a_plan_move_line_names_its_bar(repo, capsys):
+    assert run("--moves", "11:16") == 0
+    out = capsys.readouterr().out
+    line = next(line for line in out.splitlines() if line.startswith("  move P11 → P16"))
+    assert "— bar 1.5: passes free gate" in line
+
+
+def test_json_carries_each_moves_bar(repo, capsys):
+    assert run("--moves", "11:16", "--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    bar = document["top"][0]["bar"]
+    assert (bar["value"], bar["held"]) == (1.5, [])
+    assert "sold_club_form" in {u["code"] for u in bar["unread"]}
+    assert document["plan"]["moves"][0]["bar"]["value"] == 1.5
+    assert document["transfer_bar"]["base"] == 1.5
+    assert document["transfer_bar"]["club_readings"] is False
+
+
+def test_json_carries_the_evidence_of_each_condition_that_holds(repo, capsys):
+    assert run("--free-transfers", "3", "--format", "json") == 0
+    bar = json.loads(capsys.readouterr().out)["top"][0]["bar"]
+    assert bar["value"] == 1.5
+    assert bar["held"] == [{"code": "ft_held", "adjustment": 0.0,
+                            "evidence": "3 free transfers held (≥ 3)"}]
 
 
 def test_no_linked_pair_says_none(repo, capsys):
