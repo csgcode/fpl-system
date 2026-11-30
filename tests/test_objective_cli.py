@@ -4,6 +4,7 @@ error exits, the selling-price basis, and that it never needs the network."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,9 @@ from fpl.__main__ import main
 from fpl.objective_report import LINKED_LABEL, TIE_BREAK_LABEL, TIE_GROUP_LABEL, UNLOCK_LABEL
 from fpl.store import SnapshotStore
 from tests.factories import bootstrap_payload, event_payload, player_payload, team_payload
+from tests.test_auth_cli import write_auth
 from tests.test_plan_cli import state_block
+from tests.test_write import MY_TEAM_URL, FakeWriteGateway, current_my_team
 
 GW = 3
 LAYOUT = {**{i: 1 for i in (1, 2)}, **{i: 2 for i in range(3, 8)},
@@ -145,7 +148,7 @@ def test_prints_every_labelled_line_from_the_previous_final(repo, capsys):
     for key in ("sell basis", "baseline", "plan", "after plan, best single",
                 "reference (greedy)", "verdict", "boundary pairs within 0.25", "bench"):
         assert key in keys, key
-    assert keys["sell basis"].startswith("sell basis: now_cost — unverified")
+    assert keys["sell basis"].startswith("sell basis: STATE team_value — unverified")
     assert keys["baseline"].startswith("baseline: blend ")
     assert " prior " in keys["baseline"]
     assert "legal single moves: " in out and "top 10 by blend" in out
@@ -199,6 +202,115 @@ def test_a_sell_list_must_state_its_basis(repo, capsys):
 def test_a_sell_basis_without_a_sell_list_is_an_error(repo, capsys):
     assert run("--sell-basis", "relayed") == 1
     assert "--sell-basis" in capsys.readouterr().err
+
+
+def set_team_value(root, value: str) -> None:
+    final = root / "data" / "decisions" / f"gw{GW - 1}" / "final.md"
+    final.write_text(re.sub(r"(?m)^team_value: .*$", f"team_value: {value}",
+                            final.read_text()))
+
+
+def test_without_a_sell_list_the_budget_is_the_state_team_value(repo, capsys):
+    # Σ now_cost 75.0 + STATE bank 1.0 = 76.0 > team_value 75.5: bank cut to 0.5.
+    set_team_value(repo, "75.5")
+    assert run() == 0
+    assert ("sell basis: STATE team_value — unverified (Σ sell 75.0 at now_cost + bank 0.5 "
+            "= 75.5 = min(team_value 75.5, Σ now_cost + bank 1.0 = 76.0))"
+            ) in capsys.readouterr().out
+    assert run("--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["sell_basis"] == "STATE team_value — unverified"
+    assert document["budget"] == 75.5
+
+
+def test_the_team_value_caps_what_a_move_may_spend(repo, capsys):
+    # P8 (5.0) → P16 (5.5) needs 0.5 of headroom.
+    set_team_value(repo, "75.4")
+    assert run("--moves", "8:16") == 1
+    assert "cannot afford" in capsys.readouterr().err
+    set_team_value(repo, "75.5")
+    run("--moves", "8:16")
+    assert "cannot afford" not in capsys.readouterr().err
+
+
+def test_banking_grades_when_the_team_value_leaves_a_negative_bank(repo, capsys):
+    set_team_value(repo, "74.0")
+    assert run() == 0
+    out = capsys.readouterr().out
+    assert "+ bank -1.0 = 74.0" in out
+    run("--moves", "none")
+    assert "cannot afford" not in capsys.readouterr().err
+
+
+def test_a_bank_override_replaces_the_state_bank_inside_the_team_value(repo, capsys):
+    # Σ sell at the STATE = 75.5 − 1.0 = 74.5; with bank 0.3 the cap is 74.8.
+    set_team_value(repo, "75.5")
+    assert run("--bank", "0.3") == 0
+    assert "= 74.8 = min(team_value 74.8, Σ now_cost + bank 0.3 = 75.3))" \
+        in capsys.readouterr().out
+
+
+def write_sell_file(root, *, gw=GW, ids=range(1, 16), price=48, bank=7, free=2):
+    picks = [{"element": pid, "selling_price": price, "purchase_price": 45} for pid in ids]
+    total = price * len(picks)
+    path = root / "data" / "executor" / f"gw{gw}" / "sell-prices.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "schema_version": 1, "gw": gw, "read_at": "2026-11-27T13:30:00Z", "bank": bank,
+        "sell_sum": total, "budget": total + bank, "free_transfers": free, "picks": picks}))
+    return path
+
+
+SELL_FILE = f"data/executor/gw{GW}/sell-prices.json"
+
+
+def test_a_sell_file_grades_on_its_relayed_prices_bank_and_free_transfers(repo, capsys):
+    write_sell_file(repo)
+    assert run("--sell-file", SELL_FILE, "--moves", "11:16") == 0
+    out = capsys.readouterr().out
+    assert (f"sell basis: relayed (Σ sell 72.0 + bank 0.7 = 72.7); sell file {SELL_FILE} "
+            f"(my-team read 2026-11-27 13:30 UTC, free transfers 2)") in out
+    assert "transfers 1 (free 2, hits 0)" in out
+    assert run("--sell-file", SELL_FILE, "--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["sell_basis"] == "relayed" and document["sell_file"] == SELL_FILE
+
+
+def test_free_transfers_given_on_the_command_line_beat_the_sell_file(repo, capsys):
+    write_sell_file(repo)
+    assert run("--sell-file", SELL_FILE, "--free-transfers", "1", "--moves", "11:16") == 0
+    assert "transfers 1 (free 1, hits 0)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extra", [("--sell", SELLS), ("--sell-basis", "relayed"),
+                                   ("--bank", "0.5")])
+def test_a_sell_file_refuses_a_second_money_source(repo, capsys, extra):
+    write_sell_file(repo)
+    assert run("--sell-file", SELL_FILE, *extra) == 1
+    assert "--sell-file" in capsys.readouterr().err
+
+
+def test_a_sell_file_for_another_gameweek_is_refused(repo, capsys):
+    path = write_sell_file(repo, gw=GW - 1)
+    assert run("--sell-file", str(path)) == 1
+    assert f"gw{GW - 1}, not gw{GW}" in capsys.readouterr().err
+
+
+def test_a_sell_file_for_another_squad_is_refused(repo, capsys):
+    write_sell_file(repo, ids=[*range(1, 15), 16])
+    assert run("--sell-file", SELL_FILE) == 1
+    err = capsys.readouterr().err
+    assert "must cover all 15 squad ids" in err and "[15]" in err
+
+
+def test_the_sell_file_auth_check_writes_is_what_objective_reads(repo, capsys):
+    auth = write_auth(repo)
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    assert main(["auth-check", "--gw", str(GW), "--team-id", "42", "--auth", str(auth)],
+                write_gateway_factory=lambda credentials: gateway) == 0
+    capsys.readouterr()
+    assert run("--sell-file", SELL_FILE) == 0
+    assert "sell basis: relayed (Σ sell 72.0 + bank 0.5 = 72.5)" in capsys.readouterr().out
 
 
 def test_optimizer_spec_states_the_sell_basis():

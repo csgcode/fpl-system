@@ -15,7 +15,9 @@ import requests
 
 from fpl import __main__ as cli
 from fpl.__main__ import main
+from fpl.sell_file import load_sell_file
 from fpl.write import SessionExpiredError
+from tests.factories import my_team_transfers_payload
 from tests.test_write import MY_TEAM_URL, SECRET, FakeWriteGateway, current_my_team
 
 TOKEN = f"Bearer {SECRET}"
@@ -149,12 +151,48 @@ def test_auth_check_uses_the_entry_file_team_id(tmp_path, capsys):
     assert gateway.get_calls == [MY_TEAM_URL]
 
 
-def test_auth_check_writes_nothing_to_disk_but_its_run_log_row(tmp_path):
+def test_auth_check_writes_only_its_run_log_row_and_the_sell_file(tmp_path):
     gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
     run_auth_check(tmp_path, gateway)
     assert not (tmp_path / "raw").exists()
-    written = [p for p in (tmp_path / "executor").rglob("*") if p.is_file()]
-    assert written == [tmp_path / "executor" / "gw2" / "runs.jsonl"]
+    gw_dir = tmp_path / "executor" / "gw2"
+    written = sorted(p for p in (tmp_path / "executor").rglob("*") if p.is_file())
+    assert written == sorted([gw_dir / "runs.jsonl", gw_dir / "sell-prices.json",
+                              gw_dir / ".meta" / "sell-prices.json"])
+
+
+def test_auth_check_pass_writes_the_sell_file_objective_reads(tmp_path, capsys):
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    assert run_auth_check(tmp_path, gateway) == 0
+    path = tmp_path / "executor" / "gw2" / "sell-prices.json"
+    assert f"sell file: {path}" in capsys.readouterr().out
+    sell = load_sell_file(path)
+    assert sell.gw == 2 and sell.bank == 5 and sell.free_transfers == 1
+    assert sell.sell_prices() == {pid: 40 + pid for pid in range(1, 16)}
+    assert sell.budget == 725
+
+
+def test_auth_check_without_a_bank_writes_no_sell_file_and_says_so(tmp_path, capsys):
+    team = current_my_team(transfers=my_team_transfers_payload(bank=None))
+    gateway = FakeWriteGateway({MY_TEAM_URL: [team]})
+    assert run_auth_check(tmp_path, gateway) == 0
+    assert "sell file: not written (my-team states no bank)" in capsys.readouterr().out
+    assert not (tmp_path / "executor" / "gw2" / "sell-prices.json").exists()
+
+
+def test_auth_check_fail_writes_no_sell_file(tmp_path):
+    gateway = FailingGateway(SessionExpiredError())
+    assert run_auth_check(tmp_path, gateway) == 1
+    assert not (tmp_path / "executor" / "gw2" / "sell-prices.json").exists()
+
+
+def test_the_sell_file_holds_no_credential_value(tmp_path):
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    run_auth_check(tmp_path, gateway)
+    gw_dir = tmp_path / "executor" / "gw2"
+    for path in (gw_dir / "sell-prices.json", gw_dir / ".meta" / "sell-prices.json"):
+        text = path.read_text()
+        assert SECRET not in text and DATADOME not in text
 
 
 def test_auth_check_without_an_authorization_header_warns_but_still_passes(

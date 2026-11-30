@@ -491,13 +491,35 @@ it is code.
   memory with `build_predictions` and rounded as `fpl ep` writes. Every
   figure is printed on both.
 - **Pool:** players in both readings whose status is `a` or `d`.
-- **Money:** integer tenths. A purchase costs `now_cost`. A sale earns the
-  selling price given with `--sell`; without it, `now_cost`, labelled
-  unverified. A `--sell` list must say where its prices came from with
-  `--sell-basis`: `relayed` when every price was read from `my-team`,
-  `reconstructed` when any was worked out by hand (purchase prices and the
-  half-rise rule). The report prints that label. A legal squad is 2/5/5/3, at
-  most 3 per club, bank ≥ 0.
+- **Money:** integer tenths. A purchase costs `now_cost`. A player bought
+  inside a plan sells at his `now_cost`. The `sell basis:` line names where
+  the owned players' selling prices and the bank came from, and the whole
+  budget (Σ sell + bank) they give:
+
+  | Basis | Given by | Selling prices | Bank | Budget |
+  |---|---|---|---|---|
+  | `relayed` | `--sell-file data/executor/gw{N}/sell-prices.json` | as `auth-check` read them from `my-team` | the file's | Σ sell + bank, as `my-team` states it |
+  | `relayed` | `--sell ID:£m,… --sell-basis relayed` | every price read from `my-team` | `--bank`, else the STATE bank | Σ sell + bank |
+  | `reconstructed` | `--sell ID:£m,… --sell-basis reconstructed` | any worked out by hand (purchase prices and the half-rise rule) | `--bank`, else the STATE bank | Σ sell + bank |
+  | `STATE team_value — unverified` | neither | `now_cost` | the bank, cut by max(0, Σ now_cost + bank − team_value) | min(team_value, Σ now_cost + bank) |
+
+  The sell file also gives the free transfers `my-team` states, unless
+  `--free-transfers` is passed. `objective` refuses a sell file read for
+  another gameweek or another squad, and refuses `--sell`, `--sell-basis` or
+  `--bank` beside it.
+
+  On the team-value basis, team_value is the latest final.md STATE's (its
+  selling-price sum plus its bank); `--bank` replaces that bank inside it. A
+  player's selling price is never above his `now_cost`, so selling at
+  `now_cost` against the cut bank never overstates the money: every plan
+  spends at most team_value − Σ `now_cost` of the players it keeps. The bank
+  this basis prints is that headroom and can be negative; banking is still
+  legal. GW8 example: selling at `now_cost` with the full bank gave a budget
+  of 100.1; the STATE team_value was 99.1, so this basis cuts the bank by 1.0
+  and the budget is 99.1.
+
+  A legal squad is 2/5/5/3, at most 3 per club, and bank ≥ 0 after its
+  moves.
 - **Move marginal:** the plan's objective minus the objective of the plan
   with that one pair undone.
 - **Gates:** a free move needs blend ≥ 2.0 and prior-only ≥ 0; a hit needs
@@ -519,8 +541,8 @@ it is code.
   window. For each gameweek the line gives the gain with the squad held
   still, on both readings:
   - Bench Boost: the EP of the four players left out of the best XI.
-  - Free Hit: the best legal one-week squad, costing at most the team value
-    (selling-price sum plus bank), minus the squad's own best XI and captain
+  - Free Hit: the best legal one-week squad, costing at most the budget of
+    the sell basis (Money, above), minus the squad's own best XI and captain
     that week. The best squad comes from the blend reading. Prior-only scores
     that same squad, as `--chip freehit` grades it. The pool is the
     `objective` pool plus the squad. An owned player costs his selling

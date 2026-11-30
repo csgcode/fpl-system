@@ -12,6 +12,7 @@ from fpl.ep import DEFAULT_CONFIG, force_prior_weight, load_inputs
 from fpl.models import Bootstrap, Position
 from fpl.objective import (
     FORMATIONS,
+    TEAM_VALUE_BASIS,
     Market,
     Move,
     Row,
@@ -35,6 +36,7 @@ from fpl.objective import (
     pool,
     rows_from_documents,
     squad_violations,
+    team_value_market,
     tie_break_moves,
     tie_break_winner,
 )
@@ -154,6 +156,38 @@ def test_apply_moves_keeps_money_in_integer_tenths():
     squad, bank = apply_moves(SQUAD, [Move(8, 20)], market(bank=1, sell=sell), view)
     assert bank == 0 and isinstance(bank, int)
     assert 20 in squad and 8 not in squad
+
+
+def test_team_value_market_cuts_the_bank_to_the_state_team_value():
+    # Σ now_cost 75.0 + bank 1.0 = 76.0 exceeds team_value 75.5: the bank is
+    # cut by 0.5, so the whole budget is the team value.
+    tv = team_value_market(SQUAD, squad_view(), team_value=755, bank=10, free_transfers=1)
+    assert tv.sell == {pid: 50 for pid in SQUAD}
+    assert tv.bank == 5
+    assert sum(tv.sell.values()) + tv.bank == 755
+    assert tv.sell_basis == TEAM_VALUE_BASIS
+
+
+def test_team_value_market_never_raises_the_bank_above_the_state_bank():
+    tv = team_value_market(SQUAD, squad_view(), team_value=999, bank=10, free_transfers=1)
+    assert tv.bank == 10
+
+
+def test_team_value_market_caps_buys_at_team_value_minus_kept_now_cost():
+    # Headroom 0.4: P8 (5.0) → P20 (5.4) fits, P8 → P21 (5.5) does not.
+    view = with_pool(squad_view(), row(20, M, 9, price=54), row(21, M, 9, price=55))
+    tv = team_value_market(SQUAD, view, team_value=754, bank=10, free_transfers=1)
+    _, bank = apply_moves(SQUAD, [Move(8, 20)], tv, view)
+    assert bank == 0
+    with pytest.raises(ValueError, match="afford"):
+        apply_moves(SQUAD, [Move(8, 21)], tv, view)
+
+
+def test_banking_is_legal_when_the_capped_bank_is_negative():
+    tv = team_value_market(SQUAD, squad_view(), team_value=740, bank=10, free_transfers=1)
+    assert tv.bank == -10
+    squad, bank = apply_moves(SQUAD, [], tv, squad_view())
+    assert squad == SQUAD and bank == -10
 
 
 def test_pool_excludes_unavailable_and_ids_missing_from_either_reading():

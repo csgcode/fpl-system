@@ -12,6 +12,7 @@ import argparse
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path
 
 from fpl import objective
@@ -43,21 +44,23 @@ from fpl.objective import (
     load_views,
     pool,
     ret5_text,
+    team_value_market,
 )
 from fpl.season_store import History
 from fpl.service import load_cached_bootstrap
-from fpl.state import ChipUse, parse_state
+from fpl.sell_file import load_sell_file
+from fpl.state import ChipUse, DecisionState, parse_state
 from fpl.store import SnapshotStore
 
 DECISIONS_ROOT = Path("data/decisions")
 ANALYSIS_ROOT = Path("data/analysis")
 SQUAD_SIZE = 15
-SELL_BASES = ("relayed", "reconstructed")
+RELAYED = "relayed"
+SELL_BASES = (RELAYED, "reconstructed")
 TIE_BREAK_LABEL = "tie-break move:"
 TIE_GROUP_LABEL = "tie-break group:"
 LINKED_LABEL = "linked pairs"
 UNLOCK_LABEL = "bank unlock"
-UNVERIFIED = "now_cost — unverified"
 _FINAL_DIR = re.compile(r"^gw(\d+)$")
 
 
@@ -67,6 +70,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--from-final", type=Path,
                         help=f"the squad's STATE block (default: the latest "
                              f"{DECISIONS_ROOT}/gw{{M}}/final.md with M < N)")
+    parser.add_argument("--sell-file", type=Path,
+                        help="data/executor/gw{N}/sell-prices.json from `auth-check`: "
+                             "selling prices, bank and free transfers read from my-team "
+                             "(basis relayed)")
     parser.add_argument("--sell", type=_sell_list,
                         help="selling prices, ID:£m,... covering all 15 ids; needs --sell-basis")
     parser.add_argument("--sell-basis", choices=SELL_BASES,
@@ -95,7 +102,8 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     missing = [pid for pid in squad if pid not in blend or pid not in prior]
     if missing:
         raise ValueError(f"squad ids missing from the EP views: {', '.join(map(str, missing))}")
-    market = _market(args, state.bank, state.free_transfers_banked, squad, blend)
+    money = _money(args, state, squad, blend)
+    market = money.market
     moves = args.moves if args.moves is not None else []
     played = state.chips_used + ((ChipUse(chip=state.chip, gw=state.gw),) if state.chip else ())
     tables = chip_tables(squad, market, blend, prior, gw=gw,
@@ -109,12 +117,12 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     blocked = None if args.chip else Blocked(linked_pairs(squad, market, blend, prior),
                                              bank_unlocks(squad, market, blend, prior))
     if args.format == "json":
-        document = _document(gw, final_path, squad, market, report, singles, blend, prior, args,
+        document = _document(gw, final_path, squad, money, report, singles, blend, prior, args,
                              blocked)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
-        for line in _table(gw, final_path, squad, market, report, singles, blend, prior, args,
+        for line in _table(gw, final_path, squad, money, report, singles, blend, prior, args,
                            blocked):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
@@ -143,24 +151,78 @@ def latest_final(gw: int, root: Path = DECISIONS_ROOT) -> Path:
     return max(candidates)[1]
 
 
-def _market(args: argparse.Namespace, bank: float, free: int, squad: list[int],
-            blend: dict[int, Row]) -> Market:
-    bank_tenths = round((args.bank if args.bank is not None else bank) * 10)
-    free_transfers = args.free_transfers if args.free_transfers is not None else free
+@dataclass(frozen=True)
+class Money:
+    """The market and the `sell basis:` line that says where its money came from."""
+
+    market: Market
+    basis_line: str
+    sell_file: Path | None = None
+
+
+def _money(args: argparse.Namespace, state: DecisionState, squad: list[int],
+           blend: dict[int, Row]) -> Money:
+    if args.sell_file is not None:
+        return _sell_file_money(args, squad, state.free_transfers_banked)
+    bank = round((args.bank if args.bank is not None else state.bank) * 10)
+    free = args.free_transfers if args.free_transfers is not None else state.free_transfers_banked
     if args.sell is None:
         if args.sell_basis is not None:
             raise ValueError("--sell-basis labels a --sell list; pass both or neither")
-        return Market({pid: blend[pid].price for pid in squad}, bank_tenths, free_transfers,
-                      UNVERIFIED)
-    if set(args.sell) != set(squad):
-        missing = sorted(set(squad) - set(args.sell))
-        extra = sorted(set(args.sell) - set(squad))
-        raise ValueError(f"--sell must cover all {SQUAD_SIZE} squad ids or none "
-                         f"(missing {missing}, not in the squad {extra})")
+        # The STATE team value is its selling-price sum plus its bank; a --bank
+        # override replaces that bank.
+        team_value = round(state.team_value * 10) - round(state.bank * 10) + bank
+        market = team_value_market(squad, blend, team_value=team_value, bank=bank,
+                                   free_transfers=free)
+        total = sum(market.sell.values())
+        return Money(market, (
+            f"sell basis: {market.sell_basis} (Σ sell {_m(total)} at now_cost + bank "
+            f"{_m(market.bank)} = {_m(total + market.bank)} = min(team_value {_m(team_value)}, "
+            f"Σ now_cost + bank {_m(bank)} = {_m(total + bank)}))"))
+    _check_covers(args.sell, squad, "--sell")
     if args.sell_basis is None:
         raise ValueError(f"--sell needs --sell-basis {'|'.join(SELL_BASES)}: relayed when "
                          f"every price was read from my-team, else reconstructed")
-    return Market(dict(args.sell), bank_tenths, free_transfers, args.sell_basis)
+    market = Market(dict(args.sell), bank, free, args.sell_basis)
+    return Money(market, _basis_line(market))
+
+
+def _sell_file_money(args: argparse.Namespace, squad: list[int], state_free: int) -> Money:
+    others = [flag for flag, value in (("--sell", args.sell), ("--sell-basis", args.sell_basis),
+                                       ("--bank", args.bank)) if value is not None]
+    if others:
+        raise ValueError(f"--sell-file states the selling prices and bank; drop "
+                         f"{', '.join(others)}")
+    sell = load_sell_file(args.sell_file)
+    if sell.gw != args.gw:
+        raise ValueError(f"{args.sell_file} is my-team as read for gw{sell.gw}, not gw{args.gw}; "
+                         f"run `fpl auth-check --gw {args.gw}`")
+    _check_covers(sell.sell_prices(), squad, "--sell-file")
+    free = (args.free_transfers if args.free_transfers is not None
+            else sell.free_transfers if sell.free_transfers is not None else state_free)
+    market = Market(sell.sell_prices(), sell.bank, free, RELAYED)
+    read_at = sell.read_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M")
+    return Money(market, (
+        f"{_basis_line(market)}; sell file {args.sell_file} (my-team read {read_at} UTC, "
+        f"free transfers {_blank(sell.free_transfers)})"), args.sell_file)
+
+
+def _check_covers(sell: dict[int, int], squad: list[int], flag: str) -> None:
+    if set(sell) != set(squad):
+        missing = sorted(set(squad) - set(sell))
+        extra = sorted(set(sell) - set(squad))
+        raise ValueError(f"{flag} must cover all {SQUAD_SIZE} squad ids of the STATE "
+                         f"(missing {missing}, not in the squad {extra})")
+
+
+def _basis_line(market: Market) -> str:
+    total = sum(market.sell.values())
+    return (f"sell basis: {market.sell_basis} (Σ sell {_m(total)} + bank {_m(market.bank)} = "
+            f"{_m(total + market.bank)})")
+
+
+def _blank(value: object) -> str:
+    return "unknown" if value is None else str(value)
 
 
 def _sell_list(raw: str) -> dict[int, int]:
@@ -211,13 +273,12 @@ def _gate_note(scored: Scored, *, free: bool = True) -> str:
     return f"fails (blend < {gate})"
 
 
-def _table(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args,
-           blocked: Blocked | None = None):
+def _table(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
+           args, blocked: Blocked | None = None):
+    market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
-    total = sum(market.sell[pid] for pid in squad)
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {final_path}")
-    yield (f"sell basis: {market.sell_basis} (Σ sell {_m(total)} + bank {_m(market.bank)} = "
-           f"{_m(total + market.bank)})")
+    yield money.basis_line
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
     yield (f"legal single moves: {len(singles)} (pool {len(pool(blend, prior))}); "
            f"top {args.top} by blend:")
@@ -408,13 +469,15 @@ def _blocked_document(blocked: Blocked | None, blend) -> dict:
     }
 
 
-def _document(gw, final_path, squad, market, report: PlanReport, singles, blend, prior, args,
-              blocked: Blocked | None = None):
+def _document(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
+              args, blocked: Blocked | None = None):
+    market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
     return {
         "gw": gw,
         "squad_from": str(final_path),
         "sell_basis": market.sell_basis,
+        "sell_file": None if money.sell_file is None else str(money.sell_file),
         "budget": (sum(market.sell[pid] for pid in squad) + market.bank) / 10,
         "baseline": {"blend": round(report.baseline[0], 3),
                      "prior": round(report.baseline[1], 3)},

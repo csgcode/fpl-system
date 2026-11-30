@@ -60,6 +60,12 @@ any of:
                            coverage is empty — report that, do not swallow it.)
 - meta.md                 (you write it — template below)
 
+`auth-check` also writes data/executor/gw{N}/sell-prices.json when it passes:
+the selling prices, bank and free transfers it read from `my-team`, which the
+squad optimizer grades on with `objective --sell-file`. It comes from the
+authenticated session, so it lives with the executor records, never in
+data/raw/. Never open or edit it.
+
 `store sync` also updates data/store/season-2026-27.sqlite, the git-ignored
 season store derived from data/raw. It is not a raw file; never edit it.
 
@@ -155,6 +161,23 @@ output. A FAIL is not your failure — finish the collection; the orchestrator
 asks the user to re-capture credentials. When either condition is false,
 record `auth: skipped (<which condition>)`.
 
+On PASS, auth-check prints one `sell file:` line. Copy the text after
+`sell file: ` verbatim to meta.md's `sell file:` line: a path, or
+`not written (<reason>)`. On FAIL or skipped, write `sell file: none`. Never
+copy prices out of the output; the file carries them.
+
+### Auth re-check
+After the user re-captures credentials, the orchestrator re-runs you for the
+pre-flight alone. Run nothing else:
+1. When `test curl-request -nt data/auth.json` succeeds, import the capture:
+   `uv run python -m fpl auth-import --curl-file curl-request`.
+2. `uv run python -m fpl auth-check --gw N` (a re-run archives the earlier
+   sell file).
+3. In the existing data/raw/gw{N}/meta.md rewrite only the `auth:` and
+   `sell file:` lines.
+
+Return as usual, from the updated meta.md.
+
 Hand-fetching URLs is forbidden — the CLI validates, caches, and archives
 every snapshot.
 
@@ -172,6 +195,7 @@ Anomalies: <top-level-key diff vs data/raw/gw{M}/bootstrap.json, or "no prior sn
 Errors: none
 team_id: <value | null — entry/picks/entry-history skipped>
 auth: <PASS | FAIL — reason | skipped (no data/auth.json) | skipped (null team_id)>
+sell file: <path | not written (reason) | none>
 ```
 
 - Copy Previous GW from the `current GW … status:` line of this GW's
@@ -214,4 +238,4 @@ auth: <PASS | FAIL — reason | skipped (no data/auth.json) | skipped (null team
 ## Return to the orchestrator
 Return exactly these lines, copied from meta.md, and nothing else.
 At most 12 lines: GW, Deadline, Fetched at, Previous GW, Coverage, Anomalies,
-Errors, team_id, auth, and `Backlog: none | <n> rows appended`.
+Errors, team_id, auth, sell file, and `Backlog: none | <n> rows appended`.

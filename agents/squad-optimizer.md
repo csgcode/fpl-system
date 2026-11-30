@@ -16,27 +16,31 @@ CLAUDE.md. Then pick captain, vice, and bench order.
   latest data/decisions/*/final.md. Rules in `## Suggestions` below.
 - players-*.json rows may carry `p_start_gw` (per-GW 6-vector); when present it
   overrides the scalar `p_start` for the GW being scored.
-- The orchestrator relays selling prices, bank and free transfers from
-  `my-team`. Without them, `objective` labels sales unverified; say so in the
-  proposal. Every `--sell` list states where its prices came from:
-  `--sell-basis relayed` when each price was read from `my-team`,
-  `--sell-basis reconstructed` when you worked out any of them yourself
-  (purchase prices, the half-rise rule), even when the sum matches a relayed
-  total.
+- The sell file — the selling prices, bank and free transfers `auth-check`
+  read from `my-team`, at data/executor/gw{N}/sell-prices.json — when your
+  brief names it. Pass its path to every `objective` call as
+  `--sell-file <path>`, never with `--sell` or `--bank`; `objective` labels
+  it `relayed`. Never copy prices out of it by hand.
+- No sell file → run `objective` without money flags: it grades on the STATE
+  `team_value` and labels the basis `STATE team_value — unverified`; say so
+  in the proposal. Use `--sell` only for prices you worked out yourself
+  (purchase prices, the half-rise rule), always with
+  `--sell-basis reconstructed`; `--sell-basis relayed` is only for a list
+  the brief gives as read from `my-team`.
 
 Branch on which cycle you are in:
 
 | Branch | Squad state | Budget |
 |---|---|---|
 | GW1 / Wildcard | none — no prior final.md exists at GW1 | £100.0m |
-| Weekly | STATE block of the latest data/decisions/*/final.md | `team_value` from that STATE block — it already includes the bank; never add `bank` to it |
+| Weekly | STATE block of the latest data/decisions/*/final.md | the sell file's budget when the brief names one; else `team_value` from that STATE block — it already includes the bank; never add `bank` to it. `objective`'s `sell basis:` line prints the figure it grades on |
 
 ## Objective
 maximize Σ over 6 GWs of: starting-XI EP + captain EP (doubled)
 subject to: budget, 2/5/5/3 squad, max 3 per club, valid XI formation.
 
 Score every option with
-`uv run python -m fpl objective --gw N --sell <id:price,…> --sell-basis <relayed|reconstructed> --bank <b> --free-transfers <k>`
+`uv run python -m fpl objective --gw N --sell-file <path>` (or with no money flags when the brief names no sell file)
 — never with your own script. Add `--moves <out:in,…>` to grade a plan
 (`--moves none` to grade banking). It prints each figure on both readings:
 blend (players-*.json) and prior-only (the same inputs at prior weight 1.0).
@@ -238,7 +242,7 @@ Best rejected: <out → in b/p> (<gate failed>)
 Chip: <chip|null>; chip_plan <chip gwN>, …
 Captain: <name> <ep>; vice <name>; gap to #2 <x>
 XI: <formation> <names>; bench <4 names in order>
-Money: bank <x>; team_value <y>; sell basis <relayed|reconstructed|unverified>
+Money: bank <x>; team_value <y>; sell basis <relayed|reconstructed|team_value>
 Bench check: <dead slots> | none
 Suggestions: <S# status (GW)>, … | none
 Backlog: none | <n> rows appended
