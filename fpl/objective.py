@@ -70,6 +70,7 @@ UNLOCK_TOP = 3
 LINK_SLACK = 0.5
 LINK_DEPTH = 3
 TRANSFER_CHIPS = ("wildcard", "freehit")
+TEAM_VALUE_BASIS = "STATE team_value — unverified"
 SHAPE = {Position.GKP: 2, Position.DEF: 5, Position.MID: 5, Position.FWD: 3}
 CLUB_LIMIT = 3
 FORMATIONS = ((3, 4, 3), (3, 5, 2), (4, 3, 3), (4, 4, 2), (4, 5, 1), (5, 2, 3), (5, 3, 2),
@@ -107,12 +108,24 @@ View = Mapping[int, Row]
 @dataclass(frozen=True)
 class Market:
     """`sell` is the selling price of each owned player; a player bought
-    inside a plan sells at its purchase price (now_cost)."""
+    inside a plan sells at its purchase price (now_cost). `bank` may be
+    negative on the team-value basis (`team_value_market`)."""
 
     sell: Mapping[int, int]
     bank: int
     free_transfers: int
     sell_basis: str
+
+
+def team_value_market(squad: Sequence[int], view: View, *, team_value: int, bank: int,
+                      free_transfers: int) -> Market:
+    """The market when no selling prices are known: each owned player sells
+    at now_cost, which is never below his selling price, so the bank is cut
+    until the whole budget is min(team_value, Σ now_cost + bank). Every plan
+    then spends at most team_value − Σ now_cost of the players it keeps."""
+    sell = {pid: view[pid].price for pid in squad}
+    cut = max(0, sum(sell.values()) + bank - team_value)
+    return Market(sell, bank - cut, free_transfers, TEAM_VALUE_BASIS)
 
 
 @dataclass(frozen=True)
@@ -357,7 +370,7 @@ def apply_moves(squad: Sequence[int], moves: Sequence[Move], market: Market,
                              f"{view[move.into].position.name} in)")
         bank += _sell_price(move.out, market, view) - view[move.into].price
         current[current.index(move.out)] = move.into
-    if bank < 0:
+    if moves and bank < 0:
         raise ValueError(f"{', '.join(_label(m, view) for m in moves)}: cannot afford — "
                          f"bank after {bank / 10:.1f}")
     clubs = Counter(view[pid].club for pid in current)

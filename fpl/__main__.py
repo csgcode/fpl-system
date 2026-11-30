@@ -85,6 +85,8 @@ from fpl import (
     team_share,
 )
 from fpl.season_store import History
+from fpl.sell_file import from_my_team as sell_from_my_team
+from fpl.sell_file import save_sell_file
 from fpl.kickoffs import STALE, back_gw, club_kickoffs, return_date
 from fpl.models import (
     POSITION_ALIASES,
@@ -166,6 +168,7 @@ from fpl.write import (
     WriteApi,
     WriteGateway,
     WriteService,
+    my_team_url,
     transfer_id,
 )
 
@@ -1986,6 +1989,12 @@ def run_auth_check(
         f"{chip.name} ({chip.status_for_entry or 'unknown'})" for chip in team.chips
     )
     print(f"chips: {chips or 'none'}")
+    sell = sell_from_my_team(team, gw=args.gw, read_at=utcnow())
+    if sell is None:
+        print("sell file: not written (my-team states no bank)")
+    else:
+        path = save_sell_file(SnapshotStore(args.executor_root), sell, my_team_url(team_id))
+        print(f"sell file: {path}")
     return RunResult(EXIT_OK, "pass", passed)
 
 
