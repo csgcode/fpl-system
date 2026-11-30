@@ -510,7 +510,33 @@ it is code.
   A plan's blend gain may fall at most 0.05 below the reference's.
 - **Chips:** a wildcard or free hit must beat the greedy plan, net of its hit
   costs, by ≥ 6.0 on blend and ≥ 0 on prior-only. A free hit is scored on
-  GW N alone.
+  GW N alone. An expiring chip whose verdict is "play now" (below) must beat
+  the greedy plan by more than 0 on blend and by at least 0 on prior-only.
+- **Chip table** (`fpl/chips.py`): one line for each Free Hit and Bench Boost
+  window in the bootstrap `chips` array that is open, overlaps GW N..N+5,
+  and has not been played. A chip counts as played in a window when the
+  previous final.md's `chips_used` or `chip` names it in a gameweek of that
+  window. For each gameweek the line gives the gain with the squad held
+  still, on both readings:
+  - Bench Boost: the EP of the four players left out of the best XI.
+  - Free Hit: the best legal one-week squad, costing at most the team value
+    (selling-price sum plus bank), minus the squad's own best XI and captain
+    that week. The best squad comes from the blend reading. Prior-only scores
+    that same squad, as `--chip freehit` grades it. The pool is the
+    `objective` pool plus the squad. An owned player costs his selling
+    price; any other player costs his `now_cost`. The search is exact: a
+    dynamic programme over the XI, with the bench first charged at the
+    cheapest prices per position. The 3-per-club limit is added club by club
+    while the best answer breaks it. When that answer cannot be completed
+    with a real bench within budget, a second programme picks the bench
+    players as well.
+- **Expiring-chip verdict:** a chip is expiring when its window ends inside
+  GW N..N+5, so every gameweek it has left is scored. Only weeks with
+  blend > 0 and prior-only ≥ 0 count. The chip is played in GW N when GW N
+  has the largest blend gain among those weeks; a tie goes to GW N.
+  Otherwise the verdict holds the chip and names its best week. In the
+  chip's last usable gameweek, any week that counts is played. A window that
+  ends later is not expiring, and the 6.0 rule above applies to it.
 - **Free transfers next GW:** min(5, free − used + 1) when used ≤ free,
   else 1. Each transfer beyond the free ones costs 4.
 - **Reported, never priced:** near-tie XI↔bench pairs (formation-legal swaps

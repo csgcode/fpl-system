@@ -122,8 +122,28 @@ already insures part of a non-start.
 ## Chips
 Play a wildcard or free hit only when `objective --chip <name> --moves …`
 shows a gain over the best plan without it of ≥ 6.0 on blend and ≥ 0 on
-prior-only (a free hit is scored on GW N alone). Emit `chip:` every
-gameweek, `chip: null` included.
+prior-only (a free hit is scored on GW N alone), unless the chip is expiring
+(below). Emit `chip:` every gameweek, `chip: null` included.
+
+`objective` prints one `chip <name> GW<a>–<b>:` line for each Free Hit and
+Bench Boost window that is open, not yet played and inside the six-week
+horizon. The line gives the gain in each gameweek with the squad held still,
+blend / prior-only — Free Hit: the best one-week squad within team value
+minus our own best XI and captain; Bench Boost: the EP of our bench — and
+ends with a verdict. A chip is expiring when its window ends inside the
+horizon, so every week it has left is scored. Follow the verdict:
+
+| Verdict | Do |
+|---|---|
+| `expiring, play now` | Play it. For a free hit, grade the `freehit squad GW<N>: --moves …` line with `objective --chip freehit --moves …`. The plan line says `expiring-chip gate`: the free hit must beat the greedy plan by more than 0 on blend and at least 0 on prior-only. If it fails, the free hit adds nothing over the moves you would make anyway: do not play it. |
+| `expiring, hold — best week GW<k>` | Do not play it. Earmark it for GW<k> in `chip_plan`. |
+| `expiring, no week …` | Do not play it. In its last usable week it expires unused. |
+| `not expiring` / `opens GW<k>` | The ≥ 6.0 rule above applies to a wildcard or free hit. |
+
+The verdicts do not check the chip rules in CLAUDE.md: one chip per
+gameweek, and no free hit in two consecutive gameweeks. When two verdicts
+clash, play the chip with the larger blend gain this gameweek, and earmark
+the other for its next-best week.
 
 ## Output → data/decisions/gw{N}/squad-proposal.md
 Squad table (player, price, EP6), XI + formation, captain + vice, bench
@@ -135,7 +155,8 @@ the rationale + rejected alternatives, plus:
   verbatim to `fpl flags --ids`.
 
 - Provisional chip plan — one line naming the GW each remaining set-1 chip is
-  earmarked for, within the windows in bootstrap's `chips` array.
+  earmarked for, within the windows in bootstrap's `chips` array. An
+  expiring chip is earmarked for the best week its `chip` line names.
 - `Bench check: <name (slot, p_start)>, … | none` — every bench player
   `objective` flags as dead (p_start_gw[0] < 0.5). The objective scores the
   bench at 0, so a dead slot is reported, never a transfer reason on its own.

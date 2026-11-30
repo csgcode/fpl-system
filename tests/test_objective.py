@@ -264,6 +264,18 @@ def test_free_hit_scores_gameweek_n_only():
     assert report.ft_next is None and report.hits == 0
 
 
+def test_an_expiring_free_hit_needs_only_a_positive_edge():
+    eps = (4.0, 0, 0, 0, 0, 0)
+    blend = gains_view(row(20, M, eps))
+    gated = evaluate_plan(SQUAD, [Move(11, 20)], market(), blend, blend, chip="freehit")
+    assert any("chip gate" in r for r in gated.verdict_reasons)
+    expiring = evaluate_plan(SQUAD, [Move(11, 20)], market(), blend, blend, chip="freehit",
+                             expiring=True)
+    assert expiring.verdict_reasons == ()
+    flat = evaluate_plan(SQUAD, [], market(), blend, blend, chip="freehit", expiring=True)
+    assert any("expiring-chip gate" in r for r in flat.verdict_reasons)
+
+
 def test_wildcard_needs_six_over_the_greedy_plan():
     blend = gains_view(row(20, M, 4), row(21, M, 4))
     report = evaluate_plan(SQUAD, [Move(11, 20), Move(12, 21)], market(), blend, blend,

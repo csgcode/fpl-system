@@ -51,7 +51,9 @@ analysis files but must form independent judgments.
 10. Chip path: does a realistic window remain to use all four set-1 chips
    before the GW19 deadline (wildcard/freehit usable from GW2)? Does any
    proposed move foreclose obvious chip value — selling a Triple Captain
-   target, dismantling a Bench Boost bench?
+   target, dismantling a Bench Boost bench? When `objective` prints a
+   `chip … verdict: expiring` line, does the proposal follow it (squad
+   optimizer § Chips)?
 11. Price risk: any buy or hold at imminent price-fall risk? Any transfer
    better made early or late in the window? Approved transfers are POSTed
    before the next overnight price change, not held to the deadline.

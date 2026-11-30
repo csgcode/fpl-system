@@ -220,6 +220,7 @@ class PlanReport:
     reference_gain: tuple[float, float]
     verdict_reasons: tuple[str, ...]
     chip: str | None = None
+    expiring: bool = False
     squad_after: tuple[int, ...] = ()
     tie_groups: tuple[TieGroup, ...] = ()
     blend_reference_gain: tuple[float, float] = (0.0, 0.0)
@@ -523,10 +524,13 @@ def _market_after(market: Market, moves: Sequence[Move], view: View, bank: int) 
 
 def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                   blend: View, prior: View, *, chip: str | None = None,
+                  expiring: bool = False,
                   calibrated: frozenset[Position] | None = None) -> PlanReport:
     """The plan against the transfer rule. A free hit scores GW N only. A
     transfer chip must beat the greedy no-chip plan, net of its hits, by
-    CHIP_GATE on blend without losing on prior-only. Both bars are the
+    CHIP_GATE on blend without losing on prior-only; an `expiring` chip
+    (fpl/chips.py says play it now) needs only a positive blend edge. Both
+    bars are the
     blend-only greedy reference. Without a chip, a plan that takes any other
     move of a near tie whose final winner is not its blend-best move fails; a
     plan that takes that winner may fall short of the bar by the winner's gap
@@ -614,13 +618,19 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         next_ft = None
         edge = (gain[0] - (blend_reference_gain[0] - blend_reference_hits),
                 gain[1] - blend_reference_gain[1])
-        if edge[0] < CHIP_GATE - _EPS or edge[1] < -_EPS:
+        if expiring:
+            if edge[0] <= _EPS or edge[1] < -_EPS:
+                reasons.append(f"{chip} fails the expiring-chip gate: {edge[0]:+.3f} / "
+                               f"{edge[1]:+.3f} over the greedy plan (need blend > 0, "
+                               f"prior ≥ 0)")
+        elif edge[0] < CHIP_GATE - _EPS or edge[1] < -_EPS:
             reasons.append(f"{chip} fails the chip gate: {edge[0]:+.3f} / {edge[1]:+.3f} over "
                            f"the greedy plan (need blend ≥ {CHIP_GATE}, prior ≥ 0)")
     return PlanReport(
         baseline=baseline, gain=gain, marginals=marginals, bank_after=bank, used=used,
         hits=hits, ft_next=next_ft, next_best=next_best, reference=reference,
         reference_gain=reference_gain, verdict_reasons=tuple(reasons), chip=chip,
+        expiring=expiring,
         squad_after=tuple(plan), tie_groups=groups,
         blend_reference_gain=blend_reference_gain,
     )
