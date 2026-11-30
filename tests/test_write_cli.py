@@ -4,6 +4,7 @@ invariant — all through main() over a fake write gateway."""
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from datetime import timedelta
@@ -12,8 +13,10 @@ from pathlib import Path
 import requests
 
 from fpl.__main__ import main
+from fpl.api import BASE_URL, FplApi
 from fpl.models import Position
 from fpl.plan import SCHEMA_VERSION
+from fpl.service import FplDataService
 from fpl.store import SnapshotStore, utcnow
 from fpl.write import SessionExpiredError, transfer_id
 from tests.factories import my_team_payload, my_team_transfers_payload
@@ -51,7 +54,45 @@ def write_auth(tmp_path: Path) -> Path:
     return path
 
 
-def run(argv, tmp_path, gateway, *, auth: bool = True, entry: dict | None = None):
+BOOTSTRAP_URL = f"{BASE_URL}/bootstrap-static/"
+
+
+class LiveBootstrap:
+    """The public API as make-transfers sees it at send time: serves `payload`,
+    or the saved gw2 bootstrap when none is given, or raises `error`."""
+
+    def __init__(
+        self, tmp_path: Path, payload: dict | None = None, error: Exception | None = None
+    ) -> None:
+        self._store = SnapshotStore(tmp_path / "raw")
+        self._payload = payload
+        self._error = error
+        self.calls: list[str] = []
+
+    def get_json(self, url: str):
+        self.calls.append(url)
+        if url != BOOTSTRAP_URL:
+            raise AssertionError(f"unexpected public request: {url}")
+        if self._error is not None:
+            raise self._error
+        if self._payload is not None:
+            return copy.deepcopy(self._payload)
+        return self._store.load(2, "bootstrap")
+
+
+def repriced(prices: dict[int, int], deadline: str | None = None) -> dict:
+    payload = squad_bootstrap(deadline=deadline or deadline_in(hours=2))
+    for element in payload["elements"]:
+        if element["id"] in prices:
+            element["now_cost"] = prices[element["id"]]
+    return payload
+
+
+def run(
+    argv, tmp_path, gateway, *, auth: bool = True, entry: dict | None = None,
+    live: LiveBootstrap | None = None,
+):
+    public = live or LiveBootstrap(tmp_path)
     extra = []
     auth_path = write_auth(tmp_path) if auth else tmp_path / "auth.json"
     extra += ["--auth", str(auth_path)]
@@ -62,6 +103,9 @@ def run(argv, tmp_path, gateway, *, auth: bool = True, entry: dict | None = None
         extra += ["--entry-file", str(entry_path)]
     return main(
         ["--data-root", str(tmp_path / "raw"), *argv, *extra],
+        service_factory=lambda store: FplDataService(
+            FplApi(public), store, throttle_s=0.0, sleep=lambda _: None
+        ),
         write_gateway_factory=lambda credentials: gateway,
     )
 
@@ -317,10 +361,12 @@ TRANSFER_ARGS = [
 ]
 
 
-# The id of TRANSFER_ARGS' one swap (12 out, 20 in) for entry 42 in gw2.
+# The id of TRANSFER_ARGS' one swap (12 out at £5.2m, 20 in at £7.0m) for
+# entry 42 in gw2.
 TRANSFER_ID = transfer_id(
     {"entry": 42, "event": 2, "chip": None,
-     "transfers": [{"element_out": 12, "element_in": 20}]}
+     "transfers": [{"element_out": 12, "element_in": 20,
+                    "selling_price": 52, "purchase_price": 70}]}
 )
 APPROVED = ["--apply", "--approve", TRANSFER_ID]
 
@@ -387,6 +433,76 @@ def test_make_transfers_already_applied_is_a_no_op(tmp_path, capsys):
     assert run([*TRANSFER_ARGS, "--apply"], tmp_path, gateway) == 0
     assert "already applied" in capsys.readouterr().out
     assert gateway.posts == []
+
+
+def test_make_transfers_prices_from_a_fresh_bootstrap_and_saves_it(tmp_path, capsys):
+    seed_bootstrap(tmp_path)
+    live = LiveBootstrap(tmp_path, repriced({20: 72}))
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    assert run(TRANSFER_ARGS, tmp_path, gateway, live=live) == 0
+    assert "transfer: E12 (12) → E20 (20), sell £5.2m, buy £7.2m" in (
+        capsys.readouterr().out.splitlines()
+    )
+    assert live.calls == [BOOTSTRAP_URL]
+    raw = tmp_path / "raw" / "gw2"
+    saved = json.loads((raw / "bootstrap.json").read_text(encoding="utf-8"))
+    assert {e["id"]: e["now_cost"] for e in saved["elements"]}[20] == 72
+    [archived] = (raw / ".archive").glob("bootstrap-*.json")
+    old = json.loads(archived.read_text(encoding="utf-8"))
+    assert {e["id"]: e["now_cost"] for e in old["elements"]}[20] == 70
+
+
+def test_a_price_change_between_dry_run_and_apply_refuses_the_approval(tmp_path, capsys):
+    seed_bootstrap(tmp_path)
+    dry = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    assert run(TRANSFER_ARGS, tmp_path, dry) == 0
+    approved = [
+        line.removeprefix("transfer id: ")
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith("transfer id: ")
+    ]
+    assert approved == [TRANSFER_ID]
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team(), swapped_my_team()]})
+    argv = [*TRANSFER_ARGS, "--apply", "--approve", TRANSFER_ID]
+    live = LiveBootstrap(tmp_path, repriced({20: 71}))
+    assert run(argv, tmp_path, gateway, live=live) == 1
+    assert "does not match this payload's transfer id" in capsys.readouterr().err
+    assert gateway.posts == []
+
+
+def test_a_failed_bootstrap_fetch_refuses_without_the_saved_prices(tmp_path, capsys):
+    seed_bootstrap(tmp_path)
+    saved = (tmp_path / "raw" / "gw2" / "bootstrap.json").read_bytes()
+    live = LiveBootstrap(tmp_path, error=requests.ConnectionError("unreachable"))
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team(), swapped_my_team()]})
+    assert run([*TRANSFER_ARGS, *APPROVED], tmp_path, gateway, live=live) == 1
+    captured = capsys.readouterr()
+    assert "network request failed: unreachable" in captured.err
+    assert "transfer id" not in captured.out
+    assert gateway.posts == []
+    assert (tmp_path / "raw" / "gw2" / "bootstrap.json").read_bytes() == saved
+    [row] = run_rows(tmp_path)
+    assert row["outcome"] == "refused"
+
+
+def test_a_fresh_bootstrap_past_the_deadline_refuses_and_is_not_saved(tmp_path, capsys):
+    seed_bootstrap(tmp_path)
+    saved = (tmp_path / "raw" / "gw2" / "bootstrap.json").read_bytes()
+    live = LiveBootstrap(tmp_path, repriced({20: 72}, deadline=deadline_in(minutes=-1)))
+    gateway = FakeWriteGateway({MY_TEAM_URL: [current_my_team()]})
+    assert run(TRANSFER_ARGS, tmp_path, gateway, live=live) == 1
+    assert "deadline" in capsys.readouterr().err
+    assert (tmp_path / "raw" / "gw2" / "bootstrap.json").read_bytes() == saved
+    assert gateway.posts == []
+
+
+def test_already_applied_transfers_fetch_no_bootstrap(tmp_path, capsys):
+    seed_bootstrap(tmp_path)
+    live = LiveBootstrap(tmp_path)
+    gateway = FakeWriteGateway({MY_TEAM_URL: [swapped_my_team()]})
+    assert run([*TRANSFER_ARGS, "--apply"], tmp_path, gateway, live=live) == 0
+    assert "already applied" in capsys.readouterr().out
+    assert live.calls == []
 
 
 def test_make_transfers_without_a_source_refuses(tmp_path, capsys):

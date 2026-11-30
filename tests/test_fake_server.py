@@ -183,6 +183,10 @@ def test_main_dry_runs_then_applies_with_the_approved_id_end_to_end(
     root = seeded(tmp_path)
     monkeypatch.setenv(REPLAY_ENV, str(root))
     seed_bootstrap(tmp_path)
+    # The send-time bootstrap fetch is answered by the replay recording.
+    (root / "bootstrap-static.json").write_bytes(
+        (tmp_path / "raw" / "gw2" / "bootstrap.json").read_bytes()
+    )
     transfer = ["make-transfers", "--gw", "2", "--out", "12", "--in", "20"]
 
     assert cli(tmp_path, *transfer) == 0

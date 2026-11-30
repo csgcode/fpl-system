@@ -23,7 +23,7 @@ from urllib3.util.retry import Retry
 
 from fpl.api import BASE_URL, Fetched
 from fpl.auth import AuthCredentials
-from fpl.models import MyTeam, MyTeamTransfersState
+from fpl.models import Bootstrap, MyTeam, MyTeamTransfersState
 from fpl.plan import (
     DEFAULT_TRANSFER_HIT,
     NO_HIT_CHIPS,
@@ -47,19 +47,24 @@ TRANSFER_ID_LENGTH = 12
 
 
 def transfer_id(payload: Mapping) -> str:
-    """Names one set of transfers for one gameweek, so a user's approval can be
-    matched to the payload that is about to be sent.
-
-    Prices are left out: drift the bank can absorb does not void an approval,
-    and the bank guard still refuses drift it cannot."""
-    pairs = sorted(
-        [row["element_out"], row["element_in"]] for row in payload["transfers"]
+    """Names one set of transfers for one gameweek, at the prices they would be
+    sent at, so a user's approval can be matched to the payload that is about
+    to be sent. A price that moves after the dry run changes the id, so the
+    approval of the old prices cannot send the new ones."""
+    rows = sorted(
+        [
+            row["element_out"],
+            row["element_in"],
+            row["selling_price"],
+            row["purchase_price"],
+        ]
+        for row in payload["transfers"]
     )
     canonical = json.dumps(
         {
             "entry": payload["entry"],
             "event": payload["event"],
-            "pairs": pairs,
+            "transfers": rows,
             "chip": payload["chip"],
         },
         sort_keys=True,
@@ -270,16 +275,24 @@ class TransferPlan:
 
 
 class WriteService:
+    """`live_bootstrap` fetches the public bootstrap for a gameweek at send
+    time. Incoming players are priced from it, never from the saved snapshot
+    the plan was built on: prices move overnight, and a failed fetch must
+    refuse rather than price from stale data."""
+
     def __init__(
         self,
         api: WriteApi,
         store: SnapshotStore,
         executor_store: SnapshotStore,
+        *,
+        live_bootstrap: Callable[[int], Bootstrap],
         now: Callable[[], datetime] = utcnow,
     ) -> None:
         self._api = api
         self._store = store
         self._executor_store = executor_store
+        self._live_bootstrap = live_bootstrap
         self._now = now
 
     def my_team(self, team_id: int) -> MyTeam:
@@ -411,8 +424,7 @@ class WriteService:
     def _transfer_rows(
         self, gw: int, current: MyTeam, outs: Sequence[int], ins: Sequence[int]
     ) -> list[dict]:
-        bootstrap = load_cached_bootstrap(self._store, gw)
-        by_id = bootstrap.player_by_id()
+        by_id = self._live_bootstrap(gw).player_by_id()
         unknown = sorted(pid for pid in [*outs, *ins] if pid not in by_id)
         if unknown:
             raise ValueError(f"transfers reference unknown player ids: {unknown}")
