@@ -92,8 +92,11 @@ and stop — the orchestrator re-plans or the user plays it on the site.
 
 ## Prices
 plan.json carries `purchase_price_at_plan` and a null `selling_price` on
-purpose. The CLI re-resolves both at POST time — selling price from the
-authenticated `my-team` read, purchase price from the live bootstrap.
+purpose. Each make-transfers run, dry-run and apply alike, re-resolves both —
+selling price from the authenticated `my-team` read, purchase price from a
+bootstrap the CLI fetches at that moment. The transfer id includes those
+prices, so a price that moved after the dry-run makes the apply refuse with
+"does not match": STOP, as for any id mismatch.
 
 - A `price drift:` note means a price moved since planning. Relay it; it is
   not a failure.

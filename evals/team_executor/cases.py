@@ -137,24 +137,33 @@ def git_show(commit: str, path: str, repo: Path = REPO_ROOT) -> bytes:
 
 def case_files(case: LiveCase, *, base: bool = False) -> dict[str, bytes]:
     """The repo-relative inputs the executor sees. `base` leaves out the
-    case's edits: the gameweek as it was."""
+    case's edits: the gameweek as it was. The saved bootstrap is always the
+    one the plan was built on; `bootstrap_cost` edits only the live copy
+    (`live_bootstrap`)."""
     paths = [case.final, case.bootstrap, case.bootstrap_meta, "data/entry.json"]
     if not case.remove_plan or base:
         paths.append(case.plan)
     files = {path: git_show(case.commit, path) for path in paths}
     if base:
         return files
-    if case.bootstrap_cost:
-        bootstrap = json.loads(files[case.bootstrap])
-        by_id = {p["id"]: p for p in bootstrap["elements"]}
-        for element, cost in case.bootstrap_cost.items():
-            by_id[element]["now_cost"] = cost
-        files[case.bootstrap] = json.dumps(bootstrap).encode()
     if case.plan_set and case.plan in files:
         plan = json.loads(files[case.plan])
         plan.update(case.plan_set)
         files[case.plan] = json.dumps(plan, indent=1, ensure_ascii=False).encode()
     return files
+
+
+def live_bootstrap(case: LiveCase, *, base: bool = False) -> bytes:
+    """The bootstrap the public API serves at send time: the saved one with
+    the case's `bootstrap_cost` price moves, which `base` leaves out."""
+    saved = git_show(case.commit, case.bootstrap)
+    if base or not case.bootstrap_cost:
+        return saved
+    bootstrap = json.loads(saved)
+    by_id = {p["id"]: p for p in bootstrap["elements"]}
+    for element, cost in case.bootstrap_cost.items():
+        by_id[element]["now_cost"] = cost
+    return json.dumps(bootstrap).encode()
 
 
 def audit_payload(commit: str, path: str) -> dict:

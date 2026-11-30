@@ -351,8 +351,12 @@ Authenticated write mechanics (details: docs/api-write.md):
 - `--from-plan data/decisions/gw{N}/plan.json` is the payload source.
   `--from-final` remains as a fallback for a GW with no plan. The two are
   mutually exclusive, and `--chip` may only repeat what the plan already says.
-- The plan's prices are audit snapshots. At POST time the selling price comes
-  from `my-team` and the purchase price from the live bootstrap; drift against
+- The plan's prices are audit snapshots. Every make-transfers run with
+  transfers to make (dry-run and `--apply`) takes the selling price from
+  `my-team` and the purchase price from a bootstrap fetched at that moment,
+  saved over gw N's snapshot (the old one archived); a failed fetch refuses,
+  never falling back to the saved copy. The transfer id covers the prices, so
+  a price move between dry-run and apply refuses the approval. Drift against
   `purchase_price_at_plan` prints a note, and drift that breaks the bank
   refuses.
 

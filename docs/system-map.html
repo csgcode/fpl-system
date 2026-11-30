@@ -1886,7 +1886,7 @@ footer { font-size: 13px; color: var(--muted); }
    "make-transfers --apply refuses without --approve or with an id that does not match the payload; the approved id comes from the Approval block, never the dry-run.",
    "Chip routing: bboost and 3xc ride set-lineup; wildcard and freehit ride make-transfers; the other command sends null and prints a note. An unknown chip refuses.",
    "A wildcard or free hit with no transfers left to make refuses unless the chip is already active.",
-   "A price rise the bank cannot absorb refuses; drift the bank can absorb prints a price drift note and does not void the approval.",
+   "Incoming players are priced from a bootstrap make-transfers fetches at send time; a failed fetch refuses. A price rise the bank cannot absorb refuses; drift against the plan prints a price drift note. A price that moves between dry-run and apply changes the transfer id, so the apply refuses.",
    "No POST retries; a 401/403 gets one token refresh and one replay.",
    "The agent never passes --chip, --force, --from-final, --out, --in, --picks, --captain or --vice, never runs my-team or auth-refresh, and never reads data/auth.json or curl-request."
   ],

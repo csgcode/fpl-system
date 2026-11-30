@@ -12,6 +12,7 @@ import requests
 from fpl import write as write_module
 from fpl.api import BASE_URL
 from fpl.auth import AuthCredentials
+from fpl.models import Bootstrap
 from fpl.state import PlannedPick, PlannedPicks
 from fpl.store import SnapshotStore
 from fpl.write import (
@@ -229,13 +230,41 @@ def planned_squad(captain: int = 14, vice: int = 13) -> PlannedPicks:
     )
 
 
-def make_write_service(tmp_path, my_team_responses, bootstrap=None):
+class FreshBootstrap:
+    """Stands in for the send-time bootstrap fetch: serves `payload`, or
+    raises `error`, and records each gameweek asked for."""
+
+    def __init__(self, payload: dict | None = None, error: Exception | None = None) -> None:
+        self._payload = payload
+        self._error = error
+        self.calls: list[int] = []
+
+    def __call__(self, gw: int) -> Bootstrap:
+        self.calls.append(gw)
+        if self._error is not None:
+            raise self._error
+        return Bootstrap.model_validate(self._payload)
+
+
+def repriced_bootstrap(prices: dict[int, int]) -> dict:
+    payload = squad_bootstrap()
+    for element in payload["elements"]:
+        if element["id"] in prices:
+            element["now_cost"] = prices[element["id"]]
+    return payload
+
+
+def make_write_service(tmp_path, my_team_responses, bootstrap=None, fresh=None):
     clock = FakeClock()
     store = SnapshotStore(tmp_path / "raw", now=clock)
-    store.save(2, "bootstrap", bootstrap or squad_bootstrap(), "seed://test")
+    saved = bootstrap or squad_bootstrap()
+    store.save(2, "bootstrap", saved, "seed://test")
     executor = SnapshotStore(tmp_path / "executor", now=clock)
     gateway = FakeWriteGateway({MY_TEAM_URL: my_team_responses})
-    service = WriteService(WriteApi(gateway), store, executor, now=clock)
+    service = WriteService(
+        WriteApi(gateway), store, executor,
+        live_bootstrap=fresh or FreshBootstrap(saved), now=clock,
+    )
     return service, gateway, executor, clock
 
 
@@ -683,6 +712,47 @@ def test_an_affordable_transfer_is_allowed_against_the_live_bank(tmp_path):
     assert plan.payload["transfers"][0]["element_in"] == 20
 
 
+def test_incoming_players_are_priced_from_the_fresh_bootstrap(tmp_path):
+    fresh = FreshBootstrap(repriced_bootstrap({20: 72}))
+    service, _, _, _ = make_write_service(tmp_path, [funded_my_team(20)], fresh=fresh)
+    plan = service.plan_transfers(
+        gw=2, team_id=42, out_ids=[12], in_ids=[20],
+        planned_prices=planned_prices_for(20, 70),
+    )
+    assert plan.payload["transfers"][0]["purchase_price"] == 72
+    assert "price drift: element 20 planned at £7.0m, now £7.2m" in plan.notes
+    assert fresh.calls == [2]
+
+
+def test_the_bank_gate_uses_the_fresh_price(tmp_path):
+    # Saved copy prices id 20 at £7.0m, which bank 18 + sale 52 covers; the
+    # fresh copy's £7.1m does not.
+    fresh = FreshBootstrap(repriced_bootstrap({20: 71}))
+    service, gateway, _, _ = make_write_service(tmp_path, [funded_my_team(18)], fresh=fresh)
+    with pytest.raises(ValueError, match="short by £0.1m"):
+        service.plan_transfers(
+            gw=2, team_id=42, out_ids=[12], in_ids=[20],
+            planned_prices=planned_prices_for(20, 70),
+        )
+    assert gateway.posts == []
+
+
+def test_a_failed_fresh_fetch_refuses_rather_than_using_the_saved_copy(tmp_path):
+    fresh = FreshBootstrap(error=requests.ConnectionError("unreachable"))
+    service, gateway, _, _ = make_write_service(tmp_path, [funded_my_team(20)], fresh=fresh)
+    with pytest.raises(requests.ConnectionError):
+        service.plan_transfers(gw=2, team_id=42, out_ids=[12], in_ids=[20])
+    assert gateway.posts == []
+
+
+def test_no_fresh_fetch_when_the_transfers_are_already_applied(tmp_path):
+    fresh = FreshBootstrap(squad_bootstrap())
+    service, _, _, _ = make_write_service(tmp_path, [current_my_team()], fresh=fresh)
+    plan = service.plan_transfers(gw=2, team_id=42, target_ids=set(SQUAD))
+    assert plan.already_applied is True
+    assert fresh.calls == []
+
+
 def test_the_bank_is_only_gated_when_planned_prices_are_supplied(tmp_path):
     """Explicit --out/--in stays the operator's call; the FPL server is the
     authority. The gate exists to catch drift against a plan."""
@@ -720,9 +790,14 @@ def test_transfer_id_is_twelve_hex_and_stable():
     assert transfer_id(transfer_payload()) == first
 
 
-def test_transfer_id_ignores_prices():
-    repriced = transfer_payload([(12, 20, 99, 10), (11, 21, 1, 2)])
-    assert transfer_id(repriced) == transfer_id(transfer_payload())
+def test_transfer_id_changes_with_a_purchase_price():
+    repriced = transfer_payload([(12, 20, 71, 52), (11, 21, 71, 51)])
+    assert transfer_id(repriced) != transfer_id(transfer_payload())
+
+
+def test_transfer_id_changes_with_a_selling_price():
+    repriced = transfer_payload([(12, 20, 70, 51), (11, 21, 71, 51)])
+    assert transfer_id(repriced) != transfer_id(transfer_payload())
 
 
 def test_transfer_id_ignores_row_order():

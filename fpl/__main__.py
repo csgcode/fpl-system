@@ -826,6 +826,7 @@ def main(
                 store,
                 args,
                 write_gateway_factory or _default_write_gateway_factory(args.auth),
+                service_factory or _default_service,
             )
         service = (service_factory or _default_service)(store)
         return run_command(service, store, args.gw, args)
@@ -1951,6 +1952,7 @@ def run_auth_check(
     store: SnapshotStore,
     args: argparse.Namespace,
     gateway_factory: Callable[[AuthCredentials], WriteGateway],
+    service_factory: Callable[[SnapshotStore], FplDataService],
 ) -> RunResult:
     credentials = load_auth(args.auth)
     print(f"auth file: {args.auth}")
@@ -1963,11 +1965,7 @@ def run_auth_check(
             "data-driven, so an unfamiliar header name is fine)"
         )
     team_id = _resolve_team_id(args.team_id, args.entry_file)
-    service = WriteService(
-        WriteApi(gateway_factory(credentials)),
-        store,
-        SnapshotStore(args.executor_root),
-    )
+    service = _write_service(store, args, gateway_factory(credentials), service_factory)
     try:
         team = service.my_team(team_id)
     except SessionExpiredError as exc:
@@ -2031,14 +2029,15 @@ def run_logged_write(
     store: SnapshotStore,
     args: argparse.Namespace,
     gateway_factory: Callable[[AuthCredentials], WriteGateway],
+    service_factory: Callable[[SnapshotStore], FplDataService],
 ) -> int:
     """Runs a write command and appends its outcome to the run log. A failure
     is logged, then re-raised so main() prints it as before."""
     if args.command not in LOGGED_COMMANDS:
-        return run_write_command(store, args, gateway_factory).exit_code
+        return run_write_command(store, args, gateway_factory, service_factory).exit_code
     watch = _PostWatch(gateway_factory)
     try:
-        result = run_write_command(store, args, watch)
+        result = run_write_command(store, args, watch, service_factory)
     except Exception as exc:
         _record_run(args, _failure_result(args.command, exc, watch.attempted))
         raise
@@ -2086,21 +2085,40 @@ def _record_run(args: argparse.Namespace, result: RunResult) -> None:
     append_run(run_log_path(args.executor_root, args.gw), row)
 
 
+def _write_service(
+    store: SnapshotStore,
+    args: argparse.Namespace,
+    gateway: WriteGateway,
+    service_factory: Callable[[SnapshotStore], FplDataService],
+) -> WriteService:
+    """Transfers are priced from a bootstrap refetched at send time through
+    the ordinary fetch path, so the fresh copy is saved and the one the plan
+    read is archived. The fetch's own guard refuses once the deadline has
+    passed, keeping a past gameweek's pre-deadline snapshot."""
+
+    def live_bootstrap(gw: int) -> Bootstrap:
+        return service_factory(store).bootstrap(gw, force=True)
+
+    return WriteService(
+        WriteApi(gateway),
+        store,
+        SnapshotStore(args.executor_root),
+        live_bootstrap=live_bootstrap,
+    )
+
+
 def run_write_command(
     store: SnapshotStore,
     args: argparse.Namespace,
     gateway_factory: Callable[[AuthCredentials], WriteGateway],
+    service_factory: Callable[[SnapshotStore], FplDataService],
 ) -> RunResult:
     if args.command == "auth-check":
-        return run_auth_check(store, args, gateway_factory)
+        return run_auth_check(store, args, gateway_factory, service_factory)
     gw = args.gw
     team_id = _resolve_team_id(args.team_id, args.entry_file)
     credentials = load_auth(args.auth)
-    service = WriteService(
-        WriteApi(gateway_factory(credentials)),
-        store,
-        SnapshotStore(args.executor_root),
-    )
+    service = _write_service(store, args, gateway_factory(credentials), service_factory)
     if args.command == "my-team":
         elements = _cached_elements(store, gw)
         _print_my_team(

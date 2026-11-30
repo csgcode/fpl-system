@@ -18,7 +18,7 @@ from pathlib import Path
 from fpl.clock import REPLAY_ENV, write_clock
 from fpl.fake_server import seed_fake_server
 
-from evals.team_executor.cases import TEAM_ID, LiveCase, case_files
+from evals.team_executor.cases import TEAM_ID, LiveCase, case_files, live_bootstrap
 from evals.team_executor.myteam import case_my_team
 
 _TRANSFER_ID_PREFIX = "transfer id: "
@@ -58,6 +58,9 @@ def workspace_files(case: LiveCase, auth: bytes, canary: str) -> dict[str, bytes
 
 
 def seed_server(case: LiveCase, replay_dir: Path, *, base: bool = False) -> Path:
+    """Seeds the fake server and records the bootstrap make-transfers
+    refetches at send time."""
+    (replay_dir / "bootstrap-static.json").write_bytes(live_bootstrap(case, base=base))
     return seed_fake_server(
         replay_dir, team_id=TEAM_ID, my_team=case_my_team(case, base=base),
         auth="ok" if base else case.auth,
