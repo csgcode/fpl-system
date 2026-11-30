@@ -581,31 +581,63 @@ the same constants it ran before the backtest existed: `combined.json`
 `shipped_config` equals `DEFAULT_CONFIG`, and a test keeps them equal.
 
 The code for each tested change is kept, switched off. Each is a
-`ModelConfig` field whose default is a constant in `fpl/ep.py`:
+`ModelConfig` field whose default is a constant in `fpl/ep.py`. The last
+column names the gate records behind each verdict and the rounds each one
+scores:
 
-| Change | Setting (off value) | Gate |
+| Change | Setting (off value) | Gate records (rounds) |
 |---|---|---|
-| a different blend K | `BLEND_EQUIV_MINUTES` (stays 600) | `prior-weight` |
-| a separate blend K for players with no PL history | `blend_k_no_history` (None) | `no-history-k` |
-| weighting recent matches more | `HALF_LIFE_MATCHES` (None) | `recency` |
-| adjusting xG and xA for the opponent | `OPPONENT_ADJUST` (False) | `recency` |
-| adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` |
-| blend weight from recency-weighted minutes (not testable yet: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` |
-| finishing multiplier | `FINISHING_K` (None) | `finishing` |
-| dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` |
+| a different blend K | `BLEND_EQUIV_MINUTES` (stays 600) | `prior-weight` (3–7), `prior-weight-gw11` (3–11) |
+| a separate blend K for players with no PL history | `blend_k_no_history` (None) | `no-history-k` (3–7), `no-history-k-gw11` (3–11) |
+| weighting recent matches more | `HALF_LIFE_MATCHES` (None) | `recency` (3–7), `recency-gw11` and `recency-halflife-gw11` (3–11) |
+| adjusting xG and xA for the opponent | `OPPONENT_ADJUST` (False) | `recency` (3–7), `recency-gw11` (3–11) |
+| adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` (3–7), `saves-adjust-gw11` (3–11) |
+| blend weight from recency-weighted minutes (not testable yet: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11) |
+| finishing multiplier | `FINISHING_K` (None) | `finishing` (3–7), `finishing-gw11` (3–11) |
+| dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` (3–7 only) |
+
+Each gate was first recorded on rounds 3–7. A backtest record whose name
+ends in `-gw11` runs the same test again on rounds 3–11, which scores 4008
+player-rounds against 2127. Every one of them fails, so the longer run
+confirms each rejection. `recency-halflife-gw11` is an extra test: it weights
+recent matches without the opponent adjustment, and its grid goes down to a
+half-life of 1 match, the strongest weighting the setting allows. With the
+extra rounds the recency sweeps do pick a half-life (2 matches in every
+held-out round of `recency-gw11`), but the gain, ΔMAE −0.0016, is about a
+sixth of the smallest effect the gate accepts.
+
+The closest miss is a smaller blend K. In `prior-weight-gw11` the sweep
+picks `blend_k` 300, half the current 600, in every held-out round. ΔMAE is
+−0.0040 with CI [−0.006, −0.002], and it wins 8 of 9 rounds. It meets every
+rule except the effect rule (ΔMAE ≤ −0.01): the gain is consistent, but less
+than half the size the gate asks for before a change ships. On rounds 3–7 it
+failed the same way.
 
 The policy gates asked whether the analysts should stop discounting players
 at promoted clubs (`drop-promoted`) and players with no PL history
 (`drop-no-history`). Neither result supported a change, so the analyst
-instructions stay as they are (§2).
+instructions stay as they are (§2). On rounds 3–11 the case against a change
+is stronger: removing either discount makes that group's own predictions
+worse, with the whole interval above 0 (promoted clubs: ΔMAE +0.0135, CI
+[+0.003, +0.024]; no PL history: ΔMAE +0.0103, CI [+0.003, +0.018]).
 
 `fpl persistence` found no evidence that a player's recent prediction errors
-carry over to his next round, so no form term was built (§10). The test
-could not rule out a small carry-over either: the interval includes 0.
+carry over to his next round, so no form term was built (§10). The
+`persistence-gw11` record repeats the test on the ledgers of rounds 1–11 and
+agrees. The test could not rule out a small carry-over either: the interval
+includes 0 (window 3: slope +0.036, CI [−0.047, +0.119]).
+
+Three records deliberately stay on rounds 3–7: `baseline`, `p4` and
+`combined.json`. The `-gw11` records are made one at a time with
+`--record`, outside the manifest, so they do not feed `combined.json`; as all
+of them fail, it would ship the same constants anyway. Each `-gw11` record
+holds its own rounds 3–11 reference for the current model: n 4008, bias
++0.195, MAE 1.577.
 
 The one change the work made: `p4_gw` breaks near ties in `objective` only
-for the positions where it beats a plain base rate among likely starters,
-GKP and FWD (§9).
+for the positions where it beats a plain base rate among likely starters.
+The `p4` calibration that decides those positions stays on rounds 3–7, so
+`objective.P4_CALIBRATED` stays GKP and FWD (§9).
 
 ### Where the records live
 
@@ -645,7 +677,14 @@ uv run python -m fpl gates --gw 8 --render
   with `--force`, or the later entries (such as `effective-minutes`) keep
   records judged without it.
 - `--record <name>` with `--set` or `--sweep` records a single test outside
-  the manifest.
+  the manifest, against the current model's constants. That is how a gate
+  is tested on more rounds without replacing its manifest record: the
+  `-gw11` backtest records use `--gw 12 --rounds 3-11`, each with the
+  arguments of its manifest entry (`recency-halflife-gw11` has none), for
+  example
+  `--sweep blend_k=600,300,450,900,1200 --cv --record prior-weight-gw11`.
+  `gates --render` lists such records after the manifest's, and
+  `combined.json` never includes them.
 - `--record-all` runs each entry against the `baseline` record's config and
   refuses when that config lacks a `ModelConfig` setting. The exception is a
   setting the `model` digest leaves out while off, such as
@@ -713,7 +752,8 @@ player between the two predictions. In `baseline.json` it is about 0.05
 points for rounds 3–6 and 0.0005 for round 7. Round 7's small gap comes from
 the season store: it gives 13 players the analysts judged a history that
 the round-7 summaries did not hold, so they are no longer scored on the
-league mean.
+league mean. In the `-gw11` records the gap is about 0.0005 for round 8 and
+0 for rounds 9–11.
 
 ### The gate
 
