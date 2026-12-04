@@ -1,0 +1,61 @@
+{
+ "command": "make-transfers",
+ "team_id": 8455344,
+ "payload": {
+  "entry": 8455344,
+  "event": 14,
+  "transfers": [
+   {
+    "element_in": 111,
+    "element_out": 496,
+    "purchase_price": 39,
+    "selling_price": 45
+   },
+   {
+    "element_in": 259,
+    "element_out": 4,
+    "purchase_price": 38,
+    "selling_price": 80
+   },
+   {
+    "element_in": 303,
+    "element_out": 112,
+    "purchase_price": 38,
+    "selling_price": 51
+   },
+   {
+    "element_in": 334,
+    "element_out": 115,
+    "purchase_price": 53,
+    "selling_price": 55
+   },
+   {
+    "element_in": 566,
+    "element_out": 332,
+    "purchase_price": 52,
+    "selling_price": 45
+   },
+   {
+    "element_in": 426,
+    "element_out": 127,
+    "purchase_price": 116,
+    "selling_price": 50
+   },
+   {
+    "element_in": 613,
+    "element_out": 542,
+    "purchase_price": 44,
+    "selling_price": 56
+   },
+   {
+    "element_in": 346,
+    "element_out": 249,
+    "purchase_price": 61,
+    "selling_price": 56
+   }
+  ],
+  "chip": "freehit"
+ },
+ "verified": true,
+ "problems": []
+}

@@ -1,0 +1,353 @@
+{
+ "schema_version": 1,
+ "gw": 14,
+ "team_id": 8455344,
+ "deadline": "2026-12-05T11:00:00Z",
+ "chip": "freehit",
+ "chip_plan": [],
+ "chips_used": [
+  {
+   "chip": "wildcard",
+   "gw": 8
+  },
+  {
+   "chip": "3xc",
+   "gw": 9
+  },
+  {
+   "chip": "bboost",
+   "gw": 12
+  }
+ ],
+ "chips_available": [
+  {
+   "name": "wildcard",
+   "start_event": 20,
+   "stop_event": 38
+  },
+  {
+   "name": "freehit",
+   "start_event": 2,
+   "stop_event": 19
+  },
+  {
+   "name": "freehit",
+   "start_event": 20,
+   "stop_event": 38
+  },
+  {
+   "name": "bboost",
+   "start_event": 20,
+   "stop_event": 38
+  },
+  {
+   "name": "3xc",
+   "start_event": 20,
+   "stop_event": 38
+  }
+ ],
+ "formation": "3-4-3",
+ "picks": [
+  {
+   "element": 385,
+   "name": "Trafford",
+   "club": "LEE",
+   "position": "GKP",
+   "slot": 1,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 5.1,
+   "starts": true
+  },
+  {
+   "element": 566,
+   "name": "Silva",
+   "club": "BOU",
+   "position": "DEF",
+   "slot": 2,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 5.2,
+   "starts": true
+  },
+  {
+   "element": 60,
+   "name": "Hill",
+   "club": "BOU",
+   "position": "DEF",
+   "slot": 3,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 5.8,
+   "starts": true
+  },
+  {
+   "element": 334,
+   "name": "Muharemović",
+   "club": "LEE",
+   "position": "DEF",
+   "slot": 4,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 5.3,
+   "starts": true
+  },
+  {
+   "element": 426,
+   "name": "B.Fernandes",
+   "club": "MUN",
+   "position": "MID",
+   "slot": 5,
+   "is_captain": false,
+   "is_vice_captain": true,
+   "now_cost": 11.6,
+   "starts": true
+  },
+  {
+   "element": 68,
+   "name": "Tavernier",
+   "club": "BOU",
+   "position": "MID",
+   "slot": 6,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 6.9,
+   "starts": true
+  },
+  {
+   "element": 480,
+   "name": "Gibbs-White",
+   "club": "NFO",
+   "position": "MID",
+   "slot": 7,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 7.9,
+   "starts": true
+  },
+  {
+   "element": 453,
+   "name": "Barnes",
+   "club": "NEW",
+   "position": "MID",
+   "slot": 8,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 6.2,
+   "starts": true
+  },
+  {
+   "element": 411,
+   "name": "Haaland",
+   "club": "MCI",
+   "position": "FWD",
+   "slot": 9,
+   "is_captain": true,
+   "is_vice_captain": false,
+   "now_cost": 15.7,
+   "starts": true
+  },
+  {
+   "element": 346,
+   "name": "Calvert-Lewin",
+   "club": "LEE",
+   "position": "FWD",
+   "slot": 10,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 6.1,
+   "starts": true
+  },
+  {
+   "element": 379,
+   "name": "Isak",
+   "club": "LIV",
+   "position": "FWD",
+   "slot": 11,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 9.5,
+   "starts": true
+  },
+  {
+   "element": 111,
+   "name": "Steele",
+   "club": "BHA",
+   "position": "GKP",
+   "slot": 12,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 3.9,
+   "starts": false
+  },
+  {
+   "element": 613,
+   "name": "Ahoka",
+   "club": "SUN",
+   "position": "MID",
+   "slot": 13,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 4.4,
+   "starts": false
+  },
+  {
+   "element": 259,
+   "name": "Diop",
+   "club": "IPS",
+   "position": "DEF",
+   "slot": 14,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 3.8,
+   "starts": false
+  },
+  {
+   "element": 303,
+   "name": "Kipré",
+   "club": "IPS",
+   "position": "DEF",
+   "slot": 15,
+   "is_captain": false,
+   "is_vice_captain": false,
+   "now_cost": 3.8,
+   "starts": false
+  }
+ ],
+ "bench": [
+  111,
+  613,
+  259,
+  303
+ ],
+ "captain": {
+  "id": 411,
+  "name": "Haaland"
+ },
+ "vice": {
+  "id": 426,
+  "name": "B.Fernandes"
+ },
+ "transfers": [
+  {
+   "out": {
+    "id": 496,
+    "name": "Kinsky"
+   },
+   "in": {
+    "id": 111,
+    "name": "Steele"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 3.9,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 4,
+    "name": "Gabriel"
+   },
+   "in": {
+    "id": 259,
+    "name": "Diop"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 3.8,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 112,
+    "name": "Van Hecke"
+   },
+   "in": {
+    "id": 303,
+    "name": "Kipré"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 3.8,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 115,
+    "name": "De Cuyper"
+   },
+   "in": {
+    "id": 334,
+    "name": "Muharemović"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 5.3,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 332,
+    "name": "Justin"
+   },
+   "in": {
+    "id": 566,
+    "name": "Silva"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 5.2,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 127,
+    "name": "Gomez"
+   },
+   "in": {
+    "id": 426,
+    "name": "B.Fernandes"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 11.6,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 542,
+    "name": "E.Le Fée"
+   },
+   "in": {
+    "id": 613,
+    "name": "Ahoka"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 4.4,
+   "selling_price": null
+  },
+  {
+   "out": {
+    "id": 249,
+    "name": "Barry"
+   },
+   "in": {
+    "id": 346,
+    "name": "Calvert-Lewin"
+   },
+   "cost": 0,
+   "purchase_price_at_plan": 6.1,
+   "selling_price": null
+  }
+ ],
+ "transfer_source": "picks-diff",
+ "price_resolution": "live",
+ "price_resolution_note": "Every price in this file is £m at plan time and is an audit snapshot only. At POST time the selling price comes from the authenticated my-team read (it encodes each player's own price-rise profit rule) and the purchase price from the live bootstrap; a drift against purchase_price_at_plan warns, and one that breaks the bank refuses.",
+ "bank": 0.1,
+ "team_value": 99.9,
+ "free_transfers_banked": 1,
+ "source": "data/decisions/gw14/final.md",
+ "generated_from": {
+  "final": "data/decisions/gw14/final.md",
+  "previous_final": "data/decisions/gw13/final.md",
+  "bootstrap": "data/raw/gw14/bootstrap.json"
+ },
+ "bootstrap_snapshot_age_hours": 0.03,
+ "warnings": [
+  "chip freehit → no hit on 8 transfer(s)"
+ ]
+}

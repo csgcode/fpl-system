@@ -1,0 +1,109 @@
+{
+ "gw": 14,
+ "refreshed_at": "2026-12-04T14:53:49.118142+00:00",
+ "baseline": {
+  "source": "data/raw/gw14/.archive/bootstrap-20261204T142922_431849Z.json",
+  "fetched_at": "2026-12-04T14:29:22.431849+00:00",
+  "age_hours": 0.40741285916666664,
+  "stale": false
+ },
+ "gate_ids": [
+  385,
+  111,
+  566,
+  60,
+  334,
+  259,
+  303,
+  426,
+  68,
+  480,
+  453,
+  613,
+  411,
+  346,
+  379
+ ],
+ "gate_changed": false,
+ "gate": [],
+ "pool": [
+  {
+   "id": 19,
+   "web_name": "Zubimendi",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "news",
+     "before": "Hamstring injury - Unknown return date",
+     "after": "Hamstring injury - Expected back 13 Dec"
+    }
+   ]
+  },
+  {
+   "id": 158,
+   "web_name": "Gittens",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "status",
+     "before": "i",
+     "after": "a"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 0,
+     "after": 100
+    },
+    {
+     "field": "news",
+     "before": "Ankle injury - Unknown return date",
+     "after": ""
+    }
+   ]
+  },
+  {
+   "id": 308,
+   "web_name": "Furlong",
+   "position": "DEF",
+   "changes": [
+    {
+     "field": "status",
+     "before": "a",
+     "after": "d"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": null,
+     "after": 50
+    },
+    {
+     "field": "news",
+     "before": "",
+     "after": "Knee injury - 50% chance of playing"
+    }
+   ]
+  },
+  {
+   "id": 619,
+   "web_name": "Palacios",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "status",
+     "before": "a",
+     "after": "i"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": null,
+     "after": 0
+    },
+    {
+     "field": "news",
+     "before": "",
+     "after": "Hamstring injury - Unknown return date"
+    }
+   ]
+  }
+ ]
+}
