@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path
@@ -49,7 +48,8 @@ from fpl.persistence import RETRO_ROOT
 from fpl.season_store import History
 from fpl.sell_file import load_sell_file
 from fpl.service import load_cached_bootstrap
-from fpl.state import ChipUse, DecisionState, parse_state
+from fpl.squad_base import SquadBase, latest_final, squad_base
+from fpl.state import ChipUse, DecisionState
 from fpl.store import SnapshotStore
 from fpl.transfer_bar import (
     CLUB_READINGS,
@@ -72,7 +72,6 @@ LINKED_LABEL = "linked pairs"
 UNLOCK_LABEL = "bank unlock"
 BAR_LABEL = "transfer bar"
 EVIDENCE_INDENT = " " * 6
-_FINAL_DIR = re.compile(r"^gw(\d+)$")
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -106,10 +105,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(data_root: Path, args: argparse.Namespace) -> int:
     gw = args.gw
-    final_path = args.from_final or latest_final(gw)
-    state = parse_state(final_path.read_text(encoding="utf-8"))
+    base = squad_base(args.from_final or latest_final(gw, DECISIONS_ROOT))
+    state = base.state
     if state.picks is None:
-        raise ValueError(f"{final_path} has no picks: in its STATE block")
+        raise ValueError(f"{base.squad_path} has no picks: in its STATE block")
     squad = [pick.id for pick in sorted(state.picks.picks, key=lambda p: p.position)]
     history = History.from_args(data_root, args)
     blend, prior = load_views(SnapshotStore(data_root), args.analysis_root, gw, history)
@@ -138,12 +137,12 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         linked_pairs(squad, market, blend, prior, bar=bar),
         bank_unlocks(squad, market, blend, prior, bar=bar))
     if args.format == "json":
-        document = _document(gw, final_path, squad, money, report, singles, blend, prior, args,
+        document = _document(gw, base, squad, money, report, singles, blend, prior, args,
                              blocked, bar, single_bars)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
-        for line in _table(gw, final_path, squad, money, report, singles, blend, prior, args,
+        for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
                            blocked, bar, single_bars):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
@@ -161,15 +160,11 @@ class Blocked:
     unlocks: list[Unlock]
 
 
-def latest_final(gw: int, root: Path = DECISIONS_ROOT) -> Path:
-    candidates = []
-    for child in root.iterdir() if root.is_dir() else ():
-        match = _FINAL_DIR.match(child.name)
-        if match and int(match.group(1)) < gw and (child / "final.md").is_file():
-            candidates.append((int(match.group(1)), child / "final.md"))
-    if not candidates:
-        raise ValueError(f"no {root}/gw{{M}}/final.md with M < {gw}; pass --from-final")
-    return max(candidates)[1]
+def _state_note(base: SquadBase) -> str:
+    if base.squad_path == base.path:
+        return ""
+    return (f" (gw{base.state.gw} played {base.state.chip}; chips and free transfers "
+            f"from {base.path})")
 
 
 @dataclass(frozen=True)
@@ -333,11 +328,12 @@ def _bar_lines(bar: TransferBar, free_transfers: int):
         yield f"  {held.code}: {held.evidence}"
 
 
-def _table(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
+def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
            args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
     market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
-    yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {final_path}")
+    yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {base.squad_path}"
+           f"{_state_note(base)}")
     yield money.basis_line
     yield from _bar_lines(bar, market.free_transfers)
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
@@ -572,13 +568,14 @@ def _blocked_document(blocked: Blocked | None, blend) -> dict:
     }
 
 
-def _document(gw, final_path, squad, money: Money, report: PlanReport, singles, blend, prior,
+def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
               args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
     market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
     return {
         "gw": gw,
-        "squad_from": str(final_path),
+        "squad_from": str(base.squad_path),
+        "state_from": str(base.path),
         "sell_basis": market.sell_basis,
         "sell_file": None if money.sell_file is None else str(money.sell_file),
         "budget": (sum(market.sell[pid] for pid in squad) + market.bank) / 10,

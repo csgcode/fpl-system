@@ -105,7 +105,8 @@ Scoring context that changes valuation this season:
    its "Round M not data-checked" steps.
 1–6. As above, but squad-optimizer proposes TRANSFERS plus captain and bench
    order, scored on the 6-GW EP horizon. It reads the current squad from the
-   STATE block of the latest data/decisions/*/final.md, any correction
+   STATE block of the latest data/decisions/*/final.md (after a free hit
+   week, the owned squad: see § final.md STATE block), any correction
    notes from data/retro/, and any open rows of data/suggestions.md.
    When it hands back because `objective` refused players files built by
    another model version, re-run the player analyst (its `fpl ep` step) for
@@ -254,6 +255,21 @@ The prose chip narrative in final.md is commentary. `chip` is the only field
 that activates one, and `chip_plan` the only machine-readable forecast; no
 tool ever reads chip intentions out of prose.
 
+After a free hit week the account owns the squad it held before the chip,
+with that squad's bank. So every reader of "the current squad" — `objective`,
+`plan`'s picks-diff and `calibrate`'s moves-made — reads it in two parts when
+the latest final.md has `chip: freehit`:
+
+| From | Keys |
+|---|---|
+| the latest final.md before the free hit week (the owned squad) | `picks`, `bank`, `team_value` |
+| the free hit week's final.md | everything else: `chip`, `chips_used`, `free_transfers_banked`, `chip_plan`, the `## Suggestions` ledger |
+
+The free hit week's final.md is written as usual: its `picks:` are the free
+hit 15, because `plan` POSTs them that week. No STATE key marks the owned
+squad; `chip: freehit` is the signal. A wildcard squad is permanent, so a
+wildcard week's final.md is an owned squad like any other.
+
 ### team_id
 Lives in committed data/entry.json (`{"team_id": null}` until the user fills
 it in after registering). The data collector reads it: when non-null it runs
@@ -321,7 +337,7 @@ All FPL API access goes through the deterministic CLI
 | `ep --position POS [--analysis-root <p> --inputs <p> --fixtures <p> --out <p> --decisions-root <p> --format table\|json --limit N --allow-missing-ids <ids> --share-detail] \| --check [--history-from store\|summaries --store <p>]` | compiles inputs-{pos}.json + fixtures.json + cached snapshots into players-{pos}.json (prediction schema plus per-term breakdown); refuses malformed or incomplete inputs with the offending row. `--allow-missing-ids` lets the listed a/d players above £4.5m lack an inputs row: they go unscored and are named in the warnings. `--check` validates fixtures.json (and inputs when `--position` is given) and writes no analysis file; with `--position` it reads the season store and, like every reader, may sync it first. `--share-detail` names each row the team-xG share check flags. Refuses to write players-{pos}.json once data/decisions/gw{N}/final.md exists; what-ifs still write with `--out`. This season's matches come from the season store (default `--history-from store`): the players shortlisted in the gw N bootstrap plus the inputs ids, each with the past seasons of whichever summary data/raw holds. A store behind data/raw is synced first, with one `season store … synced (…)` line on stderr; a round with no final event-live refuses, naming the `event-live` command. `--history-from summaries` reads gw N's cached summaries instead. A missing-summary warning names `summaries --missing-past`. `--store` without `--history-from store` refuses, on `ep`, `objective`, `players` and `fixtures-rate` alike. Contracts and formula: docs/ep-model.md | local only |
 | `plan [--from-final <path>] [--prev-final <path>] [--analysis-root <p>] [--format table\|json] [--out <path>]` | compiles final.md's STATE block + cached bootstrap into the execution plan JSON. Before the GW deadline it also writes data/decisions/gw{N}/predictions.lock.json from the players-*.json under `--analysis-root`, replacing a lock those files no longer match (old lock archived as predictions.lock.v{k}.json, one WARNING); after the deadline it warns and writes no lock | local only |
 | `final-check [--proposal <p>] [--final <p>] [--prev-final <p>] [--suggestions <p>]` | carry rules for final.md: the proposal's STATE parses; its ledger is present and drops nothing against the previous final.md; final.md's STATE equals the proposal's; explicit chip keys; ledger verbatim; STATE last. Exit 0/1 | local only |
-| `objective [--analysis-root <p>] [--from-final <p>] [--sell-file <p> \| --sell ID:£m,… --sell-basis relayed\|reconstructed [--bank B]] [--free-transfers K] [--moves OUT:IN,…\|none] [--chip wildcard\|freehit] [--top N] [--retro-root <p>] [--format table\|json] [--history-from store\|summaries --store <p>]` | the squad optimizer's scorer: Σ over 6 GWs of best-XI EP + captain EP, on blend (players-*.json) and prior-only (the same inputs at prior weight 1.0, built in memory). Squad from the latest earlier final.md; prints the free-transfer bar (base 1.5 plus each condition's adjustment) and, on every move row, the bar that move faces (a free move also needs blend + prior-only ≥ 0) with the conditions that set it and their evidence (`n/a` for a condition it cannot read), the legal single moves, the plan's per-move marginals against the transfer rule, the greedy reference, the GW-N XI, captain ranking, near-tie pairs and dead bench slots; without a chip, also the smallest extra bank that lets an unaffordable single pass its bar and the best linked pairs (an unaffordable buy plus the sale that pays for it, scored as one plan), both printed only, never graded; then one `chip` line per open, unplayed Free Hit / Bench Boost window in the horizon (windows from the bootstrap `chips` array): the per-gameweek gain with the squad held still and the expiring-chip verdict, plus the GW-N free hit squad as `--moves`. `--sell-file` reads the selling prices, bank and free transfers `auth-check` saved (basis `relayed`; refuses another gameweek's or another squad's file); a `--sell` list must state its basis, `relayed` (every price read from `my-team`) or `reconstructed` (any worked out by hand); with neither, owned players sell at now_cost and the bank is cut so the budget is min(STATE team_value, Σ now_cost + bank), labelled `STATE team_value — unverified`. The `sell basis:` line prints the basis and budget. Exit 1 when `--moves` fails the rule; the verdict names the bar each free move was judged against. Form conditions read the season store and the calibration ledgers under `--retro-root` (default data/retro), rounds before GW N only. `--history-from` as for `ep`. Formula and bar: docs/ep-model.md §7 | local only |
+| `objective [--analysis-root <p>] [--from-final <p>] [--sell-file <p> \| --sell ID:£m,… --sell-basis relayed\|reconstructed [--bank B]] [--free-transfers K] [--moves OUT:IN,…\|none] [--chip wildcard\|freehit] [--top N] [--retro-root <p>] [--format table\|json] [--history-from store\|summaries --store <p>]` | the squad optimizer's scorer: Σ over 6 GWs of best-XI EP + captain EP, on blend (players-*.json) and prior-only (the same inputs at prior weight 1.0, built in memory). Squad from the latest earlier final.md (after a free hit week, the owned squad, bank and team value from the final.md before it: § final.md STATE block); prints the free-transfer bar (base 1.5 plus each condition's adjustment) and, on every move row, the bar that move faces (a free move also needs blend + prior-only ≥ 0) with the conditions that set it and their evidence (`n/a` for a condition it cannot read), the legal single moves, the plan's per-move marginals against the transfer rule, the greedy reference, the GW-N XI, captain ranking, near-tie pairs and dead bench slots; without a chip, also the smallest extra bank that lets an unaffordable single pass its bar and the best linked pairs (an unaffordable buy plus the sale that pays for it, scored as one plan), both printed only, never graded; then one `chip` line per open, unplayed Free Hit / Bench Boost window in the horizon (windows from the bootstrap `chips` array): the per-gameweek gain with the squad held still and the expiring-chip verdict, plus the GW-N free hit squad as `--moves`. `--sell-file` reads the selling prices, bank and free transfers `auth-check` saved (basis `relayed`; refuses another gameweek's or another squad's file); a `--sell` list must state its basis, `relayed` (every price read from `my-team`) or `reconstructed` (any worked out by hand); with neither, owned players sell at now_cost and the bank is cut so the budget is min(STATE team_value, Σ now_cost + bank), labelled `STATE team_value — unverified`. The `sell basis:` line prints the basis and budget. Exit 1 when `--moves` fails the rule; the verdict names the bar each free move was judged against. Form conditions read the season store and the calibration ledgers under `--retro-root` (default data/retro), rounds before GW N only. `--history-from` as for `ep`. Formula and bar: docs/ep-model.md §7 | local only |
 | `auth-check [--team-id <id>]` | session pre-flight: redacted credential-key report + one `my-team` read. On PASS writes data/executor/gw{N}/sell-prices.json (selling prices, bank, free transfers; an earlier one archived) and prints its path on a `sell file:` line. PASS → exit 0; FAIL (expired/HTTP/missing auth/null team_id) → exit 1 | always (auth) |
 | `my-team --team-id <id>` | authenticated read: squad, SELL prices, chips, transfer state | always (auth) |
 | `set-lineup --team-id <id> --from-plan <plan.json> [--apply]` | XI/captain/vice/bench/chip POST; dry-run without `--apply`; verifies after write | write (auth) |
@@ -379,7 +395,9 @@ provenance, and `warnings`. `schema_version` is 1.
 
 Transfer ids resolve in this order, recorded in `transfer_source`:
 1. `picks-diff` — the id-level diff against the previous GW's `picks:` block.
-   Name-free and authoritative.
+   Name-free and authoritative. When the previous GW played a free hit, the
+   diff is against the owned squad (§ final.md STATE block), whose final.md
+   `generated_from.previous_squad` names.
 2. `state-names` — `transfers_made` names resolved against the bootstrap, used
    only when the previous final.md has no `picks:`. A name matching zero or
    more than one player is a hard error listing the candidates; the tool never

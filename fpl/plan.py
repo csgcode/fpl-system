@@ -139,6 +139,7 @@ class PlanInputs(BaseModel):
 
     final: str
     previous_final: str | None = None
+    previous_squad: str | None = None
     bootstrap: str
 
 
@@ -259,6 +260,7 @@ def build_plan(
     bootstrap_source: str,
     previous_state: DecisionState | None = None,
     previous_source: str | None = None,
+    previous_squad_source: str | None = None,
     bootstrap_age_hours: float | None = None,
 ) -> ExecutionPlan:
     if state.gw != gw:
@@ -331,7 +333,8 @@ def build_plan(
         free_transfers_banked=state.free_transfers_banked,
         source=source,
         generated_from=PlanInputs(
-            final=source, previous_final=previous_source, bootstrap=bootstrap_source
+            final=source, previous_final=previous_source,
+            previous_squad=previous_squad_source, bootstrap=bootstrap_source,
         ),
         bootstrap_snapshot_age_hours=bootstrap_age_hours,
         warnings=tuple(warnings),

@@ -193,6 +193,21 @@ def test_the_decision_is_the_free_transfers_held_and_the_moves_made(tmp_path):
     assert (held.holds, held.values) == (True, {"free_transfers": 3})
 
 
+def test_after_a_free_hit_the_moves_are_made_against_the_owned_squad(tmp_path):
+    decisions = tmp_path / "decisions"
+    free_hit = squad_slots((12, 20))
+    for gw, text in (
+        (1, state_block(1, squad_slots(), free_transfers=4)),
+        (2, state_block(2, free_hit, chip="freehit", free_transfers=1)),
+        (3, state_block(3, squad_slots((12, 20)))),
+    ):
+        (decisions / f"gw{gw}").mkdir(parents=True)
+        (decisions / f"gw{gw}" / "final.md").write_text(text)
+    found = read_decision(decisions, bootstrap(), 3)
+    assert [(m.out, m.into) for m in found.moves] == [(12, 20)]
+    assert (found.free_transfers, found.source) == (1, str(decisions / "gw2" / "final.md"))
+
+
 def test_the_calibrate_table_prints_a_line_per_condition_and_the_decision(capsys):
     from fpl.__main__ import print_calibration
     from fpl.calibrate import build_report

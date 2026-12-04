@@ -137,10 +137,10 @@ from fpl.service import (
     PostDeadlineError,
     load_cached_bootstrap,
 )
+from fpl.squad_base import SquadBase, squad_base
 from fpl.state import (
     MAX_GW,
     MIN_GW,
-    DecisionState,
     PlannedPicks,
     parse_state,
     parse_state_picks,
@@ -1635,7 +1635,8 @@ def _print_misses(label: str, misses: Sequence[PlayerLine]) -> None:
 def run_plan(store: SnapshotStore, gw: int, args: argparse.Namespace) -> int:
     final_path = args.from_final or _final_path(gw)
     state = parse_state(_read_final(final_path), expected_gw=gw)
-    previous_path, previous_state = _previous_decision(gw, final_path, args.prev_final)
+    previous = _previous_decision(gw, final_path, args.prev_final)
+    previous_state = previous.state if previous is not None else None
     plan = build_plan(
         gw=gw,
         state=state,
@@ -1643,7 +1644,10 @@ def run_plan(store: SnapshotStore, gw: int, args: argparse.Namespace) -> int:
         source=str(final_path),
         bootstrap_source=str(store.path(gw, "bootstrap")),
         previous_state=previous_state,
-        previous_source=str(previous_path) if previous_path is not None else None,
+        previous_source=str(previous.path) if previous is not None else None,
+        previous_squad_source=(str(previous.squad_path)
+                               if previous is not None and previous.squad_path != previous.path
+                               else None),
         bootstrap_age_hours=_rounded(store.age_hours(gw, "bootstrap")),
     )
     # ensure_ascii=False: plan.json is read by people, and player names carry
@@ -1748,19 +1752,17 @@ def _rounded(age_hours: float | None) -> float | None:
     return None if age_hours is None else round(age_hours, 2)
 
 
-def _previous_decision(
-    gw: int, final_path: Path, explicit: Path | None
-) -> tuple[Path | None, DecisionState | None]:
-    """The previous gameweek's decision, when there is one: its picks are the
-    name-free source for this gameweek's transfers."""
+def _previous_decision(gw: int, final_path: Path, explicit: Path | None) -> SquadBase | None:
+    """The previous gameweek's decision, when there is one: its squad base's
+    picks are the name-free source for this gameweek's transfers."""
     if gw <= MIN_GW and explicit is None:
-        return None, None
+        return None
     path = explicit or final_path.parent.parent / f"gw{gw - 1}" / FINAL_FILENAME
     if not path.is_file():
         if explicit is not None:
             raise ValueError(f"no final.md at {path}")
-        return None, None
-    return path, parse_state(path.read_text(encoding="utf-8"), expected_gw=gw - 1)
+        return None
+    return squad_base(path, expected_gw=gw - 1)
 
 
 def print_plan(plan: ExecutionPlan, *, free_now: int | None = None) -> None:
@@ -1793,7 +1795,9 @@ def print_plan(plan: ExecutionPlan, *, free_now: int | None = None) -> None:
               f"{pick.club:<4} {pick.position:<3} {pick.now_cost:>5.1f}  "
               f"{note}".rstrip())
     print(f"bench order: {', '.join(str(element) for element in plan.bench)}")
-    print(f"transfers: {len(plan.transfers)} ({plan.transfer_source})")
+    owned = plan.generated_from.previous_squad
+    against = f" against the owned squad in {owned}" if owned is not None else ""
+    print(f"transfers: {len(plan.transfers)} ({plan.transfer_source}){against}")
     for transfer in plan.transfers:
         print(f"  {transfer.out.name} ({transfer.out.id}) -> "
               f"{transfer.into.name} ({transfer.into.id}), "

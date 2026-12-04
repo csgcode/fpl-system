@@ -25,11 +25,11 @@ from typing import Any
 from fpl.calibrate import CalibrationReport, ConditionReading, DecisionLine, MoveLine
 from fpl.models import Bootstrap
 from fpl.objective import PLAYING_POSITIONS, rows_from_documents
-from fpl.objective_report import latest_final
 from fpl.persistence import RETRO_ROOT, ledger_paths, load_ledgers
 from fpl.plan import pair_by_position
 from fpl.season_store import History
 from fpl.service import load_cached_bootstrap
+from fpl.squad_base import latest_final, squad_base
 from fpl.state import parse_state
 from fpl.store import SnapshotStore
 from fpl.transfer_bar import (
@@ -84,9 +84,10 @@ def read_decision(decisions_root: Path, bootstrap: Bootstrap, match_round: int,
                   config: BarConfig = DEFAULT_BAR) -> DecisionLine:
     """Round `match_round`'s decision: the free transfers held at its
     deadline (the latest earlier final.md's free_transfers_banked), its
-    chip, and the moves its picks made against those, paired by position."""
-    previous_path = latest_final(match_round, decisions_root)
-    previous = parse_state(previous_path.read_text(encoding="utf-8"))
+    chip, and the moves its picks made against the owned squad, paired by
+    position."""
+    base = squad_base(latest_final(match_round, decisions_root))
+    previous_path, previous = base.path, base.state
     final_path = decisions_root / f"gw{match_round}" / "final.md"
     state = parse_state(final_path.read_text(encoding="utf-8"), expected_gw=match_round)
     if state.picks is None or previous.picks is None:

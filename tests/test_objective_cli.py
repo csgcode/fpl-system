@@ -641,3 +641,62 @@ def test_the_json_document_carries_the_chip_table(repo, capsys):
     assert [row["gw"] for row in table["rows"]] == [GW]
     assert table["verdict"]["play"] is True
     assert table["free_hit_moves"]
+
+
+OWNED = frozenset(range(1, 16))
+LATEST_FINAL = f"data/decisions/gw{GW - 1}/final.md"
+OWNED_FINAL = f"data/decisions/gw{GW - 2}/final.md"
+
+
+def free_hit_last_week(root):
+    """gw{GW-2} holds the owned squad (bank 1.0); gw{GW-1} played a free hit
+    with P16 and P17 in for P8 and P11, leaving bank 0.1."""
+    decisions = root / "data" / "decisions"
+    owned = (decisions / f"gw{GW - 1}" / "final.md").read_text()
+    (decisions / f"gw{GW - 2}").mkdir()
+    (decisions / f"gw{GW - 2}" / "final.md").write_text(
+        owned.replace(f"gw: {GW - 1}", f"gw: {GW - 2}").replace(
+            "free_transfers_banked: 1", "free_transfers_banked: 4"))
+    free_hit = (owned.replace("id: 8, name: E8,", "id: 16, name: E16,")
+                .replace("id: 11, name: E11,", "id: 17, name: E17,")
+                .replace("chips_used: []", "chips_used: []\nchip: freehit")
+                .replace("bank: 1.0", "bank: 0.1"))
+    (decisions / f"gw{GW - 1}" / "final.md").write_text(free_hit)
+
+
+def test_after_a_free_hit_the_baseline_is_the_owned_squad_and_its_bank(repo, capsys):
+    free_hit_last_week(repo)
+    assert run("--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert set(document["xi"]["ids"]) | set(document["bench"]) == OWNED
+    assert (document["squad_from"], document["state_from"]) == (OWNED_FINAL, LATEST_FINAL)
+    assert document["budget"] == 76.0
+    assert run() == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == (
+        f"objective gw{GW} — horizon GW{GW}–GW{GW + 5}; squad from {OWNED_FINAL} "
+        f"(gw{GW - 1} played freehit; chips and free transfers from {LATEST_FINAL})")
+    assert "bank 1.0" in lines_of(out)["sell basis"]
+
+
+def test_after_a_free_hit_the_free_transfers_and_chips_are_that_weeks(repo, capsys):
+    free_hit_last_week(repo)
+    with_chips(repo, ("freehit", 2, 19), ("bboost", 2, 19))
+    assert run("--moves", "11:16") == 0
+    out = capsys.readouterr().out
+    assert "transfers 1 (free 1, hits 0)" in out
+    lines = chip_lines(out)
+    assert lines and not any(line.startswith("chip freehit") for line in lines)
+
+
+def test_after_a_free_hit_a_sell_file_for_the_owned_squad_is_accepted(repo, capsys):
+    free_hit_last_week(repo)
+    write_sell_file(repo, ids=sorted(OWNED))
+    assert run("--sell-file", SELL_FILE, "--moves", "11:16") == 0
+    assert "verdict: PASS" in capsys.readouterr().out
+
+
+def test_without_a_free_hit_the_state_and_squad_come_from_one_final(repo, capsys):
+    assert run("--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["squad_from"] == document["state_from"] == LATEST_FINAL

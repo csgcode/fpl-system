@@ -1285,7 +1285,7 @@ footer { font-size: 13px; color: var(--muted); }
    {
     "name": "Current squad",
     "from": "final",
-    "detail": "The STATE block of the latest earlier final.md: picks, team_value (bank already included), bank, free transfers, chips used."
+    "detail": "The STATE block of the latest earlier final.md: picks, team_value (bank already included), bank, free transfers, chips used. After a free hit week, the picks, bank and team_value come from the final.md before it, the squad the account owns again."
    },
    {
     "name": "Sell file",
@@ -1741,7 +1741,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Resolve transfers",
-    "detail": "picks-diff compares the two picks: blocks by id and is authoritative; state-names resolves transfers_made names only when the previous final.md has no picks:. If both readings exist and disagree, it refuses.",
+    "detail": "picks-diff compares the two picks: blocks by id and is authoritative (after a free hit week, against the owned squad of the final.md before it); state-names resolves transfers_made names only when the previous final.md has no picks:. If both readings exist and disagree, it refuses.",
     "where": "fpl/plan.py: _resolve_transfers, _cross_check_names, _resolve_by_name"
    },
    {

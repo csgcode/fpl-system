@@ -17,6 +17,7 @@ from fpl.plan import SCHEMA_VERSION
 from fpl.service import FplDataService
 from fpl.store import SnapshotStore
 from fpl.decision_record import record_predictions
+from tests.factories import event_payload
 from tests.test_calibrate import prediction_row
 from tests.test_plan import SQUAD, bootstrap, player_name
 
@@ -201,6 +202,105 @@ def test_a_missing_previous_final_is_not_an_error(tmp_path, capsys):
     final = seed(tmp_path)
     assert run(["plan", "--gw", "2", "--from-final", str(final), "--format", "json"], tmp_path) == 0
     assert plan_json(capsys)["generated_from"]["previous_final"] is None
+
+
+# --- after a free hit ------------------------------------------------------
+
+FREE_HIT_SWAPS = ((12, 20), (15, 22))
+
+
+def swapped(*swaps: tuple[int, int]) -> list[tuple[int, int]]:
+    slots = squad_slots()
+    for out_id, in_id in swaps:
+        slots = [(in_id if pid == out_id else pid, slot) for pid, slot in slots]
+    return slots
+
+
+def seed_after_free_hit(tmp_path: Path, final: str, *, owned: str | None = None) -> Path:
+    """gw1 owns `owned` (default the base squad), gw2 played a free hit with
+    E20 and E22 in for E12 and E15, and gw3's final.md is `final`."""
+    payload = bootstrap().model_dump(mode="json")
+    payload["events"].append(event_payload(id=3, deadline_time="2026-08-29T12:00:00Z"))
+    SnapshotStore(tmp_path / "raw").save(3, "bootstrap", payload, "seed://test")
+    decisions = tmp_path / "decisions"
+    texts = {
+        1: owned or state_block(1, squad_slots(), free_transfers=4),
+        2: state_block(2, swapped(*FREE_HIT_SWAPS), chip="freehit", free_transfers=1,
+                       transfers=["- {out: E12, in: E20, cost: 0}",
+                                  "- {out: E15, in: E22, cost: 0}"]),
+        3: final,
+    }
+    for gw, text in texts.items():
+        (decisions / f"gw{gw}").mkdir(parents=True, exist_ok=True)
+        (decisions / f"gw{gw}" / "final.md").write_text(text, encoding="utf-8")
+    return decisions / "gw3" / "final.md"
+
+
+def plan_gw3(tmp_path, final: Path, *extra: str) -> int:
+    return run(["plan", "--gw", "3", "--from-final", str(final), *extra], tmp_path)
+
+
+def test_after_a_free_hit_buying_a_free_hit_player_is_a_transfer(tmp_path, capsys):
+    final = seed_after_free_hit(tmp_path, state_block(
+        3, swapped((12, 20)), transfers=["- {out: E12, in: E20, cost: 0}"]))
+    assert plan_gw3(tmp_path, final, "--format", "json") == 0
+    payload = plan_json(capsys)
+    assert payload["transfer_source"] == "picks-diff"
+    assert [(t["out"]["id"], t["in"]["id"]) for t in payload["transfers"]] == [(12, 20)]
+    assert payload["generated_from"]["previous_final"] == str(tmp_path / "decisions/gw2/final.md")
+    assert payload["generated_from"]["previous_squad"] == str(tmp_path / "decisions/gw1/final.md")
+    assert not payload["warnings"]
+
+
+def test_after_a_free_hit_any_other_transfer_is_the_only_one(tmp_path, capsys):
+    final = seed_after_free_hit(tmp_path, state_block(
+        3, swapped((11, 25)), transfers=["- {out: E11, in: E25, cost: 0}"]))
+    assert plan_gw3(tmp_path, final, "--format", "json") == 0
+    assert [(t["out"]["id"], t["in"]["id"]) for t in plan_json(capsys)["transfers"]] == [(11, 25)]
+
+
+def test_after_a_free_hit_holding_the_owned_squad_is_no_transfer(tmp_path, capsys):
+    final = seed_after_free_hit(tmp_path, state_block(3, squad_slots()))
+    assert plan_gw3(tmp_path, final, "--format", "json") == 0
+    payload = plan_json(capsys)
+    assert (payload["transfers"], payload["transfer_source"]) == ([], "none")
+
+
+def test_after_a_free_hit_the_free_transfers_are_that_weeks_forecast(tmp_path, capsys):
+    final = seed_after_free_hit(tmp_path, state_block(
+        3, swapped((12, 20), (11, 25)),
+        transfers=["- {out: E12, in: E20, cost: -4}", "- {out: E11, in: E25, cost: 0}"]))
+    assert plan_gw3(tmp_path, final) == 0
+    out = capsys.readouterr().out
+    assert "free transfers: 1 at this deadline (gw2 STATE)" in out
+    assert "2 transfer(s) vs 1 free (gw2 STATE free_transfers_banked) → implied hit -4" in out
+    owned = tmp_path / "decisions" / "gw1" / "final.md"
+    assert f"transfers: 2 (picks-diff) against the owned squad in {owned}" in out.splitlines()
+
+
+def test_a_wildcard_then_a_free_hit_diffs_against_the_wildcard_squad(tmp_path, capsys):
+    wildcard = state_block(1, swapped((11, 25)), chip="wildcard",
+                           transfers=["- {out: E11, in: E25, cost: 0}"])
+    final = seed_after_free_hit(
+        tmp_path, state_block(3, swapped((11, 25), (12, 20)),
+                              transfers=["- {out: E12, in: E20, cost: 0}"]),
+        owned=wildcard)
+    assert plan_gw3(tmp_path, final, "--format", "json") == 0
+    assert [(t["out"]["id"], t["in"]["id"]) for t in plan_json(capsys)["transfers"]] == [(12, 20)]
+
+
+def test_without_a_free_hit_the_previous_squad_is_not_recorded(tmp_path, capsys):
+    final = seed(
+        tmp_path,
+        final=state_block(
+            2, squad_slots(swap=(12, 20)), transfers=["- {out: E12, in: E20, cost: 0}"]
+        ),
+        previous=state_block(1, squad_slots()),
+    )
+    assert run(["plan", "--gw", "2", "--from-final", str(final), "--format", "json"], tmp_path) == 0
+    generated = plan_json(capsys)["generated_from"]
+    assert generated["previous_final"] == str(tmp_path / "decisions/gw1/final.md")
+    assert generated["previous_squad"] is None
 
 
 def test_ambiguous_transfer_name_exits_non_zero_with_the_candidates(tmp_path, capsys):

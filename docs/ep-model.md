@@ -490,6 +490,12 @@ it is code.
   same inputs-*.json with every row's prior weight forced to 1.0, scored in
   memory with `build_predictions` and rounded as `fpl ep` writes. Every
   figure is printed on both.
+- **Squad:** the `picks:` of the latest final.md before GW N. When that
+  final.md played `chip: freehit`, the squad, its bank and team_value come
+  from the final.md before it, the squad the account owns again; the chips
+  played and the free transfers stay the free hit week's. The first line
+  names the final.md the squad came from (`squad_from` in json, beside
+  `state_from`).
 - **Pool:** players in both readings whose status is `a` or `d`.
 - **Money:** integer tenths. A purchase costs `now_cost`. A player bought
   inside a plan sells at his `now_cost`. The `sell basis:` line names where
@@ -508,7 +514,7 @@ it is code.
   another gameweek or another squad, and refuses `--sell`, `--sell-basis` or
   `--bank` beside it.
 
-  On the team-value basis, team_value is the latest final.md STATE's (its
+  On the team-value basis, team_value is the squad's final.md STATE's (its
   selling-price sum plus its bank); `--bank` replaces that bank inside it. A
   player's selling price is never above his `now_cost`, so selling at
   `now_cost` against the cut bank never overstates the money: every plan
@@ -592,7 +598,8 @@ it is code.
     The model rate comes from gw{M}'s players-*.json on disk.
   - `decision`: the free transfers held at the GW M deadline (the latest
     earlier final.md's `free_transfers_banked`), the chip, the moves made
-    (the picks diff, paired by position) with each side's error this round,
+    (the picks diff against the owned squad, which after a free hit week is
+    the squad before it; paired by position) with each side's error this round,
     and the deadline conditions (`ft_held`) read on it.
   - A missing input (no gw{M} bootstrap or players-*.json, a season store
     that cannot be read, no earlier final.md) skips that part with a
