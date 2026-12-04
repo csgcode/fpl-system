@@ -1,0 +1,10 @@
+# Model settings the user switched on without a passing gate. Production runs
+# combined.json's shipped_config with these applied; tests/test_gate_records.py
+# keeps DEFAULT_CONFIG equal to that. One [[override]] per ModelConfig field:
+# field, value ("none" for None), date, and a one-line reason.
+
+[[override]]
+field = "half_life_matches"
+value = 3
+date = 2026-12-02
+reason = "user override: recent form should count more (last 3 > last 5 > season > last season); the evidence is neutral — fails the gate on effect size only, rounds 3–12 ΔMAE −0.0007, neutral on started MID/FWD £6.5m+"

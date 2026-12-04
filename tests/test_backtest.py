@@ -979,11 +979,17 @@ def test_compare_carries_the_variants_p4_calibration():
 COMMITTED_BASELINE = Path(__file__).resolve().parent.parent / "data/model/gates/baseline.json"
 
 
+COMMITTED_OVERRIDES = COMMITTED_BASELINE.parent / "overrides.toml"
+
+
 def _baseline_record_without(tmp_path: Path, *missing: str) -> Path:
+    """The committed baseline record, less the named config fields, beside
+    the committed user overrides."""
     record = json.loads(COMMITTED_BASELINE.read_text(encoding="utf-8"))
     for name in missing:
         record["baseline_config"].pop(name, None)
     _write_json(tmp_path / "baseline.json", record)
+    (tmp_path / "overrides.toml").write_bytes(COMMITTED_OVERRIDES.read_bytes())
     return tmp_path
 
 
@@ -992,6 +998,23 @@ def test_a_baseline_recorded_before_an_off_setting_existed_reproduces_with_it_of
 
     root = _baseline_record_without(tmp_path, "saves_club_normalise")
     assert _recorded_baseline(root) == DEFAULT_CONFIG
+
+
+def test_the_recorded_baseline_takes_the_user_overrides(tmp_path):
+    from fpl.backtest import _recorded_baseline
+
+    root = _baseline_record_without(tmp_path)
+    recorded = json.loads(COMMITTED_BASELINE.read_text(encoding="utf-8"))["baseline_config"]
+    assert recorded["half_life_matches"] is None
+    assert _recorded_baseline(root).half_life_matches == 3.0
+    (root / "overrides.toml").unlink()
+    assert _recorded_baseline(root) == replace(DEFAULT_CONFIG, half_life_matches=None)
+
+
+def test_with_no_baseline_record_production_is_the_baseline(tmp_path):
+    from fpl.backtest import _recorded_baseline
+
+    assert _recorded_baseline(tmp_path) == DEFAULT_CONFIG
 
 
 def test_a_baseline_lacking_a_digest_named_setting_still_refuses(tmp_path):

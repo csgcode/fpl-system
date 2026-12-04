@@ -49,6 +49,11 @@ kind = "model"
 argv = ["--set", "saves_club_normalise=true"]
 
 [[gate]]
+name = "history-k"
+kind = "model"
+argv = ["--sweep", "blend_k_history_low=none,100,200,300", "--cv"]
+
+[[gate]]
 name = "p4"
 kind = "calibration"
 argv = []

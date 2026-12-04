@@ -1013,11 +1013,14 @@ def _check_existing(root: Path, entries: Sequence[ManifestEntry]) -> None:
 
 
 def _recorded_baseline(root: Path) -> ModelConfig:
-    """The `baseline` record's config, so a forced re-run reproduces the
-    records; production's config only before the first baseline record."""
+    """The config manifest entries are judged against: the `baseline`
+    record's config, so a forced re-run reproduces the records, with the
+    user overrides applied, so the gates judge the model production runs.
+    Production's config before the first baseline record."""
+    overrides = gates.load_overrides(root)
     record = gates.read_record(root, gates.BASELINE)
     if record is None:
-        return DEFAULT_CONFIG
+        return gates.apply_overrides(DEFAULT_CONFIG, overrides)
     if record.kind != "model":
         raise ValueError(f"{gates.record_path(root, gates.BASELINE)} is a record of kind "
                          f"{record.kind}; the baseline must be a model record")
@@ -1028,7 +1031,7 @@ def _recorded_baseline(root: Path) -> ModelConfig:
         raise ValueError(f"{gates.record_path(root, gates.BASELINE)}: baseline_config lacks "
                          f"{', '.join(missing)} — the production default would fill it and "
                          "the records would not reproduce; re-record the baseline")
-    return _overlay(ModelConfig(), recorded)
+    return gates.apply_overrides(_overlay(ModelConfig(), recorded), overrides)
 
 
 def _entry_parser() -> argparse.ArgumentParser:

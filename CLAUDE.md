@@ -90,7 +90,8 @@ Scoring context that changes valuation this season:
    A `**C<n> — CODE (fpl/ep.py): …**` correction in the retro is outside the
    GW cycle: the orchestrator surfaces it to the user. A change to the model
    lands as a `ModelConfig` field, switched off by default, and its
-   `fpl backtest` gate record decides whether it is switched on
+   `fpl backtest` gate record decides whether it is switched on, unless the
+   user overrides it, recorded in data/model/gates/overrides.toml
    (docs/ep-model.md §5, §8). A fix that is not a model setting ships as an
    ordinary code change with tests. No agent acts on it.
    Run it once the data collector (step 1) has written

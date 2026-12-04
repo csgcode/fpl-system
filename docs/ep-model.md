@@ -115,21 +115,26 @@ the league mean rather than from 90.
    `M` = prior minutes, `K = 450`. No PL history → `M = 0` → league mean,
    `prior_source = league_mean`.
 2. **Current** — element-summary `history` rows with minutes > 0, this season.
-   Every played match counts equally and no match is adjusted for its
-   opponent. The `recency` and `saves-adjust` gates (§8) tested the
-   alternatives and neither beat this:
-   - `recency` tried weighting recent matches more (a half-life of 2, 3, 4
-     or 6 matches) and dividing each match's xG and xA by how hard its
-     opponent was to score against. The half-life counts played matches, not
-     rounds, so an injured player's older matches keep their weight.
+   Recent matches weigh more: the latest played match weighs 1 and each
+   older one 0.5^(age / 3), where age counts played matches, not rounds
+   (`HALF_LIFE_MATCHES = 3`). A match three played matches back weighs 0.5,
+   six back 0.25. An injured player's older matches keep their weight,
+   because rounds he missed do not age them. The weights apply to xG, xA,
+   DefCon, saves and yellow cards. Bonus per start, minutes per start and
+   the minutes that set the blend weight (step 3) stay unweighted. No match
+   is adjusted for its opponent.
+   - The half-life is a user override, not a gate pass: it failed its gate
+     on effect size only (§8, `data/model/gates/overrides.toml`).
+   - `recency` also tried dividing each match's xG and xA by how hard its
+     opponent was to score against; that did not beat the plain rate.
    - `saves-adjust` tried the same opponent adjustment for a goalkeeper's
-     saves.
-   - `effective-minutes` was meant to set the blend weight from the
-     recency-weighted minutes rather than the raw ones. It could not be
-     tested: with no half-life shipped, every match weighs 1, so the weighted
-     minutes equal the raw minutes and the variant predicts exactly what the
-     baseline does (ΔMAE 0 on every line). Its FAIL says nothing about the
-     idea; it needs a fresh run if a half-life ever ships.
+     saves; that did not beat it either.
+   - `effective-minutes` sets the blend weight from the recency-weighted
+     minutes rather than the raw ones. Its records could not test it: they
+     ran with no half-life, so every match weighed 1, the weighted minutes
+     equalled the raw minutes and the variant predicted exactly what the
+     baseline did (ΔMAE 0 on every line). Now that a half-life ships it can
+     be tested, but it needs a fresh gate run.
    - The opponent ratings used to adjust a past match are round N's, from
      `fixtures.json`. By GW7 they already include that match at a weight of
      about 1/10: the match influences its own adjustment a little, but no
@@ -145,6 +150,13 @@ the league mean rather than from 90.
    <!-- example: prior_weight minutes=180 -->
    a player with 180 current minutes gets `w_prior = 600 / 780 = 0.77`.
    The floor is untested until players pass about 700 current minutes.
+   A setting that is off, `blend_k_history_low` (`BLEND_K_HISTORY_LOW = None`),
+   would make K depend on how much Premier League history the prior pools:
+   `K = K_low + (600 − K_low) × M / (M + 450)`, with `M` the prior minutes
+   from step 1. A player with no history gets `K_low`; a player with one full
+   season (3420 minutes) gets about 540 when `K_low` is 100. The floor still
+   applies. It cannot be set together with `blend_k_no_history`, which also
+   sets K for a player with no history. Its gate is due around GW19 (§8).
 4. **League mean** — pooled from the past seasons of the position's players
    whose history `ep` reads, counting those with ≥ 900 prior minutes (≥ 8
    players needed). From the season store those players are the ones
@@ -407,7 +419,9 @@ predictions lock, or else the files in the commit that first added that round's
 final.md, and warns when the working tree differs.
 
 A model change is judged with `fpl backtest` (§8) and recorded under
-data/model/gates/; a decided round is never regenerated to judge it.
+data/model/gates/; a decided round is never regenerated to judge it. A change
+the user switches on although its gate failed is recorded in
+data/model/gates/overrides.toml (§8).
 
 ## 6. Fixture ratings
 
@@ -699,25 +713,44 @@ files already on disk: no network, no credentials.
 
 ### What the gates found
 
-Every change tested so far failed its gate, so none shipped. The model runs
-the same constants it ran before the backtest existed: `combined.json`
-`shipped_config` equals `DEFAULT_CONFIG`, and a test keeps them equal.
+Every change tested so far failed its gate, so `combined.json` ships the
+constants the model ran before the backtest existed.
 
-The code for each tested change is kept, switched off. Each is a
+Production differs from those constants in one setting, which the user
+switched on on 2 December 2026 although it failed its gate: recent matches
+weigh more, with a half-life of 3 played matches (`HALF_LIFE_MATCHES = 3`,
+§2). The user wants recent form to count more than older form, and the
+evidence neither supports nor contradicts that. On rounds 3–12 (4,492
+player-rounds) it was neutral to slightly better, ΔMAE −0.0007, and neutral
+for started midfielders and forwards priced £6.5m or more. It failed only
+the effect rule. Players files up to GW14 carry model `64ad9c9c`, which
+weighs every match equally; later ones carry `818bf3ed`. The override is
+written in `data/model/gates/overrides.toml`, with its date and reason;
+`gates --summary` and the table at the end of this section list it after
+the records. A test keeps `DEFAULT_CONFIG` equal to `combined.json`'s
+`shipped_config` with the overrides applied.
+
+Because a half-life now ships, `effective-minutes` (blend weight from the
+recency-weighted minutes) can be tested for the first time. Its records ran
+with every match weighing 1, so they say nothing about it; it needs a fresh
+gate run.
+
+The code for each other tested change is kept, switched off. Each is a
 `ModelConfig` field whose default is a constant in `fpl/ep.py`. The last
 column names the gate records behind each verdict and the rounds each one
 scores:
 
-| Change | Setting (off value) | Gate records (rounds) |
+| Change | Setting (production value) | Gate records (rounds) |
 |---|---|---|
 | a different blend K | `BLEND_EQUIV_MINUTES` (stays 600) | `prior-weight` (3–7), `prior-weight-gw11` (3–11) |
 | a separate blend K for players with no PL history | `blend_k_no_history` (None) | `no-history-k` (3–7), `no-history-k-gw11` (3–11) |
-| weighting recent matches more | `HALF_LIFE_MATCHES` (None) | `recency` (3–7), `recency-gw11` and `recency-halflife-gw11` (3–11) |
+| weighting recent matches more | `HALF_LIFE_MATCHES` (3, user override) | `recency` (3–7), `recency-gw11` and `recency-halflife-gw11` (3–11) |
 | adjusting xG and xA for the opponent | `OPPONENT_ADJUST` (False) | `recency` (3–7), `recency-gw11` (3–11) |
 | adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` (3–7), `saves-adjust-gw11` (3–11) |
-| blend weight from recency-weighted minutes (not testable yet: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11) |
+| blend weight from recency-weighted minutes (testable now, needs a fresh run: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11), both run without a half-life |
 | finishing multiplier | `FINISHING_K` (None) | `finishing` (3–7), `finishing-gw11` (3–11) |
 | dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` (3–7 only) |
+| a blend K that grows with the player's prior minutes (§2) | `BLEND_K_HISTORY_LOW` (None) | none yet: manifest entry `history-k`, due about GW19 on rounds 3–18 |
 
 Each gate was first recorded on rounds 3–7. A backtest record whose name
 ends in `-gw11` runs the same test again on rounds 3–11, which scores 4008
@@ -769,6 +802,12 @@ The `p4` calibration that decides those positions stays on rounds 3–7, so
   its name, kind and arguments.
 - `data/model/gates/combined.json`: every passing model change together, and
   `shipped_config`, the full set of constants that must ship.
+- `data/model/gates/overrides.toml`: settings the user switched on without a
+  passing gate, one `[[override]]` each with `field`, `value` (`"none"` for
+  None), `date` and `reason`. Production runs `combined.json`'s
+  `shipped_config` with these applied. The file is written by hand, and the
+  loader refuses an unknown field, a value of the wrong type or one the model
+  rejects, a field named twice, and an empty reason.
 - `data/model/gates/archive/`: records replaced with `--force`.
 
 The records are derived from files on disk, but they are committed: they are
@@ -808,8 +847,11 @@ uv run python -m fpl gates --gw 8 --render
   `--sweep blend_k=600,300,450,900,1200 --cv --record prior-weight-gw11`.
   `gates --render` lists such records after the manifest's, and
   `combined.json` never includes them.
-- `--record-all` runs each entry against the `baseline` record's config and
-  refuses when that config lacks a `ModelConfig` setting. The exception is a
+- `--record-all` runs each entry against the `baseline` record's config with
+  the overrides in `overrides.toml` applied, so every gate is judged against
+  the model production runs. A forced re-run after an override is added
+  therefore records new results. It refuses when the `baseline` record's
+  config lacks a `ModelConfig` setting. The exception is a
   setting the `model` digest leaves out while off, such as
   `saves_club_normalise`: a baseline recorded before it existed was judged
   with it off, so it is read as off.
@@ -821,6 +863,15 @@ uv run python -m fpl gates --gw 8 --render
   `gates --render` rewrites the table at the end of this section.
 - Without `--record` or `--record-all` the command writes nothing, so trying a
   variant is free: `--set blend_k=450`, or `--sweep blend_k=300,450 --cv`.
+- The `history-k` entry has no record yet. Its gate is due around GW19, on
+  rounds 3–18:
+  `uv run python -m fpl backtest --gw 19 --rounds 3-18 --manifest data/model/gates/manifest.toml --record-all`.
+  Every other entry already has a record, so that run records `history-k`
+  only, then writes `combined.json` again on rounds 3–18. Add `--force` to
+  run every entry again on those rounds.
+- If a gate later ships a value for a setting `overrides.toml` also sets, the
+  test that ties `DEFAULT_CONFIG` to the records fails until the user removes
+  one of the two.
 
 Other options: `--analysis-root`, `--decisions-root` and `--retro-root` move
 the inputs; `--inputs-policy` and `--gate-slice` run a policy test; `--detail`
@@ -930,10 +981,12 @@ test on a slice, the overall gate must pass and the slice gate must not fail.
 
 ### The manifest and `combined.json`
 
-Each manifest entry runs against the `baseline` record's config plus the ship
-values of earlier passing model entries, unless the last combined record
-reverted them, so a run after constants have
-changed reproduces the same records. `combined.json` then tests every passing
+Each manifest entry runs against the `baseline` record's config with the user
+overrides applied, plus the ship values of earlier passing model entries,
+unless the last combined record reverted them. So a run after gate-shipped
+constants have changed reproduces the same records. A user override is the
+exception: it changes the baseline every entry is judged against.
+`combined.json` then tests every passing
 ship value together against the baseline. If that fails, the last pass is
 dropped and the rest tested again, until it passes or none is left; dropped
 names go in `reverted`. A `calibration` entry (`p4`) records the `p4_gw`
@@ -968,6 +1021,7 @@ below is generated from them by `fpl gates --render`; do not edit it by hand.
 | effective-minutes-gw11 | model | 3-11 | — | — | +0.0000 | [+0.000, +0.000] | +0.195→+0.195 | 0/9 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 9, need 8 |
 | finishing-gw11 | model | 3-11 | finishing_k=none,20,10,5,2,1 | — | −0.0016 | [−0.005, +0.002] | +0.195→+0.203 | 6/9 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
 | combined | combined | 3-7 | — | ships baseline (no passing entries) | — | — | — | — | — | — |
+| user override | override | — | — | half_life_matches=3 | — | — | — | — | user override 2026-12-02 | user override: recent form should count more (last 3 > last 5 > season > last season); the evidence is neutral — fails the gate on effect size only, rounds 3–12 ΔMAE −0.0007, neutral on started MID/FWD £6.5m+ |
 <!-- gates:end -->
 
 ## 9. Consistency columns

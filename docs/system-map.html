@@ -215,7 +215,7 @@ footer { font-size: 13px; color: var(--muted); }
       <span class="chip">10 agents</span>
       <span class="chip">1 deterministic CLI</span>
       <span class="chip">6-gameweek horizon</span>
-      <span class="chip">model 64ad9c9c</span>
+      <span class="chip">model 818bf3ed</span>
     </div>
   </header>
 
@@ -1262,7 +1262,7 @@ footer { font-size: 13px; color: var(--muted); }
     "For contrast: Trafford (GKP) gets 4.99 of his 22.53 from saves; Haaland (FWD) gets 17.23 of his 34.90 from attack."
    ]
   },
-  "status": "GW11 players files carry model 64ad9c9c; every model change tested over rounds 3–7 (blend K, recency, opponent adjustment, finishing and others) failed its backtest gate, so the model still runs its original constants and combined.json ships the baseline."
+  "status": "Every model change tested over rounds 3–7 (blend K, recency, opponent adjustment, finishing and others) failed its backtest gate, so combined.json ships the baseline. Production also weights recent matches (half-life 3 played matches), a user override of 2 December 2026 recorded in data/model/gates/overrides.toml. Players files up to GW14 carry model 64ad9c9c, which weighs every match equally; later ones carry 818bf3ed."
  },
  "proposal": {
   "summary": "The squad optimizer agent (Fable) chooses this gameweek's transfers, captain, vice, bench order and any chip. It searches for plans, but every figure comes from `fpl objective`, which scores a squad as the six-gameweek sum of the best XI's EP plus the captain's EP, on two readings: blend and prior-only. A move is made only when it clears the transfer rule on both readings.",

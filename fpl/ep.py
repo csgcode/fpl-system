@@ -55,12 +55,13 @@ PRIOR_POOL_TARGET_MINUTES = 900
 PRIOR_MAX_SEASONS = 2
 BLEND_EQUIV_MINUTES = 600.0
 BLEND_PRIOR_FLOOR = 0.2
-HALF_LIFE_MATCHES: float | None = None
+HALF_LIFE_MATCHES: float | None = 3.0
 OPPONENT_ADJUST = False
 OPPONENT_ADJUST_SAVES = False
 SAVES_CLUB_NORMALISE = False
 BLEND_ON_EFFECTIVE_MINUTES = False
 FINISHING_K: float | None = None
+BLEND_K_HISTORY_LOW: float | None = None
 # Starts-equivalent pseudo-counts: bonus per start is noisy match to match and
 # barely differs between players, so a player's own record needs dozens of
 # starts before it outweighs the position mean.
@@ -390,6 +391,14 @@ def prior_weight(
     current_minutes: float, *, k: float = BLEND_EQUIV_MINUTES, floor: float = BLEND_PRIOR_FLOOR
 ) -> float:
     return max(floor, k / (k + current_minutes))
+
+
+def history_blend_k(prior_minutes: float, *, low: float, high: float) -> float:
+    """The blend K for a player with `prior_minutes` pooled prior minutes:
+    `low` with none, rising toward `high` as they grow, halfway at
+    PRIOR_SHRINK_MINUTES — the minutes at which the prior weighs the
+    player's own past seasons and the league mean equally."""
+    return low + (high - low) * prior_minutes / (prior_minutes + PRIOR_SHRINK_MINUTES)
 
 
 def shrink_rate(observed: float, minutes: float, league: float) -> float:
@@ -760,6 +769,11 @@ class ModelConfig:
     finishing_k: float | None = FINISHING_K
     saves_club_normalise: bool = field(default=SAVES_CLUB_NORMALISE,
                                        metadata={_DIGEST_SKIPS_DEFAULT: True})
+    # The blend K a player with no prior minutes gets; it rises toward
+    # blend_k as his pooled prior minutes grow (history_blend_k). None: every
+    # player gets blend_k.
+    blend_k_history_low: float | None = field(default=BLEND_K_HISTORY_LOW,
+                                              metadata={_DIGEST_SKIPS_DEFAULT: True})
 
     def __post_init__(self) -> None:
         # An int and the equal float compare equal but repr differently, so
@@ -780,6 +794,15 @@ class ModelConfig:
             raise ValueError(
                 f"blend_k_no_history must be > 0 or None, got {self.blend_k_no_history}"
             )
+        low = self.blend_k_history_low
+        if low is not None and not 0 < low < self.blend_k:
+            raise ValueError(
+                f"blend_k_history_low must lie in (0, blend_k={self.blend_k:g}) or be None, "
+                f"got {low}"
+            )
+        # Both would set the K of a player with no prior minutes.
+        if low is not None and self.blend_k_no_history is not None:
+            raise ValueError("set blend_k_no_history or blend_k_history_low, not both")
         # finishing_multiplier divides by xG + k, and xG can be 0.
         if self.finishing_k is not None and not self.finishing_k > 0:
             raise ValueError(f"finishing_k must be > 0 or None, got {self.finishing_k}")
@@ -1170,11 +1193,12 @@ def _effective_rates(
         current_totals.w_minutes if config.blend_on_effective_minutes else current_totals.minutes
     )
     overrides = entry.overrides or RateOverrides()
-    k = (
-        config.blend_k_no_history
-        if prior_minutes == 0 and config.blend_k_no_history is not None
-        else config.blend_k
-    )
+    if prior_minutes == 0 and config.blend_k_no_history is not None:
+        k = config.blend_k_no_history
+    elif config.blend_k_history_low is not None:
+        k = history_blend_k(prior_minutes, low=config.blend_k_history_low, high=config.blend_k)
+    else:
+        k = config.blend_k
     w = overrides.prior_weight if overrides.prior_weight is not None else prior_weight(
         blend_minutes, k=k, floor=config.blend_floor
     )

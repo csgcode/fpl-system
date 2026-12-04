@@ -4,7 +4,7 @@ status, and `--render` rewriting only the block between the markers."""
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -447,3 +447,112 @@ def test_a_version_1_persistence_record_may_carry_decision_commits():
     legacy = {**PERSISTENCE, "schema_version": 1, "decision_commits": {"3": None}}
     del legacy["predictions_commits"]
     gates.GateRecord.model_validate(legacy)
+
+
+# ------------------------------------------------------------- user overrides
+
+OVERRIDE_REASON = "user override: recency weighting; fails gate on effect size only"
+OVERRIDE = f"""\
+[[override]]
+field = "half_life_matches"
+value = 3
+date = 2026-12-02
+reason = "{OVERRIDE_REASON}"
+"""
+
+
+def _overrides(root: Path, text: str = OVERRIDE) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / gates.OVERRIDES).write_text(text, encoding="utf-8")
+    return root
+
+
+def test_no_overrides_file_means_no_overrides(tmp_path):
+    assert gates.load_overrides(tmp_path) == ()
+
+
+def test_an_override_sets_its_field_on_a_config(tmp_path):
+    [override] = gates.load_overrides(_overrides(tmp_path))
+    assert (override.field, override.date.isoformat()) == ("half_life_matches", "2026-12-02")
+    unweighted = replace(DEFAULT_CONFIG, half_life_matches=None)
+    assert gates.apply_overrides(unweighted, [override]) == replace(
+        unweighted, half_life_matches=3.0)
+
+
+def test_an_override_to_none_switches_a_setting_off(tmp_path):
+    text = OVERRIDE.replace("value = 3", 'value = "none"')
+    [override] = gates.load_overrides(_overrides(tmp_path, text))
+    assert gates.apply_overrides(DEFAULT_CONFIG, [override]).half_life_matches is None
+
+
+@pytest.mark.parametrize("text, message", [
+    (OVERRIDE.replace('"half_life_matches"', '"half_life"'), "not a ModelConfig field"),
+    (OVERRIDE.replace("value = 3", "value = true"), "half_life_matches takes a number"),
+    (OVERRIDE.replace('"half_life_matches"', '"opponent_adjust"'), "opponent_adjust takes true"),
+    (OVERRIDE.replace('"half_life_matches"', '"blend_k"').replace("value = 3", 'value = "none"'),
+     "blend_k is not optional"),
+    (OVERRIDE.replace("value = 3", "value = 0"), "half_life_matches must be > 0"),
+    (OVERRIDE.replace(OVERRIDE_REASON, " "), "reason"),
+    (OVERRIDE.replace("date = 2026-12-02\n", ""), "date"),
+    (OVERRIDE + "extra = 1\n", "extra"),
+    (OVERRIDE + "\n" + OVERRIDE, "half_life_matches overridden twice"),
+])
+def test_a_malformed_override_refuses_naming_the_file(tmp_path, text, message):
+    root = _overrides(tmp_path, text)
+    with pytest.raises(ValueError, match=message) as error:
+        gates.load_overrides(root)
+    assert gates.OVERRIDES in str(error.value)
+
+
+def _combined(ship: dict, shipped_config: dict) -> gates.GateRecord:
+    return gates.GateRecord.model_validate(_record(
+        "combined", kind="combined", ship=ship, shipped_config=shipped_config, reverted=[]))
+
+
+def test_production_config_is_the_shipped_config_with_the_overrides_applied(tmp_path):
+    overrides = gates.load_overrides(_overrides(tmp_path))
+    unweighted = asdict(replace(DEFAULT_CONFIG, half_life_matches=None))
+    production = gates.production_config(_combined({}, unweighted), overrides)
+    assert production == replace(DEFAULT_CONFIG, half_life_matches=3.0)
+
+
+def test_production_config_refuses_an_override_a_gate_now_ships_otherwise(tmp_path):
+    overrides = gates.load_overrides(_overrides(tmp_path))
+    shipped = asdict(replace(DEFAULT_CONFIG, half_life_matches=2.0))
+    with pytest.raises(ValueError, match="half_life_matches"):
+        gates.production_config(_combined({"half_life_matches": 2.0}, shipped), overrides)
+
+
+def test_summary_lists_each_override_after_the_records(gates_root, capsys):
+    _overrides(gates_root)
+    assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(gates_root)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2:] == [
+        f"override half_life_matches=3 (2026-12-02): {OVERRIDE_REASON}",
+        "  shipped by user override, not by a gate",
+    ]
+
+
+def test_summary_shows_overrides_without_records(tmp_path, capsys):
+    root = _overrides(tmp_path / "gates")
+    assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(root)]) == 0
+    assert "override half_life_matches=3" in capsys.readouterr().out
+
+
+def test_render_adds_a_row_per_override(gates_root, tmp_path):
+    overrides = gates.load_overrides(_overrides(gates_root))
+    table = gates.render(gates.load_records(gates_root), overrides)
+    row = table.splitlines()[-1]
+    cells = [cell.strip() for cell in row.split("|")[1:-1]]
+    column = dict(zip(gates.RENDER_HEADER, cells, strict=True))
+    assert column["Kind"] == "override"
+    assert column["Ship value"] == "half_life_matches=3"
+    assert column["Verdict"] == "user override 2026-12-02"
+    assert column["Reasons"] == OVERRIDE_REASON
+    assert gates.render([], overrides).splitlines()[-1] == row
+
+    doc = tmp_path / "ep-model.md"
+    doc.write_text("<!-- gates:begin -->\n<!-- gates:end -->\n", encoding="utf-8")
+    assert main(["gates", "--gw", "8", "--render", "--gates-root", str(gates_root),
+                 "--doc", str(doc)]) == 0
+    assert gates.block(doc.read_text(encoding="utf-8")).strip() == table

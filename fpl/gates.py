@@ -8,19 +8,32 @@ import argparse
 import json
 import re
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import fields, replace
+from datetime import date as Date
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from types import NoneType
+from typing import Any, Literal, get_args, get_type_hints
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
+from fpl.ep import ModelConfig
 from fpl.store import ARCHIVE_STAMP_FORMAT
 
 SCHEMA_VERSION = 2
 GATES_ROOT = Path("data/model/gates")
 EP_MODEL_DOC = Path("docs/ep-model.md")
 MANIFEST = "manifest.toml"
+OVERRIDES = "overrides.toml"
 COMBINED = "combined"
 BASELINE = "baseline"
 ARCHIVE_DIR = "archive"
@@ -231,15 +244,115 @@ def load_manifest(path: Path) -> list[ManifestEntry]:
     return entries
 
 
-def summary_lines(records: Sequence[GateRecord]) -> list[str]:
-    """Two lines per record: the result, then its status."""
+class Override(BaseModel):
+    """A ModelConfig value the user switched on without a passing gate."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    field: str
+    value: StrictBool | float | Literal["none"]
+    date: Date
+    reason: str
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_given(cls, reason: str) -> str:
+        if not reason.strip():
+            raise ValueError("an override needs a reason")
+        return reason
+
+    @model_validator(mode="after")
+    def _value_fits_the_field(self) -> Override:
+        hints = get_type_hints(ModelConfig)
+        if self.field not in hints:
+            valid = ", ".join(f.name for f in fields(ModelConfig))
+            raise ValueError(f"{self.field!r} is not a ModelConfig field ({valid})")
+        hint = hints[self.field]
+        if self.value == "none":
+            if NoneType not in get_args(hint):
+                raise ValueError(f"{self.field} is not optional: 'none' is not a value for it")
+        elif hint is bool:
+            if not isinstance(self.value, bool):
+                raise ValueError(f"{self.field} takes true or false, got {self.value!r}")
+        elif isinstance(self.value, bool):
+            raise ValueError(f"{self.field} takes a number, got {self.value!r}")
+        return self
+
+    @property
+    def config_value(self) -> float | bool | None:
+        return None if self.value == "none" else self.value
+
+
+class _Overrides(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    override: tuple[Override, ...] = ()
+
+
+def load_overrides(root: Path) -> tuple[Override, ...]:
+    """The `[[override]]` entries of <root>/overrides.toml; none without the
+    file. Each names one ModelConfig field, once, with a value that makes a
+    valid config."""
+    path = root / OVERRIDES
+    if not path.is_file():
+        return ()
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{path} is not valid TOML: {exc}") from None
+    try:
+        overrides = _Overrides.model_validate(document).override
+    except ValidationError as exc:
+        first = exc.errors()[0]
+        raise ValueError(f"{path}: {first.get('loc')} {first.get('msg')}") from None
+    names = [o.field for o in overrides]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise ValueError(f"{path}: {', '.join(twice)} overridden twice")
+    try:
+        apply_overrides(ModelConfig(), overrides)
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from None
+    return overrides
+
+
+def apply_overrides(config: ModelConfig, overrides: Iterable[Override]) -> ModelConfig:
+    return replace(config, **{o.field: o.config_value for o in overrides})
+
+
+def production_config(combined: GateRecord, overrides: Sequence[Override]) -> ModelConfig:
+    """The config production must run: the combined record's
+    `shipped_config` with the user overrides applied. Refuses an override
+    of a setting the gates now ship at another value — the gate result and
+    the override disagree, and only the user can say which stands."""
+    ship = combined.ship_value or {}
+    for o in overrides:
+        if o.field in ship and ship[o.field] != o.config_value:
+            raise ValueError(
+                f"{OVERRIDES} sets {o.field}={value_text(o.config_value)} but combined.json "
+                f"ships {o.field}={value_text(ship[o.field])}; remove the override or the gate "
+                "result")
+    return apply_overrides(ModelConfig(**(combined.shipped_config or {})), overrides)
+
+
+def summary_lines(records: Sequence[GateRecord],
+                  overrides: Sequence[Override] = ()) -> list[str]:
+    """Two lines per record: the result, then its status; then two per
+    user override."""
     combined = next((r for r in records if r.kind == "combined"), None)
     reverted = set(combined.reverted or ()) if combined else set()
     out: list[str] = []
     for record in records:
         out.append(_headline(record))
         out.append(f"  {_status(record, reverted)}{_slice_suffix(record)}")
+    for o in overrides:
+        out.append(f"override {_override_text(o)} ({o.date.isoformat()}): {o.reason}")
+        out.append("  shipped by user override, not by a gate")
     return out
+
+
+def _override_text(override: Override) -> str:
+    return overrides_text({override.field: override.config_value})
 
 
 def _slice_suffix(record: GateRecord) -> str:
@@ -412,13 +525,20 @@ RENDER_HEADER = ("Gate", "Kind", "Rounds", "Grid", "Ship value", "ΔMAE", "CI", 
                  "Verdict", "Reasons")
 
 
-def render(records: Sequence[GateRecord]) -> str:
-    """The markdown table kept between the gate markers, one row per record."""
-    if not records:
+def render(records: Sequence[GateRecord], overrides: Sequence[Override] = ()) -> str:
+    """The markdown table kept between the gate markers, one row per record,
+    then one per user override."""
+    if not records and not overrides:
         return ""
     rows = [RENDER_HEADER, tuple("---" for _ in RENDER_HEADER)]
     rows += [_render_row(record) for record in records]
+    rows += [_override_row(o) for o in overrides]
     return "\n".join("| " + " | ".join(row) + " |" for row in rows)
+
+
+def _override_row(override: Override) -> tuple[str, ...]:
+    return ("user override", "override", "—", "—", _override_text(override), "—", "—", "—", "—",
+            f"user override {override.date.isoformat()}", override.reason)
 
 
 def _render_row(record: GateRecord) -> tuple[str, ...]:
@@ -489,11 +609,12 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
 
 def run(args: argparse.Namespace) -> int:
     records = load_records(args.gates_root)
+    overrides = load_overrides(args.gates_root)
     if args.summary:
-        if not records:
+        if not records and not overrides:
             print(f"no gate records under {args.gates_root}")
             return 0
-        for line in summary_lines(records):
+        for line in summary_lines(records, overrides):
             print(line)
         return 0
     try:
@@ -501,7 +622,7 @@ def run(args: argparse.Namespace) -> int:
     except OSError as exc:
         raise ValueError(f"cannot read {args.doc}: {exc.strerror}") from None
     try:
-        updated = replace_block(text, render(records))
+        updated = replace_block(text, render(records, overrides))
     except ValueError as exc:
         raise ValueError(f"{args.doc}: {exc}") from None
     if updated == text:

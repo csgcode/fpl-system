@@ -137,11 +137,18 @@ def test_config_digest_is_stable_and_changes_with_a_field():
     assert replace(DEFAULT_CONFIG, blend_k=300.0).digest() != digest
 
 
+# Production digest since recency weighting shipped (half-life 3 matches).
+PRODUCTION_DIGEST = "818bf3ed"
+# The model before it: every played match weighed 1. Players files up to GW14
+# and the gate records carry it.
+UNWEIGHTED_DIGEST = "64ad9c9c"
+
+
 def test_config_from_int_has_the_same_digest_as_the_equal_float_config():
     config = ModelConfig(blend_k=600)
     assert isinstance(config.blend_k, float)
     assert config == DEFAULT_CONFIG
-    assert config.digest() == DEFAULT_CONFIG.digest() == "64ad9c9c"
+    assert config.digest() == DEFAULT_CONFIG.digest() == PRODUCTION_DIGEST
 
 
 def test_match_weights_halve_every_half_life():
@@ -600,6 +607,66 @@ def test_no_history_blend_k_applies_only_to_league_mean_priors():
     assert rates(hist_past, config).prior_weight == pytest.approx(600 / 780)
     assert DEFAULT_CONFIG.blend_k_no_history is None
     assert rates([], DEFAULT_CONFIG).prior_weight == pytest.approx(600 / 780)
+
+
+def history_k_rates(prior_minutes: list[int], config: ModelConfig) -> EffectiveRates:
+    """A MID with 180 current minutes and one past season per entry."""
+    history = [match_record_payload(minutes=90, round=1), match_record_payload(minutes=90, round=2)]
+    past = [past_season_payload(season_name=f"{2025 - i}/{26 - i}", minutes=m)
+            for i, m in enumerate(prior_minutes)]
+    result = build_predictions(
+        make_bootstrap([player()]), {1: summary(history_past=past, history=history)},
+        fixtures_doc(), inputs_doc("MID", [judged()]), gw=GW, config=config,
+    )
+    return result.rows[0].rates
+
+
+def test_history_scaled_blend_k_starts_at_its_low_value_with_no_prior_minutes():
+    config = replace(DEFAULT_CONFIG, blend_k_history_low=100.0)
+    rates = history_k_rates([], config)
+    assert rates.prior_minutes == 0
+    assert rates.prior_weight == pytest.approx(100 / 280)
+
+
+def test_history_scaled_blend_k_grows_toward_blend_k_with_prior_minutes():
+    config = replace(DEFAULT_CONFIG, blend_k_history_low=100.0)
+    # K = 100 + (600 − 100) × 450 / (450 + 450) = 350
+    assert history_k_rates([450], config).prior_weight == pytest.approx(350 / 530)
+    # Two 450-minute seasons pool 900 minutes: K = 100 + 500 × 900 / 1350
+    assert history_k_rates([450, 450], config).prior_weight == pytest.approx(
+        (100 + 500 * 900 / 1350) / (100 + 500 * 900 / 1350 + 180))
+    # A full season stops the pooling at 3420 minutes: K = 100 + 500 × 3420 / 3870
+    k = 100 + 500 * 3420 / 3870
+    assert history_k_rates([3420, 3420], config).prior_weight == pytest.approx(k / (k + 180))
+    assert 540 < k < 600
+
+
+def test_history_scaled_blend_k_keeps_the_prior_weight_floor():
+    config = replace(DEFAULT_CONFIG, blend_k_history_low=100.0, blend_floor=0.5)
+    assert history_k_rates([], config).prior_weight == 0.5
+
+
+@pytest.mark.parametrize("prior_minutes", [[], [450], [3420, 3420]])
+def test_history_scaled_blend_k_off_leaves_the_prior_weight_alone(prior_minutes):
+    assert DEFAULT_CONFIG.blend_k_history_low is None
+    assert history_k_rates(prior_minutes, DEFAULT_CONFIG).prior_weight == pytest.approx(600 / 780)
+
+
+@pytest.mark.parametrize("value", [0, -100.0, 600.0, 900.0])
+def test_config_refuses_a_history_blend_k_outside_zero_to_blend_k(value):
+    with pytest.raises(ValueError, match="blend_k_history_low"):
+        ModelConfig(blend_k_history_low=value)
+
+
+def test_config_refuses_both_low_blend_ks():
+    with pytest.raises(ValueError, match="blend_k_no_history.*blend_k_history_low"):
+        ModelConfig(blend_k_no_history=150.0, blend_k_history_low=100.0)
+
+
+def test_history_scaled_blend_k_renames_the_model_only_when_on():
+    assert ModelConfig(blend_k_history_low=None).digest() == PRODUCTION_DIGEST
+    assert ModelConfig(blend_k_history_low=100).digest() == ModelConfig(
+        blend_k_history_low=100.0).digest() != PRODUCTION_DIGEST
 
 
 def test_missing_summary_falls_back_to_league_mean_and_is_listed():
@@ -1357,12 +1424,35 @@ PRE_CHANGE_DOCUMENTS = {'GKP': {'id': 1,
 
 
 @pytest.mark.parametrize("code, name", [(1, "GKP"), (2, "DEF"), (3, "MID"), (4, "FWD")])
-def test_defaults_reproduce_today_documents(code, name):
-    assert rich_documents(code, name) == [PRE_CHANGE_DOCUMENTS[name]]
+def test_unweighted_config_reproduces_the_pre_change_documents(code, name):
+    unweighted = replace(DEFAULT_CONFIG, half_life_matches=None)
+    assert rich_documents(code, name, unweighted) == [PRE_CHANGE_DOCUMENTS[name]]
+
+
+def test_production_weights_recent_matches_with_a_half_life_of_three():
+    assert DEFAULT_CONFIG.half_life_matches == 3.0
+    rows = [MatchRecord.model_validate(match_record_payload(
+                fixture=10 + rnd, round=rnd, minutes=90, expected_goals=xg))
+            for rnd, xg in ((1, "1.0"), (2, "0.0"), (3, "0.0"), (4, "0.0"))]
+    totals = current_totals(rows, DEFAULT_CONFIG, ratings=None, team_names={}, base=None)
+    # Ages 3, 2, 1, 0 played matches: weights 0.5, 0.5^(2/3), 0.5^(1/3), 1.
+    weights = (0.5, 0.5 ** (2 / 3), 0.5 ** (1 / 3), 1.0)
+    assert totals.rates(LEAGUE_FALLBACK[Position.MID]).xg90 == pytest.approx(
+        0.5 * 1.0 / sum(weights))
+    assert totals.minutes == 360
+
+
+def test_production_blends_on_raw_minutes_and_shrinks_bonus_unweighted():
+    assert DEFAULT_CONFIG.blend_on_effective_minutes is False
+    rows = [MatchRecord.model_validate(match_record_payload(
+                fixture=10 + rnd, round=rnd, minutes=minutes, starts=1, bonus=bonus))
+            for rnd, minutes, bonus in ((1, 90, 3), (2, 60, 0))]
+    totals = current_totals(rows, DEFAULT_CONFIG, ratings=None, team_names={}, base=None)
+    assert totals.bonus == 3
+    assert totals.rates(LEAGUE_FALLBACK[Position.MID]).minutes_per_start == 75
 
 
 def test_new_config_fields_default_off():
-    assert DEFAULT_CONFIG.half_life_matches is None
     assert DEFAULT_CONFIG.opponent_adjust is False
     assert DEFAULT_CONFIG.opponent_adjust_saves is False
     assert DEFAULT_CONFIG.blend_on_effective_minutes is False
@@ -1383,12 +1473,16 @@ def test_config_refuses_a_blend_k_that_is_not_positive(field, value):
 
 
 def test_config_validation_leaves_the_production_digest():
-    assert DEFAULT_CONFIG.digest() == "64ad9c9c"
+    assert DEFAULT_CONFIG.digest() == PRODUCTION_DIGEST
+
+
+def test_the_unweighted_model_keeps_its_old_digest():
+    assert ModelConfig(half_life_matches=None).digest() == UNWEIGHTED_DIGEST
 
 
 def test_saves_club_normalisation_renames_the_model_only_when_on():
-    assert ModelConfig(saves_club_normalise=False).digest() == "64ad9c9c"
-    assert ModelConfig(saves_club_normalise=True).digest() != "64ad9c9c"
+    assert ModelConfig(saves_club_normalise=False).digest() == PRODUCTION_DIGEST
+    assert ModelConfig(saves_club_normalise=True).digest() != PRODUCTION_DIGEST
 
 
 def test_config_half_life_from_int_has_the_float_digest():
@@ -1462,7 +1556,7 @@ def test_opponent_adjusted_current_rate():
                                      {"was_home": None}])
 def test_a_row_without_an_opponent_rating_contributes_unadjusted(missing):
     rows = [adjusted_row(), adjusted_row(fixture=12, round=2, **missing)]
-    totals = adjusted_totals(rows, opponent_adjust=True)
+    totals = adjusted_totals(rows, opponent_adjust=True, half_life_matches=None)
     adjusted = 0.6 * BASE_MEAN / (1.54 * 1.2)
     assert totals.rates(LEAGUE_FALLBACK[Position.MID]).xg90 == pytest.approx((adjusted + 0.6) / 2)
     assert totals.unadjusted == 1

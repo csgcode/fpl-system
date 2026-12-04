@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from fpl import gates
 from fpl.__main__ import main
 from fpl.backtest import combine, parse_assignment, parse_sweep
 from fpl.calibrate import Aggregate, CalibrationReport, MinutesCalibration
@@ -265,6 +266,20 @@ def test_sweep_parses_none_and_bool():
         parse_assignment("opponent_adjust=2", base)
 
 
+def test_history_blend_k_takes_set_and_sweep_values_including_none():
+    assert parse_assignment("blend_k_history_low=100", DEFAULT_CONFIG) == (
+        "blend_k_history_low", 100.0)
+    assert parse_assignment("blend_k_history_low=none", DEFAULT_CONFIG) == (
+        "blend_k_history_low", None)
+    assert parse_sweep(["blend_k_history_low=none,100,200,300"], DEFAULT_CONFIG) == {
+        "blend_k_history_low": [None, 100.0, 200.0, 300.0]}
+
+
+def test_backtest_scores_a_history_blend_k_variant(world, capsys):
+    assert _run(world, "--set", "blend_k_history_low=100") == 0
+    assert "blend_k_history_low=100" in capsys.readouterr().out
+
+
 def test_two_key_sweep_is_a_cartesian_grid(world, capsys):
     assert _run(world, "--sweep", "blend_k=300", "--sweep", "blend_floor=0.3", "--cv") == 0
     lines = capsys.readouterr().out.splitlines()
@@ -468,6 +483,24 @@ def test_record_all_force_reruns_from_the_recorded_baseline(quiet_world, capsys,
     assert records["x"]["baseline_config"]["blend_floor"] == 0.25
     assert len(list((gates_root / "archive").glob("x.*.json"))) == 1
     assert len(list((gates_root / "archive").glob("combined.*.json"))) == 1
+
+
+def test_record_all_judges_against_the_recorded_baseline_with_the_user_overrides(
+        quiet_world, capsys, tmp_path):
+    gates_root = tmp_path / "gates"
+    manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []),
+                               ("x", "model", ["--sweep", "blend_k=300,450", "--cv"]))
+    run_all = ("--manifest", str(manifest), "--record-all", "--gates-root", str(gates_root))
+    assert _run(quiet_world, *run_all) == 0
+    (gates_root / gates.OVERRIDES).write_text(
+        '[[override]]\nfield = "blend_floor"\nvalue = 0.25\ndate = 2026-12-02\nreason = "r"\n',
+        encoding="utf-8")
+
+    assert _run(quiet_world, *run_all, "--force") == 0
+    records = _records(gates_root, "baseline", "x", "combined")
+    assert records["baseline"]["baseline_config"]["blend_floor"] == 0.25
+    assert records["x"]["baseline_config"]["blend_floor"] == 0.25
+    assert records["combined"]["shipped_config"]["blend_floor"] == 0.25
 
 
 def test_record_all_refuses_a_baseline_record_missing_a_config_field(quiet_world, capsys,
