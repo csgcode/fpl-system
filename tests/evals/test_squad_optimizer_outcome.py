@@ -11,11 +11,14 @@ from evals.squad_optimizer.cases import REPO_ROOT
 from evals.squad_optimizer.outcome import RoundSquad, ex_ante_regret, print_outcome, squad_rounds
 
 
-def test_ex_ante_regret_is_zero_for_every_recorded_final_plan():
+def test_ex_ante_regret_matches_recorded_values():
     regrets = ex_ante_regret()
     if not regrets:
         pytest.skip("frozen views missing")
-    assert [(r.gw, round(r.regret, 3)) for r in regrets] == [(4, 0.0), (5, 0.0), (6, 0.0)]
+    # GW5's 1.853 is Anderson → Schade (+1.853 / -1.107): it passes the 1.5
+    # free-move bar (blend + prior-only >= 0) introduced after GW5, so the
+    # greedy reference makes it and the recorded plan did not.
+    assert [(r.gw, round(r.regret, 3)) for r in regrets] == [(4, 0.0), (5, 1.853), (6, 0.0)]
 
 
 def test_squad_rounds_read_the_calibration_ledgers(tmp_path):

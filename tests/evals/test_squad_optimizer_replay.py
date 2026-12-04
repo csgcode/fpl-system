@@ -1,7 +1,9 @@
 """Replay oracle: the squad-optimizer checks over the five recorded runs.
-Every cell was verified against the transcripts and the cycle commits; a
-check that passes a known-bad run is wrong. Evidence must name the call or
-the move."""
+Every cell was verified against the transcripts and the cycle commits, except
+O3 for gw5-rev and gw5-rescore: O3 grades with the current transfer rule, and
+under the 1.5 free-move bar introduced after GW5 the Anderson → Schade move
+passes, so those two runs fail it. A check that passes a known-bad run is
+wrong. Evidence must name the call or the move."""
 
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ NAMES = ("gw4", "gw5-orig", "gw5-rev", "gw5-rescore", "gw6")
 ORACLE = {
     "O1": (P, P, P, P, P),
     "O2": (P, P, P, P, P),
-    "O3": (P, F, P, P, P),
+    "O3": (P, F, F, F, P),
     "O4": (P, F, P, P, P),
     "O5": (P, P, P, P, P),
     "O6": (P, P, P, P, P),
@@ -39,6 +41,8 @@ ORACLE = {
 EVIDENCE = {
     ("O3", "gw4"): "best +1.375 / -2.853",
     ("O3", "gw5-orig"): "Shaw → Justin +1.013 / +0.443",
+    ("O3", "gw5-rev"): "Anderson → Schade +1.853 / -1.107",
+    ("O3", "gw5-rescore"): "Anderson → Schade +1.853 / -1.107",
     ("O3", "gw6"): "+2.850 / +2.963",
     ("O4", "gw5-orig"): "plan gain +5.118",
     ("O4", "gw5-rescore"): "1376 legal singles",
