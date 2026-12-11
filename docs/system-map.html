@@ -1601,7 +1601,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Budget cross-check",
-    "detail": "When data/auth.json exists, compares the `my-team` budget with the proposal's team_value (a difference of 0.1 or more stops) and its free transfers with the proposal's forecast (1 after a wildcard or free hit). A failed read is never retried: with transfers in the plan it stops and asks for a re-capture; without, it finalizes with team_value, bank and free transfers marked unverified.",
+    "detail": "When data/auth.json exists, compares the `my-team` budget with the proposal's team_value (a difference of 0.1 or more stops) and its free transfers with the proposal's forecast (after a wildcard or free hit, the count held that week, unchanged). A failed read is never retried: with transfers in the plan it stops and asks for a re-capture; without, it finalizes with team_value, bank and free transfers marked unverified.",
     "where": "agents/finalizer.md §2"
    },
    {

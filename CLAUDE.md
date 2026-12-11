@@ -32,13 +32,14 @@ Chips (two sets):
 - Set-1 wildcard and freehit start at GW2, so a GW1 wildcard is impossible;
   bboost and 3xc run GW1–19.
 - Free Hit cannot be used in consecutive GWs.
-- Free transfers after a Wildcard or Free Hit week: forecast 1. A wildcard
-  played holding 1 left 1 the week after, so "keep the banked ones and add
-  one" is wrong. Whether the chip keeps the banked count or resets it to 1
-  shows only after a chip played holding 2 or more. A Triple Captain or
-  Bench Boost week accrues normally. The finalizer checks each forecast
-  against `my-team` and logs a missed one, and that reading, to the backlog
-  (agents/finalizer.md §2).
+- Free transfers after a Wildcard or Free Hit week: forecast the count held
+  going into the chip week, unchanged. The chip's transfers use none of it,
+  and no free transfer is added for that week. Evidence: the GW8 wildcard
+  played holding 1 left 1; the GW14 free hit played holding 4 left 4; the
+  Premier League's published rules say banked free transfers are kept when
+  either chip is played. A Triple Captain or Bench Boost week accrues
+  normally. The finalizer checks each forecast against `my-team` and logs a
+  missed one, and that reading, to the backlog (agents/finalizer.md §2).
 - Only one chip per gameweek.
 
 Scoring context that changes valuation this season:

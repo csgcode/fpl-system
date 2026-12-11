@@ -62,17 +62,16 @@ When the read succeeds, check two values:
   report both numbers. Ignore `market_sum` and `api_value`.
 - Its `free transfers <f>` against the proposal's `free_transfers_banked`,
   with u = the number of `transfers_made` rows. Under `chip: wildcard` or
-  `chip: freehit` the forecast must be 1 (CLAUDE.md § Chips). Otherwise it
-  must be min(5, f − u + 1) when u ≤ f, else 1. Any other value: stop and
-  report f, u, the chip and both counts.
+  `chip: freehit` the forecast must equal f: the chip keeps the count held
+  this week and adds none (CLAUDE.md § Chips). Otherwise it must be
+  min(5, f − u + 1) when u ≤ f, else 1. Any other value: stop and report f,
+  u, the chip and both counts.
 
 Then compare f with the previous final.md's `free_transfers_banked`, its
-forecast for this deadline. Append one backlog row (kind DATA) when they
-differ, or when the previous final.md played `wildcard` or `freehit` and the
-final.md before it had `free_transfers_banked` of 2 or more. The row gives the
-previous final.md's chip, the count held into that week (the final.md before
-it), the forecast and f: it is the evidence for CLAUDE.md's free-transfer
-rule. Neither case is a stop.
+forecast for this deadline. When they differ, append one backlog row (kind
+DATA) giving the previous final.md's chip, the count held into that week (the
+final.md before it), the forecast and f: it is the evidence against
+CLAUDE.md's free-transfer rule. It is not a stop.
 
 When the read fails (non-zero exit: session expired, `invalid_grant`, HTTP
 error), never retry it. Name the reason in a few words; never quote cookie or
