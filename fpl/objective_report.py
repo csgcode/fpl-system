@@ -24,6 +24,7 @@ from fpl.objective import (
     NEAR_TIE,
     NEAR_TIE_MOVE,
     TRANSFER_CHIPS,
+    BandLow,
     LinkedPair,
     Market,
     Move,
@@ -37,8 +38,10 @@ from fpl.objective import (
     captain_ranking,
     dead_bench,
     evaluate_plan,
+    gains_text,
     legal_singles,
     linked_pairs,
+    load_band_low,
     load_views,
     pool,
     ret5_text,
@@ -112,6 +115,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     squad = [pick.id for pick in sorted(state.picks.picks, key=lambda p: p.position)]
     history = History.from_args(data_root, args)
     blend, prior = load_views(SnapshotStore(data_root), args.analysis_root, gw, history)
+    band = load_band_low(SnapshotStore(data_root), args.analysis_root, gw)
     missing = [pid for pid in squad if pid not in blend or pid not in prior]
     if missing:
         raise ValueError(f"squad ids missing from the EP views: {', '.join(map(str, missing))}")
@@ -129,21 +133,21 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     expiring = any(t.chip.name == args.chip and t.chip.start_event <= gw and t.verdict.play
                    for t in tables)
     report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip,
-                           expiring=expiring, bar=bar)
-    singles = legal_singles(squad, market, blend, prior)
+                           expiring=expiring, bar=bar, band_low=band)
+    singles = legal_singles(squad, market, blend, prior, band_low=band)
     single_bars = {s.move: bar.of(s.move, blend, market.free_transfers)
                    for s in singles[:args.top]}
     blocked = None if args.chip else Blocked(
-        linked_pairs(squad, market, blend, prior, bar=bar),
-        bank_unlocks(squad, market, blend, prior, bar=bar))
+        linked_pairs(squad, market, blend, prior, bar=bar, band_low=band),
+        bank_unlocks(squad, market, blend, prior, bar=bar, band_low=band))
     if args.format == "json":
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
-                             blocked, bar, single_bars)
+                             blocked, bar, single_bars, band)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
-                           blocked, bar, single_bars):
+                           blocked, bar, single_bars, band):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
@@ -328,8 +332,20 @@ def _bar_lines(bar: TransferBar, free_transfers: int):
         yield f"  {held.code}: {held.evidence}"
 
 
+def _adjusted_cells(blend: float, prior: float, drop: float) -> str:
+    """Raw gains | net band-low drop | adjusted gains, from the adjusted pair."""
+    return (f"{blend + drop:+.3f} | {prior + drop:+.3f} | drop {drop:.3f} | "
+            f"adj {blend:+.3f} / {prior:+.3f}")
+
+
+def _total_text(gain: tuple[float, float], drop: float) -> str:
+    return (f"blend {gain[0] + drop:+.3f} prior {gain[1] + drop:+.3f}; drop {drop:.3f}, "
+            f"adj blend {gain[0]:+.3f} prior {gain[1]:+.3f}")
+
+
 def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
-           args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
+           args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
+           band: BandLow):
     market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {base.squad_path}"
@@ -338,19 +354,21 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
     yield from _bar_lines(bar, market.free_transfers)
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
     yield (f"legal single moves: {len(singles)} (pool {len(pool(blend, prior))}); "
-           f"top {args.top} by blend:")
+           f"top {args.top} by blend net of the band-low drop (raw blend | raw prior | "
+           f"drop | adj blend / prior):")
     for rank, scored in enumerate(singles[:args.top], start=1):
         incoming = blend[scored.move.into]
         move_bar = single_bars[scored.move]
-        yield (f"  {rank} | {_pair(scored, blend)} | {scored.blend:+.3f} | "
-               f"{scored.prior:+.3f} | bank {_m(scored.bank_after)} | "
+        yield (f"  {rank} | {_pair(scored, blend)} | "
+               f"{_adjusted_cells(scored.blend, scored.prior, scored.drop)} | "
+               f"bank {_m(scored.bank_after)} | "
                f"p4₃ {_p4_text(incoming)} | ret5 {ret5_text(incoming.ret5)} | "
                f"bar {move_bar.text()} | {_gate_note(scored, move_bar)}"
                f"{_unread(' | ', move_bar)}")
         yield from _evidence_lines(move_bar)
     yield _plan_line(report, market, blend)
     for index, scored in enumerate(report.marginals):
-        line = f"  move {_pair(scored, blend)}: {scored.blend:+.3f} / {scored.prior:+.3f} — "
+        line = f"  move {_pair(scored, blend)}: {gains_text(scored)} — "
         if report.chip:
             yield line + "chip package"
             continue
@@ -359,17 +377,16 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
         yield from _evidence_lines(move_bar)
     if report.next_best is not None:
         nb = report.next_best
-        yield (f"after plan, best single: {_pair(nb, blend)} {nb.blend:+.3f} / "
-               f"{nb.prior:+.3f} — {_bar_note(nb, report.next_best_bar)}")
+        yield (f"after plan, best single: {_pair(nb, blend)} {gains_text(nb)} — "
+               f"{_bar_note(nb, report.next_best_bar)}")
         yield from _evidence_lines(report.next_best_bar)
     else:
         yield "after plan, best single: none legal"
     if report.reference:
-        moves = ", ".join(f"{_pair(s, blend)} {s.blend:+.3f} / {s.prior:+.3f} "
-                          f"({_slot_text(b)})"
+        moves = ", ".join(f"{_pair(s, blend)} {gains_text(s)} ({_slot_text(b)})"
                           for s, b in zip(report.reference, report.reference_bars))
-        yield (f"reference (greedy): {moves} — blend {report.reference_gain[0]:+.3f} "
-               f"prior {report.reference_gain[1]:+.3f}")
+        yield (f"reference (greedy): {moves} — "
+               f"{_total_text(report.reference_gain, report.reference_drop)}")
         for move_bar in report.reference_bars:
             yield from _evidence_lines(move_bar)
     else:
@@ -383,7 +400,7 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
         yield "verdict: FAIL: " + "; ".join(report.verdict_reasons)
     else:
         yield "verdict: PASS" + _judged_text(report, blend)
-    yield from _lineup_lines(gw, list(report.squad_after), blend)
+    yield from _lineup_lines(gw, list(report.squad_after), blend, band)
 
 
 def _slot_text(bar: Bar | None) -> str:
@@ -472,7 +489,8 @@ def _blocked_lines(blocked: Blocked, blend):
     for rank, pair in enumerate(blocked.pairs, start=1):
         bars = " / ".join(b.text() for b in pair.bars)
         yield (f"  {rank} | {_move_text(pair.upgrade, blend)} + "
-               f"{_move_text(pair.funding, blend)} | {pair.blend:+.3f} | {pair.prior:+.3f} | "
+               f"{_move_text(pair.funding, blend)} | "
+               f"{_adjusted_cells(pair.blend, pair.prior, pair.drop)} | "
                f"bank {_m(pair.bank_after)} | bars {bars}")
         for move_bar in pair.bars:
             yield from _evidence_lines(move_bar)
@@ -483,7 +501,8 @@ def _blocked_lines(blocked: Blocked, blend):
                f"its bar (blend ≥ bar, blend + prior ≥ {FREE_COMBINED_FLOOR:g})")
     for rank, unlock in enumerate(blocked.unlocks, start=1):
         yield (f"  {rank} | +£{_m(unlock.extra)}m | {_move_text(unlock.move, blend)} | "
-               f"{unlock.blend:+.3f} | {unlock.prior:+.3f} | bar {unlock.bar.text()}"
+               f"{_adjusted_cells(unlock.blend, unlock.prior, unlock.drop)} | "
+               f"bar {unlock.bar.text()}"
                f"{_unread(' | ', unlock.bar)}")
         yield from _evidence_lines(unlock.bar)
 
@@ -498,17 +517,34 @@ def _plan_line(report: PlanReport, market: Market, blend) -> str:
     else:
         tail = (f"transfers {report.used} (free {market.free_transfers}, hits {report.hits}); "
                 f"FT next {report.ft_next}")
-    return (f"plan: {moves} — blend {report.gain[0]:+.3f} prior {report.gain[1]:+.3f}; "
+    return (f"plan: {moves} — {_total_text(report.gain, report.drop)}; "
             f"bank {_m(report.bank_after)}; {tail}")
 
 
-def _lineup_lines(gw: int, squad: list[int], blend: dict[int, Row]):
+def _captains(squad: list[int], blend: dict[int, Row], band: BandLow
+              ) -> tuple[list[tuple[int, float, float]], list[tuple[int, float, float]]]:
+    """(undiscounted, band-low) captain rankings of the XI: GW-N EP, and GW-N
+    EP less the GW-N band-low drop."""
+    lineup = best_lineup(squad, blend, 0)
+    return captain_ranking(lineup, blend), captain_ranking(lineup, blend, band_low=band)
+
+
+def _differs(plain, banded) -> bool:
+    return [pid for pid, *_ in plain] != [pid for pid, *_ in banded]
+
+
+def _lineup_lines(gw: int, squad: list[int], blend: dict[int, Row], band: BandLow):
     lineup = best_lineup(squad, blend, 0)
     names = ", ".join(blend[pid].name for pid in lineup.xi)
-    captains = ", ".join(f"{blend[pid].name} {ep:.3f} {p0:.2f}"
-                         for pid, ep, p0 in captain_ranking(lineup, blend))
+    plain, banded = _captains(squad, blend, band)
+    captains = ", ".join(f"{blend[pid].name} {ep:.3f} {p0:.2f}" for pid, ep, p0 in plain)
     formation = "-".join(map(str, lineup.formation))
     yield (f"GW{gw} XI {formation} {lineup.points:.3f}: {names}; captain top 5: {captains}")
+    if _differs(plain, banded):
+        shown = ", ".join(f"{blend[pid].name} {score:.3f} (drop {band.week(pid, 0):.3f}) "
+                          f"{p0:.2f}" for pid, score, p0 in banded)
+        yield (f"captain band-low top 5 (GW{gw} EP − band-low drop; differs, so it "
+               f"replaces the ranking above): {shown}")
     pairs = boundary_pairs(squad, lineup, blend)
     shown = " ; ".join(
         f"{blend[a].name} {ea:.3f} (DefCon {blend[a].defcon_share:.3f}) | "
@@ -523,9 +559,17 @@ def _lineup_lines(gw: int, squad: list[int], blend: dict[int, Row]):
     yield f"bench: {bench}"
 
 
+def _gains_dict(blend: float, prior: float, drop: float) -> dict:
+    """Raw gains as `blend`/`prior`, the net band-low `drop`, and the
+    `adjusted` gains every gate judges."""
+    return {"blend": round(blend + drop, 3), "prior": round(prior + drop, 3),
+            "drop": round(drop, 3),
+            "adjusted": {"blend": round(blend, 3), "prior": round(prior, 3)}}
+
+
 def _scored_dict(scored: Scored, view) -> dict:
     return {"out": scored.move.out, "in": scored.move.into, "name": _pair(scored, view),
-            "blend": round(scored.blend, 3), "prior": round(scored.prior, 3),
+            **_gains_dict(scored.blend, scored.prior, scored.drop),
             "bank_after": scored.bank_after / 10}
 
 
@@ -557,21 +601,23 @@ def _blocked_document(blocked: Blocked | None, blend) -> dict:
     return {
         "linked_pairs": [{"upgrade": _move_dict(pair.upgrade, blend),
                           "funding": _move_dict(pair.funding, blend),
-                          "blend": round(pair.blend, 3), "prior": round(pair.prior, 3),
+                          **_gains_dict(pair.blend, pair.prior, pair.drop),
                           "bank_after": pair.bank_after / 10,
                           "bars": [_bar_dict(b) for b in pair.bars]}
                          for pair in blocked.pairs],
         "bank_unlock": [{**_move_dict(unlock.move, blend), "extra": unlock.extra / 10,
-                         "blend": round(unlock.blend, 3), "prior": round(unlock.prior, 3),
+                         **_gains_dict(unlock.blend, unlock.prior, unlock.drop),
                          "bar": _bar_dict(unlock.bar)}
                         for unlock in blocked.unlocks],
     }
 
 
 def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
-              args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar]):
+              args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
+              band: BandLow):
     market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
+    plain, banded = _captains(list(report.squad_after), blend, band)
     return {
         "gw": gw,
         "squad_from": str(base.squad_path),
@@ -596,7 +642,10 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
         "plan": {
             "moves": [_with_bar(s, blend, b) for s, b in
                       zip(report.marginals, report.move_bars or (None,) * len(report.marginals))],
-            "gain": {"blend": round(report.gain[0], 3), "prior": round(report.gain[1], 3)},
+            "gain": {"blend": round(report.gain[0] + report.drop, 3),
+                     "prior": round(report.gain[1] + report.drop, 3)},
+            "drop": round(report.drop, 3),
+            "adjusted": {"blend": round(report.gain[0], 3), "prior": round(report.gain[1], 3)},
             "bank_after": report.bank_after / 10, "used": report.used, "hits": report.hits,
             "ft_next": report.ft_next, "chip": report.chip,
         },
@@ -612,14 +661,22 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
                         "winner": _scored_dict(group.winner, blend),
                         "decided_by": group.decided_by.value}
                        for group in report.tie_groups],
-        "reference_gain": {"blend": round(report.reference_gain[0], 3),
-                           "prior": round(report.reference_gain[1], 3)},
+        "reference_gain": {"blend": round(report.reference_gain[0] + report.reference_drop, 3),
+                           "prior": round(report.reference_gain[1] + report.reference_drop, 3)},
+        "reference_drop": round(report.reference_drop, 3),
+        "reference_adjusted": {"blend": round(report.reference_gain[0], 3),
+                               "prior": round(report.reference_gain[1], 3)},
         **_blocked_document(blocked, blend),
         "verdict": (None if args.moves is None
                     else "FAIL" if report.verdict_reasons else "PASS"),
         "verdict_reasons": list(report.verdict_reasons),
         "xi": {"formation": "-".join(map(str, lineup.formation)), "ids": list(lineup.xi),
                "points": round(lineup.points, 3), "captain": lineup.captain},
+        "captain_band_low": {
+            "differs": _differs(plain, banded),
+            "ranking": [{"id": pid, "name": blend[pid].name, "ep": round(blend[pid].ep(0), 3),
+                         "drop": round(band.week(pid, 0), 3), "score": round(score, 3),
+                         "p_start0": p0} for pid, score, p0 in banded]},
         "bench": list(lineup.bench),
         "dead_bench": dead_bench(lineup, blend),
     }

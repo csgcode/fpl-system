@@ -19,6 +19,11 @@ Every figure is read twice: on the blend view (players-*.json, what the
 analysts published) and on the prior-only view (the same inputs at prior
 weight 1.0). A move must gain on blend and must not flip sign on prior-only.
 Money is integer tenths throughout, as the API states it.
+
+A promoted club's P(CS) carries a ±15pp band. Every move is judged after its
+band-low drop (`BandLow`): the clean-sheet points the bought player loses at
+the bottom of the band, less those the sold player loses, over the window
+the gain is scored on. The same figure comes off both readings.
 """
 
 from __future__ import annotations
@@ -27,13 +32,15 @@ import bisect
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
 
 from fpl.ep import (
     DEFAULT_CONFIG,
+    POINTS,
+    FixturesDocument,
     build_predictions,
     force_prior_weight,
     load_fixtures,
@@ -77,6 +84,9 @@ FORMATIONS = ((3, 4, 3), (3, 5, 2), (4, 3, 3), (4, 4, 2), (4, 5, 1), (5, 2, 3), 
               (5, 4, 1))
 POOL_STATUSES = frozenset({PlayerStatus.AVAILABLE.value, PlayerStatus.DOUBTFUL.value})
 COVERAGE_PRICE_FLOOR_TENTHS = 45
+# A promoted club's P(CS) band is ±15 percentage points: at its low end a clean
+# sheet is this much less likely, never below 0.
+BAND_LOW_CAP = 0.15
 # Gains are sums of rounded floats: compare and sort on a rounded value so a
 # tie in exact arithmetic stays a tie.
 _EPS = 1e-9
@@ -105,6 +115,57 @@ class Row:
 
 
 View = Mapping[int, Row]
+
+
+@dataclass(frozen=True)
+class BandLow:
+    """Each player's band-low drop per gameweek offset k (GW N+k): over his
+    club's banded fixture rows that gameweek, clean-sheet points ×
+    min(BAND_LOW_CAP, p_cs) × p_start_gw[k]. A player with no banded week is
+    absent and drops nothing."""
+
+    weeks: Mapping[int, tuple[float, ...]] = field(default_factory=dict)
+
+    @classmethod
+    def from_fixtures(cls, documents: Iterable[Mapping], fixtures: FixturesDocument,
+                      bootstrap: Bootstrap, gw: int) -> BandLow:
+        """`documents` are players-*.json rows (their `p_start_gw`)."""
+        clubs = {team.id: team.short_name for team in bootstrap.teams}
+        by_id = bootstrap.player_by_id()
+        banded: dict[tuple[str, int], list[float]] = {}
+        for fixture in fixtures.fixtures:
+            if fixture.band:
+                banded.setdefault((fixture.club, fixture.gw), []).append(
+                    min(BAND_LOW_CAP, fixture.p_cs))
+        weeks = {}
+        for document in documents:
+            player = by_id.get(int(document["id"]))
+            if player is None:
+                continue
+            cs_points = POINTS[player.element_type].clean_sheet
+            p_start = document.get("p_start_gw") or []
+            drops = tuple(
+                cs_points * sum(banded.get((clubs.get(player.team, ""), gw + k), ()))
+                * (float(p_start[k]) if k < len(p_start) else 0.0)
+                for k in range(HORIZON))
+            if any(drops):
+                weeks[player.id] = drops
+        return cls(weeks)
+
+    def week(self, pid: int, k: int) -> float:
+        drops = self.weeks.get(pid, ())
+        return drops[k] if k < len(drops) else 0.0
+
+    def total(self, pid: int, horizon: int = HORIZON) -> float:
+        return sum(self.week(pid, k) for k in range(horizon))
+
+    def net(self, moves: Iterable[Move], horizon: int = HORIZON) -> float:
+        """Σ over the moves of the bought player's drop less the sold
+        player's, over GW N..N+horizon−1."""
+        return sum(self.total(m.into, horizon) - self.total(m.out, horizon) for m in moves)
+
+
+NO_BAND = BandLow()
 
 
 @dataclass(frozen=True)
@@ -138,10 +199,22 @@ class Move:
 
 @dataclass(frozen=True)
 class Scored:
+    """`blend` and `prior` are the gains every gate judges: the raw gains
+    less `drop`, the move's net band-low drop."""
+
     move: Move
     blend: float
     prior: float
     bank_after: int
+    drop: float = 0.0
+
+    @property
+    def raw_blend(self) -> float:
+        return self.blend + self.drop
+
+    @property
+    def raw_prior(self) -> float:
+        return self.prior + self.drop
 
 
 class Criterion(Enum):
@@ -193,19 +266,21 @@ class TieGroup:
 class Unlock:
     """A single the bank alone blocks: `extra` tenths more would make it
     affordable, and it passes its free-transfer bar. Gains are the
-    single's."""
+    single's, net of its band-low `drop`."""
 
     move: Move
     extra: int
     blend: float
     prior: float
     bar: Bar | None = None
+    drop: float = 0.0
 
 
 @dataclass(frozen=True)
 class LinkedPair:
     """`upgrade` is unaffordable on its own; `funding` frees the money it
-    needs. Gains are the two moves scored as one plan."""
+    needs. Gains are the two moves scored as one plan, net of their summed
+    band-low `drop`."""
 
     upgrade: Move
     funding: Move
@@ -213,6 +288,7 @@ class LinkedPair:
     prior: float
     bank_after: int
     bars: tuple[Bar, ...] = ()
+    drop: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -226,6 +302,9 @@ class Lineup:
 
 @dataclass(frozen=True)
 class PlanReport:
+    """`gain` and `reference_gain` are net of the band-low drop of their
+    moves (`drop`, `reference_drop`) over the plan's horizon."""
+
     baseline: tuple[float, float]
     gain: tuple[float, float]
     marginals: tuple[Scored, ...]
@@ -245,6 +324,8 @@ class PlanReport:
     move_bars: tuple[Bar | None, ...] = ()
     reference_bars: tuple[Bar | None, ...] = ()
     next_best_bar: Bar | None = None
+    drop: float = 0.0
+    reference_drop: float = 0.0
 
     @property
     def tie_breaks(self) -> tuple[TieBreak, ...]:
@@ -395,9 +476,9 @@ def _swap(squad: Sequence[int], out: int, into: int) -> list[int]:
 
 
 def legal_singles(squad: Sequence[int], market: Market, blend: View,
-                  prior: View) -> list[Scored]:
+                  prior: View, *, band_low: BandLow = NO_BAND) -> list[Scored]:
     """Every affordable, club-legal single swap into the pool, sorted by blend
-    gain desc, then out id, then in id."""
+    gain (net of the band-low drop) desc, then out id, then in id."""
     buyable = pool(blend, prior)
     base_blend, base_prior = objective(squad, blend), objective(squad, prior)
     clubs = Counter(blend[pid].club for pid in squad)
@@ -411,24 +492,29 @@ def legal_singles(squad: Sequence[int], market: Market, blend: View,
             if row.club != blend[out].club and clubs[row.club] >= CLUB_LIMIT:
                 continue
             after = _swap(squad, out, into)
-            scored.append(Scored(Move(out, into), objective(after, blend) - base_blend,
-                                 objective(after, prior) - base_prior, budget - row.price))
+            drop = band_low.net([Move(out, into)])
+            scored.append(Scored(Move(out, into), objective(after, blend) - base_blend - drop,
+                                 objective(after, prior) - base_prior - drop,
+                                 budget - row.price, drop))
     scored.sort(key=lambda s: (-round(s.blend, _ORDER_DP), s.move.out, s.move.into))
     return scored
 
 
 def move_marginals(squad: Sequence[int], moves: Sequence[Move], market: Market,
-                   blend: View, prior: View) -> list[Scored]:
-    """Each move's marginal: the plan minus the plan with that pair undone."""
+                   blend: View, prior: View, *, band_low: BandLow = NO_BAND) -> list[Scored]:
+    """Each move's marginal: the plan minus the plan with that pair undone,
+    less the move's band-low drop."""
     plan, bank = apply_moves(squad, moves, market, blend, buyable=pool(blend, prior))
     marginals = []
     for move in moves:
         undone = _swap(plan, move.into, move.out)
+        drop = band_low.net([move])
         marginals.append(Scored(
             move,
-            objective(plan, blend) - objective(undone, blend),
-            objective(plan, prior) - objective(undone, prior),
+            objective(plan, blend) - objective(undone, blend) - drop,
+            objective(plan, prior) - objective(undone, prior) - drop,
             bank,
+            drop,
         ))
     return marginals
 
@@ -520,7 +606,8 @@ def tie_break_moves(singles: Sequence[Scored], view: View, *,
 
 
 def _greedy(squad: Sequence[int], market: Market, blend: View, prior: View,
-            calibrated: frozenset[Position] | None, bar: TransferBar, *, tie_break: bool = True
+            calibrated: frozenset[Position] | None, bar: TransferBar, *, tie_break: bool = True,
+            band_low: BandLow = NO_BAND
             ) -> tuple[tuple[Scored, ...], tuple[TieGroup, ...], tuple[Bar | None, ...]]:
     """(moves taken, tie groups, each taken move's bar — None for a hit)."""
     calibrated = P4_CALIBRATED if calibrated is None else calibrated
@@ -528,7 +615,7 @@ def _greedy(squad: Sequence[int], market: Market, blend: View, prior: View,
     bars, bar_of = _bar_values(bar, blend, market.free_transfers)
     for _ in range(sum(SHAPE.values())):
         free = len(taken) < market.free_transfers
-        candidates = [s for s in legal_singles(current, state, blend, prior)
+        candidates = [s for s in legal_singles(current, state, blend, prior, band_low=band_low)
                       if (_combined_ok(s) if free else s.prior > _EPS)]
         passing = [s for s in candidates
                    if _passes(s, free=free, bar=bar_of(s) if free else BASE_BAR)]
@@ -549,12 +636,20 @@ def _greedy(squad: Sequence[int], market: Market, blend: View, prior: View,
 
 def greedy_reference(squad: Sequence[int], market: Market, blend: View, prior: View, *,
                      calibrated: frozenset[Position] | None = None,
-                     bar: TransferBar | None = None) -> tuple[Scored, ...]:
+                     bar: TransferBar | None = None,
+                     band_low: BandLow = NO_BAND) -> tuple[Scored, ...]:
     """The rule-compliant reference plan: repeatedly the best legal single
     that passes the gate for its slot (its own bar and blend + prior-only ≥
     FREE_COMBINED_FLOOR while free transfers last, then the hit gate). A near tie on the
     same outgoing player goes to the tie-break winner."""
-    return _greedy(squad, market, blend, prior, calibrated, bar or TransferBar())[0]
+    return _greedy(squad, market, blend, prior, calibrated, bar or TransferBar(),
+                   band_low=band_low)[0]
+
+
+def gains_text(scored: Scored) -> str:
+    """Raw gains, the net band-low drop, and the adjusted gains the gates judge."""
+    return (f"{scored.raw_blend:+.3f} / {scored.raw_prior:+.3f}, drop {scored.drop:.3f}, "
+            f"adj {scored.blend:+.3f} / {scored.prior:+.3f}")
 
 
 def ft_next(*, free: int, used: int) -> int:
@@ -574,7 +669,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                   blend: View, prior: View, *, chip: str | None = None,
                   expiring: bool = False,
                   calibrated: frozenset[Position] | None = None,
-                  bar: TransferBar | None = None) -> PlanReport:
+                  bar: TransferBar | None = None,
+                  band_low: BandLow = NO_BAND) -> PlanReport:
     """The plan against the transfer rule. Each free move faces its own bar
     (fpl/transfer_bar.py); the hit moves are the lowest-gain ones. A free hit scores GW N only. A
     transfer chip must beat the greedy no-chip plan, net of its hits, by
@@ -585,7 +681,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     move of a near tie whose final winner is not its blend-best move fails; a
     plan that takes that winner may fall short of the bar by the winner's gap
     to the blend-best move. A plan that takes every such winner is held at
-    most to the tie-break greedy reference's gain."""
+    most to the tie-break greedy reference's gain. Every gain is net of
+    its moves' band-low drop over the plan's horizon."""
     if chip is not None and chip not in TRANSFER_CHIPS:
         raise ValueError(f"unknown transfer chip {chip!r}; use {' or '.join(TRANSFER_CHIPS)}")
     bar = bar or TransferBar()
@@ -597,8 +694,10 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     baseline = score(squad)
     plan, bank = apply_moves(squad, moves, market, blend, buyable=pool(blend, prior))
     after = score(plan)
-    gain = (after[0] - baseline[0], after[1] - baseline[1])
-    marginals = tuple(move_marginals(squad, moves, market, blend, prior)) if moves else ()
+    drop = band_low.net(moves, horizon)
+    gain = (after[0] - baseline[0] - drop, after[1] - baseline[1] - drop)
+    marginals = (tuple(move_marginals(squad, moves, market, blend, prior, band_low=band_low))
+                 if moves else ())
     used = len(moves)
 
     def reference_gain_of(taken: Sequence[Scored]) -> tuple[float, float]:
@@ -606,12 +705,14 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         for scored in taken:
             ids = _swap(ids, scored.move.out, scored.move.into)
         ref_after = score(ids)
-        return ref_after[0] - baseline[0], ref_after[1] - baseline[1]
+        ref_drop = band_low.net((s.move for s in taken), horizon)
+        return ref_after[0] - baseline[0] - ref_drop, ref_after[1] - baseline[1] - ref_drop
 
-    reference, groups, reference_bars = _greedy(squad, market, blend, prior, calibrated, bar)
+    reference, groups, reference_bars = _greedy(squad, market, blend, prior, calibrated, bar,
+                                                band_low=band_low)
     reference_gain = reference_gain_of(reference)
     blend_reference = _greedy(squad, market, blend, prior, calibrated, bar,
-                              tie_break=False)[0]
+                              tie_break=False, band_low=band_low)[0]
     blend_reference_gain = reference_gain_of(blend_reference)
     blend_reference_hits = HIT_COST * max(0, len(blend_reference) - market.free_transfers)
 
@@ -632,8 +733,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                 gate = (f"free gate (blend ≥ bar {move_bar.text()}, blend + prior ≥ "
                         f"{FREE_COMBINED_FLOOR:g})" if move_bar
                         else f"hit gate (blend ≥ {HIT_GATE}, prior > 0)")
-                reasons.append(f"{_label(scored.move, blend)} {scored.blend:+.3f} / "
-                               f"{scored.prior:+.3f} fails the {gate}")
+                reasons.append(f"{_label(scored.move, blend)} {gains_text(scored)} fails "
+                               f"the {gate}")
         taken = set(moves)
         displaced = set()
         allowance = 0.0
@@ -651,7 +752,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                             f"greedy reference takes {_label(winner.move, blend)} "
                             f"({group.deciding.reason})")
         singles = [s for s in legal_singles(plan, _market_after(market, moves, blend, bank),
-                                            blend, prior) if s.move not in displaced]
+                                            blend, prior, band_low=band_low)
+                   if s.move not in displaced]
         next_bars, next_bar_of = _bar_values(bar, blend, market.free_transfers)
         passing = [s for s in singles if _passes(s, free=True, bar=next_bar_of(s))]
         next_best = passing[0] if passing else (singles[0] if singles else None)
@@ -660,7 +762,7 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
             next_best_bar = next_bars[next_best.move]
         if used < market.free_transfers and passing:
             reasons.append(f"further free move passes: {_label(passing[0].move, blend)} "
-                           f"{passing[0].blend:+.3f} / {passing[0].prior:+.3f} "
+                           f"{gains_text(passing[0])} "
                            f"(bar {next_bars[passing[0].move].text()})")
         bar = blend_reference_gain[0] - allowance
         takes_winners = all(group.winner.move in taken for group in groups
@@ -697,6 +799,7 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         squad_after=tuple(plan), tie_groups=groups,
         blend_reference_gain=blend_reference_gain, move_bars=move_bars,
         reference_bars=reference_bars, next_best_bar=next_best_bar,
+        drop=drop, reference_drop=band_low.net((s.move for s in reference), horizon),
     )
 
 
@@ -722,10 +825,11 @@ def _freed(move: Move, market: Market, view: View) -> int:
 
 
 def bank_unlocks(squad: Sequence[int], market: Market, blend: View, prior: View, *,
-                 n: int = UNLOCK_TOP, bar: TransferBar | None = None) -> list[Unlock]:
+                 n: int = UNLOCK_TOP, bar: TransferBar | None = None,
+                 band_low: BandLow = NO_BAND) -> list[Unlock]:
     """The `n` club-legal singles that only the bank blocks and that would
-    pass their bar, fewest extra tenths first, then blend gain desc, out id,
-    in id."""
+    pass their bar after their band-low drop, fewest extra tenths first, then
+    blend gain desc, out id, in id."""
     bar = bar or TransferBar()
     clubs = Counter(blend[pid].club for pid in squad)
     base_blend, base_prior = objective(squad, blend), objective(squad, prior)
@@ -735,13 +839,14 @@ def bank_unlocks(squad: Sequence[int], market: Market, blend: View, prior: View,
         if extra <= 0 or not _club_legal(clubs, blend, [move]):
             continue
         after = _swap(squad, move.out, move.into)
-        gain = objective(after, blend) - base_blend
+        drop = band_low.net([move])
+        gain = objective(after, blend) - base_blend - drop
         move_bar = bar.of(move, blend, market.free_transfers)
         if gain < move_bar.value - _EPS:
             continue
-        scored = Scored(move, gain, objective(after, prior) - base_prior, -extra)
+        scored = Scored(move, gain, objective(after, prior) - base_prior - drop, -extra, drop)
         if _passes(scored, free=True, bar=move_bar.value):
-            found.append(Unlock(move, extra, scored.blend, scored.prior, move_bar))
+            found.append(Unlock(move, extra, scored.blend, scored.prior, move_bar, drop))
     found.sort(key=lambda u: (u.extra, -round(u.blend, _ORDER_DP), u.move.out, u.move.into))
     return found[:n]
 
@@ -771,8 +876,10 @@ def _frontier(moves: Iterable[Move], gains: Mapping[Move, float], view: View, sl
 def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View, *,
                  n: int = LINKED_TOP, slack: float = LINK_SLACK,
                  depth: int | None = LINK_DEPTH,
-                 bar: TransferBar | None = None) -> list[LinkedPair]:
-    """The `n` best linked pairs by combined blend gain, then bank left.
+                 bar: TransferBar | None = None,
+                 band_low: BandLow = NO_BAND) -> list[LinkedPair]:
+    """The `n` best linked pairs by combined blend gain, then bank left;
+    every gain is net of its band-low drop.
 
     An upgrade is a single the bank cannot pay for on its own and that gains
     on blend on its own; its funding is another single that frees at least
@@ -792,7 +899,8 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
         if money + market.bank >= 0 and money <= 0:
             continue
         freed[move] = money
-        gains[move] = objective(_swap(squad, move.out, move.into), blend) - base_blend
+        gains[move] = (objective(_swap(squad, move.out, move.into), blend) - base_blend
+                       - band_low.net([move]))
         (upgrades if money + market.bank < 0 else funding).append(move)
     upgrades = _frontier((m for m in upgrades if gains[m] > _EPS), gains, blend, slack, depth)
     funding = sorted(_frontier(funding, gains, blend, slack, depth),
@@ -811,7 +919,8 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
             if fund.out == up.out or fund.into == up.into \
                     or not _club_legal(clubs, blend, (up, fund)):
                 continue
-            gain = round(objective(plan(up, fund), blend) - base_blend, _ORDER_DP)
+            gain = round(objective(plan(up, fund), blend) - base_blend
+                         - band_low.net((up, fund)), _ORDER_DP)
             order = (-up.out, -up.into, -fund.out, -fund.into)
             candidate = (gain, market.bank + freed[up] + freed[fund], order, up, fund)
             key = frozenset((up.out, fund.out))
@@ -819,9 +928,12 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
                 best[key] = candidate
     ranked = sorted(best.values(), key=lambda c: c[:3], reverse=True)[:n]
     base_prior = objective(squad, prior)
-    return [LinkedPair(up, fund, gain, objective(plan(up, fund), prior) - base_prior, bank,
+    return [LinkedPair(up, fund, gain,
+                       objective(plan(up, fund), prior) - base_prior - band_low.net((up, fund)),
+                       bank,
                        (bar.of(up, blend, market.free_transfers),
-                        bar.of(fund, blend, market.free_transfers)))
+                        bar.of(fund, blend, market.free_transfers)),
+                       band_low.net((up, fund)))
             for gain, bank, _, up, fund in ranked]
 
 
@@ -829,14 +941,14 @@ def linked_pairs(squad: Sequence[int], market: Market, blend: View, prior: View,
 
 
 def captain_ranking(lineup: Lineup, view: View, k: int = 0, n: int = 5,
-                    certainty: Mapping[str, float] | None = None
-                    ) -> list[tuple[int, float, float]]:
+                    certainty: Mapping[str, float] | None = None,
+                    band_low: BandLow = NO_BAND) -> list[tuple[int, float, float]]:
     """(id, score, p_start0) for the top `n` of the XI. The score is raw
     GW-k EP, or EP × the uncertainty factor when `certainty` maps tags to
-    factors."""
+    factors, less the player's GW-k band-low drop."""
     def score(pid: int) -> float:
         factor = certainty.get(view[pid].uncertainty, 1.0) if certainty else 1.0
-        return view[pid].ep(k) * factor
+        return view[pid].ep(k) * factor - band_low.week(pid, k)
     ranked = sorted(lineup.xi, key=lambda pid: (-round(score(pid), _ORDER_DP), pid))
     return [(pid, score(pid), view[pid].p_start0) for pid in ranked[:n]]
 
@@ -958,8 +1070,27 @@ def load_views(store: SnapshotStore, analysis_root: Path, gw: int,
     is for reading historical files, whose stamps may predate this code's
     model; the prior view is then rebuilt with this code regardless."""
     bootstrap = load_cached_bootstrap(store, gw)
+    blend_documents, digests = _players_documents(analysis_root / f"gw{gw}")
+    if check_digest:
+        _check_model_digests(digests)
+    blend = rows_from_documents(blend_documents, bootstrap)
+    prior = rows_from_documents(prior_documents(store, analysis_root, gw, bootstrap, history),
+                                bootstrap)
+    return blend, prior
+
+
+def load_band_low(store: SnapshotStore, analysis_root: Path, gw: int) -> BandLow:
+    """The band-low table of gw{N}: fixtures.json's banded rows and each
+    players-*.json row's p_start_gw."""
     analysis_dir = analysis_root / f"gw{gw}"
-    blend_documents: list[dict] = []
+    documents, _ = _players_documents(analysis_dir)
+    return BandLow.from_fixtures(documents, load_fixtures(analysis_dir / "fixtures.json"),
+                                 load_cached_bootstrap(store, gw), gw)
+
+
+def _players_documents(analysis_dir: Path) -> tuple[list[dict], dict[Path, set[str]]]:
+    """Every players-*.json row, and the model digests each file carries."""
+    rows: list[dict] = []
     digests: dict[Path, set[str]] = {}
     for position in sorted(PLAYING_POSITIONS):
         path = analysis_dir / f"players-{position.name}.json"
@@ -967,10 +1098,5 @@ def load_views(store: SnapshotStore, analysis_root: Path, gw: int,
             raise ValueError(f"no {path} — run `fpl ep --position {position.name}` first")
         documents = json.loads(path.read_text(encoding="utf-8"))
         digests[path] = {d["model"] for d in documents if "model" in d}
-        blend_documents += documents
-    if check_digest:
-        _check_model_digests(digests)
-    blend = rows_from_documents(blend_documents, bootstrap)
-    prior = rows_from_documents(prior_documents(store, analysis_root, gw, bootstrap, history),
-                                bootstrap)
-    return blend, prior
+        rows += documents
+    return rows, digests

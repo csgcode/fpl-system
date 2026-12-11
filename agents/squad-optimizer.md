@@ -76,7 +76,8 @@ All transfer decisions score on the same 6-GW EP horizon.
 | hit (−4) | blend gross gain ≥ 6.0 and prior-only gross gain > 0 |
 
 Otherwise bank the free transfer. A move's gain is its marginal: the plan
-minus the plan with that pair undone, as `objective --moves` prints it. With
+minus the plan with that pair undone, less its band-low drop (§ Promoted-club
+band): the `adj` gains `objective --moves` prints. With
 free transfers left after your plan, `objective` must show no further move
 passing its bar.
 
@@ -97,18 +98,22 @@ test, the band-low test, and only to the decisions it can still change:
 transfers in, captain and vice. A held player starts on EP order whatever
 the band; name his banded weeks in the proposal as accepted risk.
 
-Band-low drop of a player in a banded gameweek k:
-`cs_pts × min(0.15, p_cs) × p_start_gw[k]`, with cs_pts 4 for GKP and DEF,
-1 for MID, 0 for FWD. It treats P60 as 1, so it never understates the drop.
-This is the one figure you compute yourself; show each banded week's p_cs,
-p_start_gw and drop.
+`objective` applies the test; never compute the drop yourself. Each banded
+fixture row takes `cs_pts × min(0.15, p_cs) × p_start_gw[k]` off the
+player's week (cs_pts 4 for GKP and DEF, 1 for MID, 0 for FWD). It treats
+P60 as 1, so it never understates the drop. Formula: docs/ep-model.md §7.
 
-- Transfer in: subtract the incoming player's summed band-low drop over the
-  window from the move's blend and prior-only gains. The move must still pass
-  the transfer rule; if it does not, it fails C4/C12.
-- Captain and vice: rank on GW-N EP minus the GW-N band-low drop. This
-  ranking replaces the undiscounted one in § Captaincy only when the two
-  differ.
+- Transfer in: a move's drop is the bought player's drop less the sold
+  player's, over the window the gain is scored on (six gameweeks; GW N only
+  under `--chip freehit`). Every move row prints the raw gains, `drop` and
+  `adj` (the adjusted gains); the gate, the greedy reference, the tie-break,
+  the plan verdict, bank unlocks and linked pairs all judge the adjusted
+  gains. Quote the row verbatim. A move that fails only after the drop
+  fails C4/C12; say so in its reason.
+- Captain and vice: when the ranking on GW-N EP minus the GW-N drop differs
+  from the undiscounted one, `objective` prints a `captain band-low top 5`
+  line under the XI. That ranking then replaces the undiscounted one in
+  § Captaincy; quote it. No such line means the order is unchanged.
 
 There is no largest-term test: whether a banded clean-sheet term exceeds the
 appearance, DefCon or saves term is not the rule.

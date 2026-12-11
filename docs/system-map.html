@@ -1326,7 +1326,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Score every single move",
-    "detail": "`objective` prints the baseline, every legal single transfer with its blend and prior-only gain and gate result, the greedy reference plan, and the `tie-break move:` and `tie-break group:` lines.",
+    "detail": "`objective` prints the baseline, every legal single transfer with its blend and prior-only gain, its band-low drop, the adjusted gains and its gate result, the greedy reference plan, and the `tie-break move:` and `tie-break group:` lines.",
     "where": "fpl/objective.py:legal_singles, greedy_reference, tie_break_moves"
    },
    {
@@ -1378,11 +1378,12 @@ footer { font-size: 13px; color: var(--muted); }
    }
   ],
   "rules": [
+   "Band-low drop (C4/C12): a move's gains are judged net of the clean-sheet points the bought player loses at the low end of a promoted club's ±15pp P(CS) band (cs_pts × min(0.15, p_cs) × p_start_gw per banded row), less the sold player's, over the scored window. `objective` computes and prints it; the optimizer quotes it.",
    "Free move: blend gain ≥ the move's bar (1.5 plus the adjustments of the conditions that hold for it, printed on its row) and blend gain + prior-only gain ≥ 0. Hit (−4 points): blend gross gain ≥ 6.0 and prior-only gross gain > 0. Otherwise the free transfer is banked.",
    "When a plan takes hits, its lowest-gain moves are the paid ones. With free transfers left after the plan, `objective` must show no further move passing its bar.",
    "Tie-break: when two moves share the same outgoing player and are within 0.5 blend EP6, the reference prefers the steadier incoming player: higher 3-GW mean p4_gw by at least 0.03 (GKP and FWD only), else a return rate higher by at least 0.2 with 3+ rounds each, else EP6. A plan that takes the other move fails.",
    "Hard constraints: budget = team_value (never add bank again), 2 GKP / 5 DEF / 5 MID / 3 FWD, at most 3 per club, a legal XI formation.",
-   "Captain: the highest undiscounted single-GW EP in the XI. Only within 0.5 EP may the pick prefer a player with p_start_gw[0] ≥ 0.85. The uncertainty tag never scales EP.",
+   "Captain: the highest undiscounted single-GW EP in the XI. Only within 0.5 EP may the pick prefer a player with p_start_gw[0] ≥ 0.85. The uncertainty tag never scales EP. When `objective` prints a `captain band-low top 5` line (GW-N EP less the GW-N band-low drop), that ranking replaces the undiscounted one.",
    "Chips: a wildcard or free hit must beat the best plan without it by ≥ 6.0 blend and ≥ 0 prior-only; a free hit is scored on GW N alone. A chip whose window ends inside the six-week horizon is expiring: `objective` scores every week it has left and the chip is played in its best week (blend > 0, prior-only ≥ 0); a free hit then needs only to beat the greedy plan. `chip:` is emitted every gameweek, `chip: null` included.",
    "Free transfers next GW: min(5, free − used + 1) when used ≤ free, else 1.",
    "Suggestions never override a hard constraint, the transfer rule or the audit trail. They may add a candidate or break a tie within 0.5 EP6 (only when the `tie-break group:` line ends '(decided by blend)') or 0.5 single-GW EP for captaincy. Two rows pulling apart: the higher S# wins.",
@@ -1514,7 +1515,7 @@ footer { font-size: 13px; color: var(--muted); }
    "5 Template exposure: players owned above 30% that are not held, and the rank cost if they haul.",
    "6 Fixture myopia: does the squad decay right after the 6-GW window when no free transfers are left?",
    "7 Hit justification: any −4 with a flimsy case, or whose gross gain changes sign prior-only. A move named the winner on `objective`'s tie-break group line is not a finding.",
-   "8 Captaincy: the pick must be the highest undiscounted single-GW EP, unless the 0.5 tie-break with p_start_gw[0] ≥ 0.85 applies. EP is never weighted by the uncertainty tag.",
+   "8 Captaincy: the pick must be the highest undiscounted single-GW EP, unless the 0.5 tie-break with p_start_gw[0] ≥ 0.85 applies or `objective`'s `captain band-low top 5` line reorders it. EP is never weighted by the uncertainty tag. The proposal quotes each move's band-low drop and adjusted gains from `objective`; a hand-computed drop that differs is a finding.",
    "9 Recency bias: any pick driven by last gameweek's haul rather than underlying numbers.",
    "10 Chip path: is there a realistic window to use all set-1 chips before the GW19 deadline, and does any move sell a Triple Captain target or dismantle a Bench Boost bench?",
    "11 Price risk: buys or holds at imminent price-fall risk; approved transfers are POSTed before the next overnight price change.",

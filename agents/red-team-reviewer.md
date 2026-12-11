@@ -47,9 +47,11 @@ analysis files but must form independent judgments.
    is justified only by the optimizer's tiebreak — within 0.5 EP, prefer
    `p_start_gw[0]` ≥ 0.85 — or by the C4/C12 band-low test
    (agents/squad-optimizer.md § Promoted-club band). Never weight EP by the
-   `uncertainty` tag. Recompute the band-low test for every transfer in and
-   for captain and vice; it never applies to a held player's starting place,
-   and a largest-term reading of C4/C12 is not a finding.
+   `uncertainty` tag. The band-low test is `objective`'s: rerun it and check
+   the proposal quotes each move's `drop` and `adj` gains and, when printed,
+   the `captain band-low top 5` line; a hand-computed drop that differs from
+   `objective`'s is a finding. It never applies to a held player's starting
+   place, and a largest-term reading of C4/C12 is not a finding.
 9. Recency bias: any pick driven by last GW's haul rather than underlying
    numbers?
 10. Chip path: does a realistic window remain to use all four set-1 chips

@@ -552,7 +552,57 @@ it is code.
   A legal squad is 2/5/5/3, at most 3 per club, and bank ≥ 0 after its
   moves.
 - **Move marginal:** the plan's objective minus the objective of the plan
-  with that one pair undone.
+  with that one pair undone, less the move's band-low drop (below).
+- **Band-low drop (C4/C12):** a promoted club's P(CS) carries a ±15pp band,
+  marked `band: true` on its rows in fixtures.json. A player's band-low drop
+  in gameweek N+k is the clean-sheet points he loses at the bottom of that
+  band:
+
+  `drop[k] = Σ over his club's banded rows in GW N+k of cs_pts × min(0.15, p_cs) × p_start_gw[k]`
+
+  cs_pts is 4 for a goalkeeper or defender, 1 for a midfielder and 0 for a
+  forward. A double gameweek has two rows and a blank none. `p_start_gw`
+  comes from the player's players-{pos}.json row; the drop treats P60 as 1,
+  so it never understates the loss.
+
+  The drop is netted on both sides of a move: a move's drop is the bought
+  player's drop minus the sold player's, summed over the window its gain is
+  scored on (GW N..N+5, or GW N alone for a free hit plan). Selling a player
+  with banded weeks therefore earns back what he would have lost. A plan's,
+  a pair's or a reference's drop is the sum over its moves. The same figure
+  comes off both readings, so the adjusted gains are raw gain − drop on
+  blend and on prior-only.
+
+  Every pass or fail reads the adjusted gains: each move's bar and gate,
+  the free-move blend + prior-only ≥ 0 condition, the greedy reference and
+  its tie-breaks, the plan's per-move marginals and verdict (including
+  "further free move passes" when banking), the chip gates' comparison with
+  the greedy plan, bank unlocks and linked pairs. A held player is never
+  dropped: the band changes no XI, only the moves and the captaincy.
+
+  Each move row prints the raw gains, the drop and the adjusted gains. The
+  singles, linked-pair and bank-unlock tables add two cells after the raw
+  blend and prior-only: `drop 0.042 | adj +1.525 / -0.771`. The plan's moves,
+  the best single after the plan, the greedy reference's moves and the
+  verdict read `+1.567 / -0.729, drop 0.042, adj +1.525 / -0.771`, and the
+  plan and reference totals `blend … prior …; drop …, adj blend … prior …`.
+  In the JSON each move, pair and unlock keeps `blend` and `prior` as the raw
+  gains and adds `drop` and `adjusted` (`blend`, `prior`); `plan` adds `drop`
+  and `adjusted` beside `gain`, and the document adds `reference_drop` and
+  `reference_adjusted` beside `reference_gain`. Tie-break lines print the
+  adjusted blend they were decided on.
+
+  GW15 example: Van Hecke → Silva, +1.567 / −0.729 raw. Silva's one banded
+  week drops 0.570, Van Hecke's 0.528, so the move's drop is 0.042 and it
+  reads +1.525 / −0.771: it passes bar 1.5. Kinsky → Tzolakis drops 3.306
+  for six banded Hull weeks less Kinsky's 0.570, and fails at −1.109 /
+  −2.712.
+- **Captain under the band:** besides the undiscounted ranking, `objective`
+  ranks the XI on GW-N EP minus the GW-N band-low drop. When that order
+  differs from the undiscounted one, it prints a `captain band-low top 5`
+  line under the XI, each player with his drop, and that ranking replaces
+  the undiscounted one. The JSON always carries it as `captain_band_low`
+  (`differs`, and `ranking` with `ep`, `drop` and `score` per player).
 - **Gates:** a free move needs a blend gain of at least its own bar, and its
   blend gain plus its prior-only gain must be at least 0
   (`FREE_COMBINED_FLOOR`). Earlier seasons can then block a free move only
@@ -651,8 +701,9 @@ it is code.
   in `fpl/transfer_bar.py`, which is a model change made by hand. Ledgers
   written before this change carry no conditions; re-running `calibrate`
   for a past round adds them.
-- **Greedy reference:** repeatedly take the best legal single move (blend
-  gain, then out id, then in id) that passes the gate for its slot: its own
+- **Greedy reference:** repeatedly take the best legal single move
+  (adjusted blend gain, then out id, then in id) that passes the gate for
+  its slot: its own
   bar and blend + prior-only ≥ 0 while free transfers last, then the hit
   gate. A plan's blend gain may fall at most 0.05 below the
   reference's.

@@ -700,3 +700,102 @@ def test_without_a_free_hit_the_state_and_squad_come_from_one_final(repo, capsys
     assert run("--format", "json") == 0
     document = json.loads(capsys.readouterr().out)
     assert document["squad_from"] == document["state_from"] == LATEST_FINAL
+
+
+# ------------------------------------------------------------ band-low drop
+
+BANDED_CLUB = "EEE"  # P16's club (16 % 6 + 1 = 5); also P4 and P10
+
+
+def band(root, club=BANDED_CLUB):
+    path = root / "data" / "analysis" / f"gw{GW}" / "fixtures.json"
+    document = json.loads(path.read_text())
+    for fixture in document["fixtures"]:
+        fixture["band"] = fixture["club"] == club
+    path.write_text(json.dumps(document))
+
+
+@pytest.fixture
+def banded(repo):
+    """EEE's six weeks are banded at p_cs 0.3: P16 (MID, starts every week)
+    drops 1 × 0.15 × 1.0 a week, P10 (MID, starts 0.9) 0.135."""
+    band(repo)
+    return repo
+
+
+def test_every_move_row_prints_the_raw_gains_the_drop_and_the_adjusted_gains(banded, capsys):
+    assert run("--moves", "11:16") == 1
+    out = capsys.readouterr().out
+    row = next(r for r in single_rows(out) if "| P11 → P16 |" in r)
+    cells = row.split(" | ")
+    raw_blend, raw_prior = float(cells[2]), float(cells[3])
+    assert cells[4] == "drop 0.900"
+    assert cells[5] == f"adj {raw_blend - 0.9:+.3f} / {raw_prior - 0.9:+.3f}"
+    move = next(line for line in out.splitlines() if line.startswith("  move P11 → P16"))
+    assert f"+{raw_blend:.3f} / {raw_prior:+.3f}, drop 0.900, adj {raw_blend - 0.9:+.3f}" in move
+    plan = lines_of(out)["plan"]
+    assert f"blend {raw_blend:+.3f} prior {raw_prior:+.3f}; drop 0.900, adj blend " in plan
+    # P10 → P16 sells a banded player too: its net drop is 0.09, so the
+    # greedy reference takes it and the plan falls short of it.
+    reference = lines_of(out)["reference (greedy)"]
+    assert reference.startswith("reference (greedy): P10 → P16 ")
+    assert "drop 0.090" in reference
+    assert "below the blend-only greedy reference" in lines_of(out)["verdict"]
+
+
+def test_rows_print_a_zero_drop_when_no_week_is_banded(repo, capsys):
+    assert run() == 0
+    rows = single_rows(capsys.readouterr().out)
+    assert rows and all(" | drop 0.000 | adj " in row for row in rows)
+
+
+def test_json_carries_the_raw_gains_the_drop_and_the_adjusted_gains(banded, capsys):
+    assert run("--moves", "11:16", "--format", "json") == 1
+    document = json.loads(capsys.readouterr().out)
+    move = document["plan"]["moves"][0]
+    assert move["drop"] == 0.9
+    assert move["adjusted"] == {"blend": round(move["blend"] - 0.9, 3),
+                                "prior": round(move["prior"] - 0.9, 3)}
+    plan = document["plan"]
+    assert plan["drop"] == 0.9
+    assert plan["adjusted"]["blend"] == round(plan["gain"]["blend"] - 0.9, 3)
+    assert all({"drop", "adjusted"} <= set(row) for row in document["top"])
+    assert document["reference_drop"] == 0.09
+    assert document["reference_adjusted"]["blend"] == round(
+        document["reference_gain"]["blend"] - 0.09, 3)
+
+
+def test_the_drop_of_the_player_sold_is_netted(repo, capsys):
+    path = repo / "data" / "analysis" / f"gw{GW}" / "fixtures.json"
+    document = json.loads(path.read_text())
+    for fixture in document["fixtures"]:
+        fixture["band"] = True
+    path.write_text(json.dumps(document))
+    run("--moves", "11:16", "--format", "json")
+    move = json.loads(capsys.readouterr().out)["plan"]["moves"][0]
+    # Both MIDs are banded at p_cs 0.3; P16 starts every week, P11 0.3 of them.
+    assert move["drop"] == pytest.approx(6 * 0.15 * (1.0 - 0.3), abs=1e-3)
+
+
+def test_the_band_low_captain_ranking_prints_only_when_it_differs(repo, capsys):
+    assert run("--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["captain_band_low"]["differs"] is False
+    assert run() == 0
+    assert "captain band-low top 5" not in capsys.readouterr().out
+
+
+def test_the_band_low_captain_ranking_prints_when_a_banded_defender_drops_down_it(repo, capsys):
+    band(repo, "DDD")  # P3, a starting DEF: 4 × 0.15 × 0.9 = 0.54 off his GW EP
+    assert run() == 0
+    out = capsys.readouterr().out
+    plain = next(line for line in out.splitlines() if line.startswith(f"GW{GW} XI "))
+    line = next(line for line in out.splitlines() if line.startswith("captain band-low top 5"))
+    assert "captain top 5: P3 3.791" in plain
+    assert ": P4 3.791 (drop 0.000)" in line and "P3 " not in line
+    assert run("--format", "json") == 0
+    captains = json.loads(capsys.readouterr().out)["captain_band_low"]
+    assert captains["differs"] is True
+    top = captains["ranking"][0]
+    assert (top["id"], top["drop"], top["score"]) == (4, 0.0, top["ep"])
+    assert 3 not in {c["id"] for c in captains["ranking"]}
