@@ -1001,7 +1001,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Run EP and read the table",
-    "detail": "Runs `fpl ep` for the position and checks the numbers; one rerun is allowed after fixing a p_start or override. Missing history triggers one `summaries --missing-past` fetch. A share-check flag is acted on only for rows where the analyst set xg90, xa90 or attack_mult.",
+    "detail": "Runs `fpl ep` for the position and checks the numbers; one rerun is allowed after fixing a p_start or override. Missing history triggers one `summaries --missing-past` fetch. A share-check flag is acted on only for rows where the analyst set xg90, xa90 or attack_mult, in the flag's direction: EP>club lowers the rate, EP<club raises it.",
     "where": "agents/player-analyst.md Call 4"
    },
    {
@@ -1140,7 +1140,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Write and print",
-    "detail": "Writes players-{pos}.json sorted by ep_total6, each row stamped with the model digest. Prints a `model <digest>` line, the top rows with their term breakdown and p4/ret5/share columns, the coverage line and one `share check` line.",
+    "detail": "Writes players-{pos}.json sorted by ep_total6, each row stamped with the model digest. Prints a `model <digest>` line, the top rows with their term breakdown and p4/ret5/share columns, the coverage line and one `share check` line naming each flagged id with its direction: EP>club means the rate is too high, EP<club too low.",
     "where": "fpl/ep.py:write_predictions; fpl/__main__.py (ep command)"
    }
   ],

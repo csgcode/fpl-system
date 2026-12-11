@@ -390,10 +390,21 @@ Team-xG share check: for each player with at least 3 counted starts, `ep`
 compares the share of his club's xG and xA that his EP rates assume with the
 share he has actually taken this season, and flags the row when the two
 differ by more than 0.05 or 40% of the season share, whichever is larger
-(`fpl/team_share.py`). It prints one `share check: <k> flagged (ids …)` line;
-`--share-detail` adds one line per flagged row with both shares. The flag is
-a reading aid for the analyst: a reason to look again at that player's rates,
-never on its own a reason to override them. When the check cannot run (no
+(`fpl/team_share.py`). Each flag has a direction:
+
+- `xG EP>club` or `xA EP>club`: the EP rate assumes a bigger share than the
+  player has taken this season, so the rate is too high.
+- `xG EP<club` or `xA EP<club`: it assumes a smaller share, so the rate is
+  too low.
+
+`ep` prints one summary line naming each flagged id with its directions, in
+id order, players separated by `, ` and one player's two flags by `; `, for
+example `share check: 2 flagged (194 xG EP<club, 233 xG EP>club; xA EP<club)`.
+With nothing flagged it prints `share check: 0 flagged`. `--share-detail`
+adds one line per flagged row with both shares and the starts counted. The
+flag is a reading aid for the analyst: a reason to look again at that
+player's rates, never on its own a reason to override them. When the analyst
+has overridden the rate, the direction says which way to move it. When the check cannot run (no
 event-live snapshot to measure club xG from), `ep` prints a `share check
 skipped` warning and still writes the file.
 

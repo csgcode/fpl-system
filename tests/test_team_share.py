@@ -22,6 +22,7 @@ from fpl.team_share import (
     labels,
     observed_shares,
     share_flags,
+    summary,
 )
 
 
@@ -152,6 +153,16 @@ def test_both_xg_and_xa_flagged() -> None:
         "xG EP>club (implied 0.30, season 0.18, 4 starts); "
         "xA EP<club (implied 0.02, season 0.12, 4 starts)"
     )
+
+
+def test_summary_names_each_flagged_id_with_its_directions_in_id_order() -> None:
+    flagged = {
+        233: share_flags(implied_xg=0.30, implied_xa=0.02, shares=_season(0.18, 0.12)),
+        194: share_flags(implied_xg=0.12, implied_xa=None, shares=_season(0.28)),
+    }
+
+    assert summary(flagged) == "194 xG EP<club, 233 xG EP>club; xA EP<club"
+    assert summary({}) is None
 
 
 def _document(*, xg90: float, xa90: float, team: str = "TST") -> dict[str, Any]:

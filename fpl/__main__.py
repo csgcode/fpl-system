@@ -1211,8 +1211,8 @@ def _print_share_check(
     result: EpResult, flagged: dict[int, tuple[team_share.ShareFlag, ...]], *, detail: bool
 ) -> None:
     ids = sorted(flagged)
-    listed = f" (ids {','.join(str(i) for i in ids)})" if ids else ""
-    _stderr(f"share check: {len(ids)} flagged{listed}")
+    listed = team_share.summary(flagged)
+    _stderr(f"share check: {len(ids)} flagged" + (f" ({listed})" if listed else ""))
     if detail:
         names = {row.id: row.name for row in result.rows}
         for pid in ids:

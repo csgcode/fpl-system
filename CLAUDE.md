@@ -429,9 +429,11 @@ Mechanics:
 - Analysts pull filtered views (e.g. `players --position MID --format json`)
   instead of reading full dumps, to keep context small.
 - `ep` prints a `model <digest>` line, `p4`/`ret5`/`share` columns and one
-  `share check` line (`--share-detail` names each flagged row). `objective`
-  prints a `tie-break move:` line and `p4₃`/`ret5` columns, and refuses
-  players files built by another model version. docs/ep-model.md §3, §4, §9.
+  `share check` line naming each flagged id with its direction, `EP>club`
+  (rate too high) or `EP<club` (rate too low); `--share-detail` adds each
+  flagged row's shares. `objective` prints a `tie-break move:` line and
+  `p4₃`/`ret5` columns, and refuses players files built by another model
+  version. docs/ep-model.md §3, §4, §9.
 
 ## Persistence rules
 - Never overwrite raw or decision files; each GW gets its own directory —

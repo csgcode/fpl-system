@@ -452,14 +452,14 @@ def test_ep_flags_a_share_disagreement(tmp_path, capsys):
     header = header_line(captured.out)
     assert header.index("crd") < header.index("share") < header.index("fixtures")
     assert "xG EP>club" in alpha_line(captured.out)
-    assert share_lines(captured.err) == ["share check: 1 flagged (ids 1)"]
+    assert share_lines(captured.err) == ["share check: 1 flagged (1 xG EP>club)"]
 
 
 def test_ep_share_detail_names_each_flagged_row(tmp_path, capsys):
     data_root, analysis_root = seed_share_check(tmp_path)
     assert run(data_root, analysis_root, "--share-detail") == 0
     assert share_lines(capsys.readouterr().err) == [
-        "share check: 1 flagged (ids 1)",
+        "share check: 1 flagged (1 xG EP>club)",
         f"share check: id 1 Alpha {ALPHA_SHARE_DETAIL}",
     ]
 

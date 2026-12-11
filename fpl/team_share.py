@@ -121,6 +121,12 @@ def details(flags: Sequence[ShareFlag]) -> str | None:
     return "; ".join(flag.detail for flag in flags) or None
 
 
+def summary(flagged: Mapping[int, Sequence[ShareFlag]]) -> str | None:
+    """Each flagged id with its labels, in id order and joined by ", ", or
+    None when nothing is flagged."""
+    return ", ".join(f"{pid} {labels(flagged[pid])}" for pid in sorted(flagged)) or None
+
+
 def _far_apart(implied: float, season: float) -> bool:
     return abs(implied - season) > max(SHARE_ABS_TOL, SHARE_REL_TOL * season)
 

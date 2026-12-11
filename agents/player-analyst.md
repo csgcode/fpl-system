@@ -75,7 +75,18 @@ bound. If it lists missing summaries for players you care about, run
 players with no summary in any gameweek; the next `ep` syncs them into the
 season store) and rerun. A `share check` warning or a `share` flag is
 evidence about the rates. Act on it only for a row where you set `xg90`,
-`xa90` or `attack_mult`. Never file a backlog row per flag.
+`xa90` or `attack_mult`. Each flag names its direction, on the `share check`
+line and in the `share` column:
+- `xG EP>club` or `xA EP>club`: the rate implies a bigger share of his
+  club's xG than he has taken this season. Your override is too high: lower
+  it.
+- `xG EP<club` or `xA EP<club`: it implies a smaller share. Your override is
+  too low: raise it.
+
+Never move a rate against its flag. When you have cut a flagged row's rate
+in an earlier gameweek and its flag now reads EP<club, or raised it and it
+reads EP>club, those earlier changes went the wrong way: review them before
+setting this week's value. Never file a backlog row per flag.
 
 **Call 5 — Write data/analysis/gwN/players-POS.md** (template below).
 
@@ -209,9 +220,10 @@ Written by `fpl ep`, never by you.
 ## Nailed cheap beats rotating premium   — ≤ 5 cases
 ## Retro compliance         — one line per active A3 correction
 ## Escalations              — ≤ 5 unresolved doubts the optimizer should know: a
-                              flag you could not price confidently. Never date a
-                              flag by news_added. Model or code
-                              gaps go to docs/backlog.md, not here
+                              flag you could not price confidently. A share flag
+                              listed here names its direction (EP>club or
+                              EP<club). Never date a flag by news_added. Model
+                              or code gaps go to docs/backlog.md, not here
 ```
 
 Return to the orchestrator: both file paths, top 5 by EP6, override count,
