@@ -1,0 +1,160 @@
+{
+ "gw": 15,
+ "refreshed_at": "2026-12-11T14:47:01.337735+00:00",
+ "baseline": {
+  "source": "data/raw/gw15/.archive/bootstrap-20261211T135259_301492Z.json",
+  "fetched_at": "2026-12-11T13:52:59.301492+00:00",
+  "age_hours": 0.9005656230555555,
+  "stale": false
+ },
+ "gate_ids": [
+  496,
+  385,
+  4,
+  115,
+  112,
+  60,
+  332,
+  453,
+  480,
+  127,
+  68,
+  542,
+  411,
+  379,
+  249
+ ],
+ "gate_changed": false,
+ "gate": [],
+ "pool": [
+  {
+   "id": 12,
+   "web_name": "Saka",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "news",
+     "before": "Thigh injury - Expected back 20 Dec",
+     "after": "Thigh injury - Expected back 27 Dec"
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "web_name": "Zubimendi",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "status",
+     "before": "i",
+     "after": "d"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 0,
+     "after": 75
+    },
+    {
+     "field": "news",
+     "before": "Hamstring injury - Expected back 13 Dec",
+     "after": "Hamstring injury - 75% chance of playing"
+    }
+   ]
+  },
+  {
+   "id": 200,
+   "web_name": "Lacroix",
+   "position": "DEF",
+   "changes": [
+    {
+     "field": "status",
+     "before": "i",
+     "after": "a"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 0,
+     "after": 100
+    },
+    {
+     "field": "news",
+     "before": "Hamstring injury - Unknown return date",
+     "after": ""
+    }
+   ]
+  },
+  {
+   "id": 308,
+   "web_name": "Furlong",
+   "position": "DEF",
+   "changes": [
+    {
+     "field": "status",
+     "before": "d",
+     "after": "i"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 50,
+     "after": 0
+    },
+    {
+     "field": "news",
+     "before": "Knee injury - 50% chance of playing",
+     "after": "Knee injury - Unknown return date"
+    }
+   ]
+  },
+  {
+   "id": 419,
+   "web_name": "Martinez",
+   "position": "DEF",
+   "changes": [
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 75,
+     "after": 25
+    },
+    {
+     "field": "news",
+     "before": "Unspecified injury - 75% chance of playing",
+     "after": "Unspecified injury - 25% chance of playing"
+    }
+   ]
+  },
+  {
+   "id": 543,
+   "web_name": "Diarra",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 50,
+     "after": 75
+    },
+    {
+     "field": "news",
+     "before": "Muscular injury - 50% chance of playing",
+     "after": "Muscular injury - 75% chance of playing"
+    }
+   ]
+  },
+  {
+   "id": 552,
+   "web_name": "Brobbey",
+   "position": "FWD",
+   "changes": [
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 50,
+     "after": 75
+    },
+    {
+     "field": "news",
+     "before": "Muscular injury - 50% chance of playing",
+     "after": "Muscular injury - 75% chance of playing"
+    }
+   ]
+  }
+ ]
+}
