@@ -375,13 +375,7 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
         move_bar = report.move_bars[index]
         yield line + _bar_note(scored, move_bar)
         yield from _evidence_lines(move_bar)
-    if report.next_best is not None:
-        nb = report.next_best
-        yield (f"after plan, best single: {_pair(nb, blend)} {gains_text(nb)} — "
-               f"{_bar_note(nb, report.next_best_bar)}")
-        yield from _evidence_lines(report.next_best_bar)
-    else:
-        yield "after plan, best single: none legal"
+    yield from _after_plan_lines(report, blend)
     if report.reference:
         moves = ", ".join(f"{_pair(s, blend)} {gains_text(s)} ({_slot_text(b)})"
                           for s, b in zip(report.reference, report.reference_bars))
@@ -391,6 +385,8 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
             yield from _evidence_lines(move_bar)
     else:
         yield "reference (greedy): bank — no move passes its gate"
+    for flaw in report.unplayable_references:
+        yield f"reference check skipped: {flaw}"
     yield from _tie_break_lines(report, blend, graded=args.moves is not None)
     if blocked is not None:
         yield from _blocked_lines(blocked, blend)
@@ -401,6 +397,20 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
     else:
         yield "verdict: PASS" + _judged_text(report, blend)
     yield from _lineup_lines(gw, list(report.squad_after), blend, band)
+
+
+def _after_plan_lines(report: PlanReport, blend):
+    nb, nb_bar = report.next_best, report.next_best_bar
+    if nb is None:
+        yield "after plan, best single: none legal"
+        return
+    if report.next_best_breaks:
+        broken = ", ".join(_move_text(move, blend) for move in report.next_best_breaks)
+        note = f"{_slot_text(nb_bar)}: passes alone, breaks {broken}{_unread('; ', nb_bar)}"
+    else:
+        note = _bar_note(nb, nb_bar)
+    yield f"after plan, best single: {_pair(nb, blend)} {gains_text(nb)} — {note}"
+    yield from _evidence_lines(nb_bar)
 
 
 def _slot_text(bar: Bar | None) -> str:
@@ -649,7 +659,8 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
             "bank_after": report.bank_after / 10, "used": report.used, "hits": report.hits,
             "ft_next": report.ft_next, "chip": report.chip,
         },
-        "next_best": (_with_bar(report.next_best, blend, report.next_best_bar)
+        "next_best": ({**_with_bar(report.next_best, blend, report.next_best_bar),
+                       "breaks": [_move_dict(m, blend) for m in report.next_best_breaks]}
                       if report.next_best else None),
         "reference": [_with_bar(s, blend, b)
                       for s, b in zip(report.reference, report.reference_bars)],
@@ -666,6 +677,7 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
         "reference_drop": round(report.reference_drop, 3),
         "reference_adjusted": {"blend": round(report.reference_gain[0], 3),
                                "prior": round(report.reference_gain[1], 3)},
+        "unplayable_references": list(report.unplayable_references),
         **_blocked_document(blocked, blend),
         "verdict": (None if args.moves is None
                     else "FAIL" if report.verdict_reasons else "PASS"),

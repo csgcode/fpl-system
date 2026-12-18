@@ -303,7 +303,11 @@ class Lineup:
 @dataclass(frozen=True)
 class PlanReport:
     """`gain` and `reference_gain` are net of the band-low drop of their
-    moves (`drop`, `reference_drop`) over the plan's horizon."""
+    moves (`drop`, `reference_drop`) over the plan's horizon.
+    `next_best_breaks` names the plan's moves the best single after the plan
+    would make fail, when it passes alone but breaks one.
+    `unplayable_references` describes each greedy reference that fails its
+    own gate; the verdict then compares no plan with it."""
 
     baseline: tuple[float, float]
     gain: tuple[float, float]
@@ -326,6 +330,8 @@ class PlanReport:
     next_best_bar: Bar | None = None
     drop: float = 0.0
     reference_drop: float = 0.0
+    next_best_breaks: tuple[Move, ...] = ()
+    unplayable_references: tuple[str, ...] = ()
 
     @property
     def tie_breaks(self) -> tuple[TieBreak, ...]:
@@ -537,16 +543,64 @@ def _combined_ok(scored: Scored) -> bool:
     return scored.blend + scored.prior >= FREE_COMBINED_FLOOR - _EPS
 
 
-def _bar_values(bar: TransferBar, view: View, free_transfers: int
-                ) -> tuple[dict[Move, Bar], Callable[[Scored], float]]:
-    """Each move's bar, worked out once per move."""
+def _bar_lookup(bar: TransferBar, view: View, free_transfers: int) -> Callable[[Move], Bar]:
+    """Each move's free-transfer bar, worked out once per move."""
     bars: dict[Move, Bar] = {}
 
-    def value(scored: Scored) -> float:
-        if scored.move not in bars:
-            bars[scored.move] = bar.of(scored.move, view, free_transfers)
-        return bars[scored.move].value
-    return bars, value
+    def of(move: Move) -> Bar:
+        if move not in bars:
+            bars[move] = bar.of(move, view, free_transfers)
+        return bars[move]
+    return of
+
+
+@dataclass(frozen=True)
+class Grade:
+    """A plan's moves under the transfer rule: each move's marginal, the bar
+    it faces (None for a paid move: the hits go to the lowest blend
+    marginals), and the marginals that fail their gate."""
+
+    marginals: tuple[Scored, ...]
+    bars: tuple[Bar | None, ...]
+    failing: frozenset[Move]
+
+
+def grade_moves(squad: Sequence[int], moves: Sequence[Move], market: Market, blend: View,
+                prior: View, *, bar_of: Callable[[Move], Bar],
+                band_low: BandLow = NO_BAND) -> Grade:
+    """The per-move gate of the transfer rule, the one test both the verdict
+    and the greedy reference apply: a free move needs blend ≥ its own bar
+    and blend + prior-only ≥ FREE_COMBINED_FLOOR; a paid move needs blend ≥
+    HIT_GATE and prior-only > 0. Every gain is the move's marginal, net of
+    its band-low drop."""
+    marginals = (tuple(move_marginals(squad, moves, market, blend, prior, band_low=band_low))
+                 if moves else ())
+    hits = max(0, len(moves) - market.free_transfers)
+    paid = {s.move for s in sorted(marginals, key=lambda s: (s.blend, s.move.out))[:hits]}
+    bars = tuple(None if s.move in paid else bar_of(s.move) for s in marginals)
+    failing = frozenset(s.move for s, b in zip(marginals, bars)
+                        if not _passes(s, free=b is not None,
+                                       bar=b.value if b is not None else BASE_BAR))
+    return Grade(marginals, bars, failing)
+
+
+def _gate_reason(scored: Scored, move_bar: Bar | None, view: View) -> str:
+    gate = (f"free gate (blend ≥ bar {move_bar.text()}, blend + prior ≥ "
+            f"{FREE_COMBINED_FLOOR:g})" if move_bar is not None
+            else f"hit gate (blend ≥ {HIT_GATE}, prior > 0)")
+    return f"{_label(scored.move, view)} {gains_text(scored)} fails the {gate}"
+
+
+def _broken_by(squad: Sequence[int], moves: Sequence[Move], candidate: Move, market: Market,
+               blend: View, prior: View, *, before: Grade, bar_of: Callable[[Move], Bar],
+               band_low: BandLow) -> tuple[Move, ...] | None:
+    """None when `candidate` fails its own gate beside `moves`; otherwise the
+    moves of the plan that pass without it and fail beside it."""
+    after = grade_moves(squad, [*moves, candidate], market, blend, prior, bar_of=bar_of,
+                        band_low=band_low)
+    if candidate in after.failing:
+        return None
+    return tuple(m for m in moves if m in after.failing and m not in before.failing)
 
 
 def _ratio(ret5: tuple[int, int] | None) -> float | None:
@@ -606,43 +660,52 @@ def tie_break_moves(singles: Sequence[Scored], view: View, *,
 
 
 def _greedy(squad: Sequence[int], market: Market, blend: View, prior: View,
-            calibrated: frozenset[Position] | None, bar: TransferBar, *, tie_break: bool = True,
-            band_low: BandLow = NO_BAND
-            ) -> tuple[tuple[Scored, ...], tuple[TieGroup, ...], tuple[Bar | None, ...]]:
-    """(moves taken, tie groups, each taken move's bar — None for a hit)."""
+            calibrated: frozenset[Position] | None, bar_of: Callable[[Move], Bar], *,
+            tie_break: bool = True, band_low: BandLow = NO_BAND
+            ) -> tuple[tuple[Scored, ...], tuple[TieGroup, ...], Grade]:
+    """(moves taken, tie groups, the taken plan's grade). A single counts
+    only when it passes the gate for its slot and, added to the moves already
+    taken, leaves every move of the plan passing `grade_moves`. Moves are
+    only ever added, so the plan the verdict grades is the plan built."""
     calibrated = P4_CALIBRATED if calibrated is None else calibrated
-    current, state, taken, groups, bars_taken = list(squad), market, [], [], []
-    bars, bar_of = _bar_values(bar, blend, market.free_transfers)
+    current, state, taken, groups = list(squad), market, [], []
+    grade = grade_moves(squad, [], market, blend, prior, bar_of=bar_of, band_low=band_low)
     for _ in range(sum(SHAPE.values())):
         free = len(taken) < market.free_transfers
-        candidates = [s for s in legal_singles(current, state, blend, prior, band_low=band_low)
-                      if (_combined_ok(s) if free else s.prior > _EPS)]
-        passing = [s for s in candidates
-                   if _passes(s, free=free, bar=bar_of(s) if free else BASE_BAR)]
-        if not passing:
+        moves = [s.move for s in taken]
+        admissible = [
+            s for s in legal_singles(current, state, blend, prior, band_low=band_low)
+            if _passes(s, free=free, bar=bar_of(s.move).value if free else BASE_BAR)
+            and _broken_by(squad, moves, s.move, market, blend, prior, before=grade,
+                           bar_of=bar_of, band_low=band_low) == ()]
+        if not admissible:
             break
-        step = (tie_break_moves(passing, blend, calibrated=calibrated, free=free,
-                                bar_of=bar_of) if tie_break else [])
+        step = (tie_break_moves(admissible, blend, calibrated=calibrated, free=free,
+                                bar_of=lambda s: bar_of(s.move).value) if tie_break else [])
         group = TieGroup(tuple(step)) if step else None
-        chosen = group.winner if group else passing[0]
+        chosen = group.winner if group else admissible[0]
         if group:
             groups.append(group)
         taken.append(chosen)
-        bars_taken.append(bars[chosen.move] if free else None)
         current = _swap(current, chosen.move.out, chosen.move.into)
         state = _after(state, chosen.move, blend, chosen.bank_after)
-    return tuple(taken), tuple(groups), tuple(bars_taken)
+        grade = grade_moves(squad, [*moves, chosen.move], market, blend, prior, bar_of=bar_of,
+                            band_low=band_low)
+    return tuple(taken), tuple(groups), grade
 
 
 def greedy_reference(squad: Sequence[int], market: Market, blend: View, prior: View, *,
                      calibrated: frozenset[Position] | None = None,
-                     bar: TransferBar | None = None,
+                     bar: TransferBar | None = None, tie_break: bool = True,
                      band_low: BandLow = NO_BAND) -> tuple[Scored, ...]:
     """The rule-compliant reference plan: repeatedly the best legal single
     that passes the gate for its slot (its own bar and blend + prior-only ≥
-    FREE_COMBINED_FLOOR while free transfers last, then the hit gate). A near tie on the
-    same outgoing player goes to the tie-break winner."""
-    return _greedy(squad, market, blend, prior, calibrated, bar or TransferBar(),
+    FREE_COMBINED_FLOOR while free transfers last, then the hit gate) and
+    leaves every move already taken passing beside it. A near tie on the same
+    outgoing player goes to the tie-break winner unless `tie_break` is
+    False (the blend-only reference)."""
+    bar_of = _bar_lookup(bar or TransferBar(), blend, market.free_transfers)
+    return _greedy(squad, market, blend, prior, calibrated, bar_of, tie_break=tie_break,
                    band_low=band_low)[0]
 
 
@@ -671,21 +734,24 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
                   calibrated: frozenset[Position] | None = None,
                   bar: TransferBar | None = None,
                   band_low: BandLow = NO_BAND) -> PlanReport:
-    """The plan against the transfer rule. Each free move faces its own bar
-    (fpl/transfer_bar.py); the hit moves are the lowest-gain ones. A free hit scores GW N only. A
-    transfer chip must beat the greedy no-chip plan, net of its hits, by
-    CHIP_GATE on blend without losing on prior-only; an `expiring` chip
-    (fpl/chips.py says play it now) needs only a positive blend edge. Both
-    bars are the
-    blend-only greedy reference. Without a chip, a plan that takes any other
-    move of a near tie whose final winner is not its blend-best move fails; a
-    plan that takes that winner may fall short of the bar by the winner's gap
-    to the blend-best move. A plan that takes every such winner is held at
-    most to the tie-break greedy reference's gain. Every gain is net of
-    its moves' band-low drop over the plan's horizon."""
+    """The plan against the transfer rule. Each move passes `grade_moves`:
+    each free move faces its own bar (fpl/transfer_bar.py); the hit moves
+    are the lowest-gain ones. With free transfers left, no further single
+    may pass its bar while leaving every move of the plan passing. A free
+    hit scores GW N only. A transfer chip must beat the greedy no-chip plan,
+    net of its hits, by CHIP_GATE on blend without losing on prior-only; an
+    `expiring` chip (fpl/chips.py says play it now) needs only a positive
+    blend edge. Both bars are the blend-only greedy reference. Without a
+    chip, a plan that takes any other move of a near tie whose final winner
+    is not its blend-best move fails; a plan that takes that winner may fall
+    short of the bar by the winner's gap to the blend-best move. A plan that
+    takes every such winner is held at most to the tie-break greedy
+    reference's gain. A reference whose own moves fail `grade_moves` is
+    named in `unplayable_references` and no plan is compared with it. Every
+    gain is net of its moves' band-low drop over the plan's horizon."""
     if chip is not None and chip not in TRANSFER_CHIPS:
         raise ValueError(f"unknown transfer chip {chip!r}; use {' or '.join(TRANSFER_CHIPS)}")
-    bar = bar or TransferBar()
+    bar_of = _bar_lookup(bar or TransferBar(), blend, market.free_transfers)
     horizon = 1 if chip == "freehit" else HORIZON
 
     def score(ids: Sequence[int]) -> tuple[float, float]:
@@ -696,8 +762,6 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     after = score(plan)
     drop = band_low.net(moves, horizon)
     gain = (after[0] - baseline[0] - drop, after[1] - baseline[1] - drop)
-    marginals = (tuple(move_marginals(squad, moves, market, blend, prior, band_low=band_low))
-                 if moves else ())
     used = len(moves)
 
     def reference_gain_of(taken: Sequence[Scored]) -> tuple[float, float]:
@@ -708,33 +772,32 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         ref_drop = band_low.net((s.move for s in taken), horizon)
         return ref_after[0] - baseline[0] - ref_drop, ref_after[1] - baseline[1] - ref_drop
 
-    reference, groups, reference_bars = _greedy(squad, market, blend, prior, calibrated, bar,
-                                                band_low=band_low)
+    reference, groups, reference_grade = _greedy(squad, market, blend, prior, calibrated,
+                                                 bar_of, band_low=band_low)
     reference_gain = reference_gain_of(reference)
-    blend_reference = _greedy(squad, market, blend, prior, calibrated, bar,
-                              tie_break=False, band_low=band_low)[0]
+    blend_reference, _, blend_reference_grade = _greedy(
+        squad, market, blend, prior, calibrated, bar_of, tie_break=False, band_low=band_low)
     blend_reference_gain = reference_gain_of(blend_reference)
     blend_reference_hits = HIT_COST * max(0, len(blend_reference) - market.free_transfers)
+    unplayable = tuple(
+        f"the {name} greedy reference fails its own gate: "
+        + "; ".join(_gate_reason(s, b, blend) for s, b in zip(grade.marginals, grade.bars)
+                    if s.move in grade.failing)
+        for name, grade in (("tie-break", reference_grade), ("blend-only", blend_reference_grade))
+        if grade.failing)
 
     reasons: list[str] = []
     next_best = None
     next_best_bar = None
+    next_best_breaks: tuple[Move, ...] = ()
     move_bars: tuple[Bar | None, ...] = ()
     if chip is None:
         hits = HIT_COST * max(0, used - market.free_transfers)
-        hit_moves = {s.move for s in sorted(marginals, key=lambda s: (s.blend, s.move.out))
-                     [:hits // HIT_COST]}
-        move_bars = tuple(None if s.move in hit_moves
-                          else bar.of(s.move, blend, market.free_transfers)
-                          for s in marginals)
-        for scored, move_bar in zip(marginals, move_bars):
-            free = move_bar is not None
-            if not _passes(scored, free=free, bar=move_bar.value if move_bar else BASE_BAR):
-                gate = (f"free gate (blend ≥ bar {move_bar.text()}, blend + prior ≥ "
-                        f"{FREE_COMBINED_FLOOR:g})" if move_bar
-                        else f"hit gate (blend ≥ {HIT_GATE}, prior > 0)")
-                reasons.append(f"{_label(scored.move, blend)} {gains_text(scored)} fails "
-                               f"the {gate}")
+        plan_grade = grade_moves(squad, moves, market, blend, prior, bar_of=bar_of,
+                                 band_low=band_low)
+        marginals, move_bars = plan_grade.marginals, plan_grade.bars
+        reasons.extend(_gate_reason(s, b, blend) for s, b in zip(marginals, move_bars)
+                       if s.move in plan_grade.failing)
         taken = set(moves)
         displaced = set()
         allowance = 0.0
@@ -754,41 +817,57 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         singles = [s for s in legal_singles(plan, _market_after(market, moves, blend, bank),
                                             blend, prior, band_low=band_low)
                    if s.move not in displaced]
-        next_bars, next_bar_of = _bar_values(bar, blend, market.free_transfers)
-        passing = [s for s in singles if _passes(s, free=True, bar=next_bar_of(s))]
-        next_best = passing[0] if passing else (singles[0] if singles else None)
+        passing = [s for s in singles if _passes(s, free=True, bar=bar_of(s.move).value)]
+        further, breaking = None, None
+        if used < market.free_transfers:
+            for scored in passing:
+                broken = _broken_by(squad, moves, scored.move, market, blend, prior,
+                                    before=plan_grade, bar_of=bar_of, band_low=band_low)
+                if broken == ():
+                    further = scored
+                    break
+                if breaking is None and broken:
+                    breaking = (scored, broken)
+            if further is not None:
+                reasons.append(f"further free move passes: {_label(further.move, blend)} "
+                               f"{gains_text(further)} (bar {bar_of(further.move).text()})")
+        if further is not None:
+            next_best = further
+        elif breaking is not None:
+            next_best, next_best_breaks = breaking
+        else:
+            next_best = passing[0] if passing else (singles[0] if singles else None)
         if next_best is not None:
-            next_bar_of(next_best)
-            next_best_bar = next_bars[next_best.move]
-        if used < market.free_transfers and passing:
-            reasons.append(f"further free move passes: {_label(passing[0].move, blend)} "
-                           f"{gains_text(passing[0])} "
-                           f"(bar {next_bars[passing[0].move].text()})")
-        bar = blend_reference_gain[0] - allowance
+            next_best_bar = bar_of(next_best.move)
+        gain_bar = blend_reference_gain[0] - allowance
         takes_winners = all(group.winner.move in taken for group in groups
                             if group.winner != group.best)
-        if takes_winners and reference_gain[0] < bar:
+        compared = not unplayable
+        if compared and takes_winners and reference_gain[0] < gain_bar:
             # A taken winner can change later greedy steps (bank, club limit),
             # so the tie-break reference may fall below the blend-only bar.
             if gain[0] < reference_gain[0] - REFERENCE_TOLERANCE:
                 reasons.append(f"plan gain {gain[0]:+.3f} below the tie-break greedy "
                                f"reference {reference_gain[0]:+.3f}")
-        elif gain[0] < bar - REFERENCE_TOLERANCE:
+        elif compared and gain[0] < gain_bar - REFERENCE_TOLERANCE:
             shortfall = f" less the tie-break gap {allowance:.3f}" if allowance > _EPS else ""
             reasons.append(f"plan gain {gain[0]:+.3f} below the blend-only greedy reference "
                            f"{blend_reference_gain[0]:+.3f}{shortfall}")
         next_ft: int | None = ft_next(free=market.free_transfers, used=used)
     else:
+        marginals = (tuple(move_marginals(squad, moves, market, blend, prior,
+                                          band_low=band_low)) if moves else ())
         hits = 0
         next_ft = None
         edge = (gain[0] - (blend_reference_gain[0] - blend_reference_hits),
                 gain[1] - blend_reference_gain[1])
-        if expiring:
+        compared = not blend_reference_grade.failing
+        if compared and expiring:
             if edge[0] <= _EPS or edge[1] < -_EPS:
                 reasons.append(f"{chip} fails the expiring-chip gate: {edge[0]:+.3f} / "
                                f"{edge[1]:+.3f} over the greedy plan (need blend > 0, "
                                f"prior ≥ 0)")
-        elif edge[0] < CHIP_GATE - _EPS or edge[1] < -_EPS:
+        elif compared and (edge[0] < CHIP_GATE - _EPS or edge[1] < -_EPS):
             reasons.append(f"{chip} fails the chip gate: {edge[0]:+.3f} / {edge[1]:+.3f} over "
                            f"the greedy plan (need blend ≥ {CHIP_GATE}, prior ≥ 0)")
     return PlanReport(
@@ -798,8 +877,9 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         expiring=expiring,
         squad_after=tuple(plan), tie_groups=groups,
         blend_reference_gain=blend_reference_gain, move_bars=move_bars,
-        reference_bars=reference_bars, next_best_bar=next_best_bar,
+        reference_bars=reference_grade.bars, next_best_bar=next_best_bar,
         drop=drop, reference_drop=band_low.net((s.move for s in reference), horizon),
+        next_best_breaks=next_best_breaks, unplayable_references=unplayable,
     )
 
 

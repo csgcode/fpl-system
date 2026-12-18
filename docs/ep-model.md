@@ -588,7 +588,8 @@ it is code.
   Every pass or fail reads the adjusted gains: each move's bar and gate,
   the free-move blend + prior-only ≥ 0 condition, the greedy reference and
   its tie-breaks, the plan's per-move marginals and verdict (including
-  "further free move passes" when banking), the chip gates' comparison with
+  "further free move passes" with free transfers left, which counts only a
+  move that breaks none of the plan's moves), the chip gates' comparison with
   the greedy plan, bank unlocks and linked pairs. A held player is never
   dropped: the band changes no XI, only the moves and the captaincy.
 
@@ -621,8 +622,14 @@ it is code.
   when the loss they show is bigger than this season's gain: +2.0 / −1.5
   passes, +2.0 / −3.0 fails as `fails (blend + prior −1.00 < 0)`. A hit
   needs blend ≥ 6.0 and prior-only > 0. When a plan takes hits, its lowest-gain moves are the
-  paid ones. With free transfers left, no further single move may pass its
-  bar.
+  paid ones. Each move is judged on its marginal: the plan's gain less the
+  gain of the same plan with that move undone. With free transfers left, no
+  further single move may pass its bar. A further move counts only if it
+  breaks no move already in the plan: added to the plan, it must leave every
+  one of the plan's moves passing. A move that passes alone but breaks one
+  is printed on the `after plan, best single` line as `passes alone, breaks
+  <move>` (in the JSON, `next_best.breaks`), and the verdict ignores it. The verdict, the greedy reference and
+  this check all apply the same per-move test (`grade_moves`).
 - **The free-transfer bar** (`fpl/transfer_bar.py`): each free move's bar is
   the base bar, 1.5 (`BASE_BAR`), plus the adjustment of every condition
   that holds for that move. The adjustments are small and add up; no single
@@ -715,14 +722,36 @@ it is code.
   for a past round adds them.
 - **Greedy reference:** repeatedly take the best legal single move
   (adjusted blend gain, then out id, then in id) that passes the gate for
-  its slot: its own
-  bar and blend + prior-only ≥ 0 while free transfers last, then the hit
-  gate. A plan's blend gain may fall at most 0.05 below the
-  reference's.
+  its slot (its own bar and blend + prior-only ≥ 0 while free transfers
+  last, then the hit gate) and breaks no move already taken. A move breaks
+  another when, with both in the plan, the other's marginal no longer
+  passes its gate. Moves are only added, never dropped or swapped, so the
+  reference is always a plan the verdict accepts. A near tie is decided
+  only among moves that break nothing. A plan's blend gain may fall at most
+  0.05 below the reference's.
+
+  The reference depends on the order in which moves are taken, so it is a
+  lower bound on the best plan the transfer rule allows, not the best plan
+  itself; the MILP optimizer planned for Phase 2 replaces it. GW16 example:
+  Tavernier → Groß passes alone (+3.063 / −2.758). Van Hecke → Muharemović
+  then passes alone too, but beside it Groß's marginal reads +2.684 /
+  −2.711, below blend + prior-only ≥ 0, so the reference takes Van Hecke →
+  Silva instead: +4.745 in all. Groß with Muharemović would score +5.550,
+  but it fails the transfer rule on Groß's move.
+
+  After building each reference, `objective` grades it with the same
+  per-move test. A reference that fails it is named on a `reference check
+  skipped:` line (in the JSON, `unplayable_references`), and no plan is
+  compared with it: the 0.05 check is
+  skipped, and so is the chip comparison when the blend-only reference
+  fails. The line is a safeguard and is not expected to print.
 - **Chips:** a wildcard or free hit must beat the greedy plan, net of its hit
   costs, by ≥ 6.0 on blend and ≥ 0 on prior-only. A free hit is scored on
   GW N alone. An expiring chip whose verdict is "play now" (below) must beat
   the greedy plan by more than 0 on blend and by at least 0 on prior-only.
+  The greedy plan here is the blend-only reference, which keeps the transfer
+  rule, so in a week where the best singles break each other the bar is
+  lower than the sum of the best singles: at GW16 it is +4.745, not +5.550.
 - **Chip table** (`fpl/chips.py`): one line for each Free Hit and Bench Boost
   window in the bootstrap `chips` array that is open, overlaps GW N..N+5,
   and has not been played. A chip counts as played in a window when the
@@ -1139,8 +1168,9 @@ still counts in n, because being available is part of being steady.
 ### The tie-break in `objective`
 
 When two single transfers share the same outgoing player and both pass the
-transfer rule, and the second is within 0.5 EP6 of the best, `objective`'s
-greedy reference picks the steadier incoming player:
+transfer rule, neither breaking a move the reference has already taken, and
+the second is within 0.5 EP6 of the best, `objective`'s greedy reference
+picks the steadier incoming player:
 
 1. the higher mean `p4_gw` over the next 3 GWs, when the gap is at least 0.03
    and the position is calibrated (below);

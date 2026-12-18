@@ -15,6 +15,7 @@ from fpl.models import Bootstrap, Position
 from fpl.objective import (
     FORMATIONS,
     TEAM_VALUE_BASIS,
+    BandLow,
     Criterion,
     Market,
     Move,
@@ -42,6 +43,7 @@ from fpl.objective import (
     tie_break_moves,
     tie_break_winner,
 )
+from fpl.objective_report import _after_plan_lines
 from fpl.store import SnapshotStore
 from fpl.transfer_bar import BarConfig, FtHeld, Reading, TransferBar
 from tests.factories import (
@@ -655,6 +657,189 @@ def test_the_chip_gate_measures_against_the_blend_only_reference():
     assert [s.move for s in report.reference] == [Move(11, 21)]
     (reason,) = report.verdict_reasons
     assert "+0.000 / +0.000 over the greedy plan" in reason
+
+
+# ------------------------------------------------ the playable reference
+
+KEEP, BREAK, OTHER = Move(11, 20), Move(6, 21), Move(1, 22)
+RIVAL = Move(6, 23)
+
+
+def breaking_views(*, other=True, rival=False):
+    """KEEP (P11 → P20) is the best single: +2.70 / −2.28, passing on its
+    own. BREAK (P6 → P21) passes after it (+1.80 / −1.32), but on the prior
+    reading P6 is the defender who covers P11's slot, so beside BREAK
+    KEEP's marginal reads +2.70 / −3.60 and fails blend + prior ≥ 0. OTHER
+    (P1 → P22, +1.68 / +1.68) touches neither. RIVAL (P6 → P23, +2.10 /
+    +0.00 after KEEP) keeps P20 covered and near-ties BREAK, which returned
+    more often. P21 and P23 join club 50 with P3, P4 and P6, so only P6 may
+    make way for them."""
+    clubs = {3: 50, 4: 50, 6: 50}
+
+    def build(eps, ep20, ep21, ep23):
+        view = {pid: row(pid, pos, ep, club=clubs.get(pid))
+                for pid, pos, ep in zip(SQUAD, LAYOUT, eps)}
+        view[20] = row(20, M, ep20)
+        view[21] = row(21, D, ep21, club=50, ret5=(5, 5))
+        if other:
+            view[22] = row(22, G, 5.28)
+        if rival:
+            view[23] = row(23, D, ep23, club=50, ret5=(1, 5))
+        return view
+
+    blend = build([5, 1, 4, 4, 4, 2, 2.2, 5, 5, 5, 3, 3, 6, 4, 1], 3.45, 3.3, 3.35)
+    prior = build([5, 1, 4, 4, 4, 2.62, 2, 5, 5, 5, 3, 3.3, 6, 4, 1], 0, 2.4, 2.62)
+    return blend, prior
+
+
+def plan_moves(reference):
+    return [s.move for s in reference]
+
+
+def test_the_reference_skips_a_move_that_breaks_one_already_taken():
+    blend, prior = breaking_views()
+    reference = greedy_reference(SQUAD, market(free=2), blend, prior)
+    assert plan_moves(reference) == [KEEP, OTHER]
+
+
+def test_the_reference_plan_passes_and_the_breaking_plan_fails_on_the_broken_move():
+    blend, prior = breaking_views()
+    playable = evaluate_plan(SQUAD, [KEEP, OTHER], market(free=2), blend, prior)
+    assert playable.verdict_reasons == ()
+    broken = evaluate_plan(SQUAD, [KEEP, BREAK], market(free=2), blend, prior)
+    assert any(r.startswith("P11 → P20 +2.700 / -3.600") and "fails the free gate" in r
+               for r in broken.verdict_reasons)
+
+
+def test_a_further_free_move_that_breaks_none_still_fails_a_short_plan():
+    blend, prior = breaking_views()
+    report = evaluate_plan(SQUAD, [KEEP], market(free=2), blend, prior)
+    assert any(r.startswith("further free move passes: P1 → P22") for r in
+               report.verdict_reasons)
+    assert not any("P6 → P21" in r for r in report.verdict_reasons)
+
+
+def test_banking_fails_when_the_reference_moves():
+    blend, prior = breaking_views()
+    report = evaluate_plan(SQUAD, [], market(free=2), blend, prior)
+    assert any(r.startswith("further free move passes: P11 → P20") for r in
+               report.verdict_reasons)
+
+
+def test_without_another_move_the_reference_stops_rather_than_break_its_first():
+    blend, prior = breaking_views(other=False)
+    assert plan_moves(greedy_reference(SQUAD, market(free=2), blend, prior)) == [KEEP]
+    report = evaluate_plan(SQUAD, [KEEP], market(free=2), blend, prior)
+    assert report.verdict_reasons == ()
+    assert report.next_best.move == BREAK
+    assert report.next_best_breaks == (KEEP,)
+
+
+def test_the_breaking_move_alone_falls_below_the_reference_and_banking_fails():
+    blend, prior = breaking_views(other=False)
+    alone = evaluate_plan(SQUAD, [BREAK], market(free=2), blend, prior)
+    assert alone.verdict_reasons == (
+        "plan gain +1.800 below the blend-only greedy reference +2.700",)
+    banked = evaluate_plan(SQUAD, [], market(free=2), blend, prior)
+    assert any(r.startswith("further free move passes: P11 → P20")
+               for r in banked.verdict_reasons)
+
+
+def test_the_best_single_after_a_plan_names_the_move_it_breaks():
+    blend, prior = breaking_views(other=False)
+    report = evaluate_plan(SQUAD, [KEEP], market(free=2), blend, prior)
+    (line,) = [line for line in _after_plan_lines(report, blend)
+               if line.startswith("after plan")]
+    assert line.startswith("after plan, best single: P6 → P21 +1.800 / -1.320")
+    assert "passes alone, breaks P11 → P20" in line
+
+
+def test_a_near_tie_challenger_that_breaks_a_taken_move_is_not_in_the_group():
+    blend, prior = breaking_views(other=False, rival=True)
+    report = evaluate_plan(SQUAD, [KEEP, RIVAL], market(free=2), blend, prior,
+                           calibrated=frozenset())
+    assert plan_moves(report.reference) == [KEEP, RIVAL]
+    assert all(BREAK not in {m.move for m in group.members} for group in report.tie_groups)
+    assert report.verdict_reasons == ()
+
+
+def test_the_chip_gate_measures_against_the_playable_blend_only_reference():
+    blend, prior = breaking_views()
+    report = evaluate_plan(SQUAD, [KEEP, BREAK], market(free=2), blend, prior,
+                           chip="wildcard")
+    (reason,) = report.verdict_reasons
+    assert "+0.120 / -3.000 over the greedy plan" in reason
+
+
+def hit_view():
+    """Two MID upgrades with one free transfer: +12.0 free, then +6.0 as a hit."""
+    return gains_view(row(20, M, 4), row(21, M, 5))
+
+
+REFERENCE_FIXTURES = {
+    "breaking": (lambda: breaking_views(), market(free=2), {}),
+    "breaking, no other move": (lambda: breaking_views(other=False), market(free=2), {}),
+    "near tie on a breaking move": (lambda: breaking_views(other=False, rival=True),
+                                    market(free=2), {"calibrated": frozenset()}),
+    "tie-break divergence": (lambda: (bank_view(), bank_view()), market(bank=5, free=2),
+                             {"calibrated": frozenset()}),
+    "tie chain": (lambda: (chain_view((1, 5), (3, 5), (5, 5)),) * 2, market(),
+                  {"calibrated": frozenset()}),
+    "p4 tie": (lambda: (tie_view(),) * 2, market(), {"calibrated": MID}),
+    "band-low": (lambda: (with_pool(squad_view(), row(20, D, 3.5), row(21, D, 3.4)),) * 2,
+                 market(), {"band_low": BandLow({20: (0.2,) * 6})}),
+    "hit slot": (lambda: (hit_view(),) * 2, market(free=1), {}),
+    "prior sign flip": (lambda: (gains_view(row(20, M, 3.5), row(21, M, 3.4)),
+                                 gains_view(row(20, M, 0), row(21, M, 3.4))), market(), {}),
+}
+
+
+def breaking_reasons(reasons):
+    """The reasons a reference can earn only by breaking the transfer rule:
+    a departure from the tie-break is the blend-only reference's by design."""
+    return [r for r in reasons if "departs from the tie-break" not in r]
+
+
+@pytest.mark.parametrize("name", REFERENCE_FIXTURES)
+def test_each_reference_passes_its_own_verdict(name):
+    views, money, options = REFERENCE_FIXTURES[name]
+    blend, prior = views()
+    report = evaluate_plan(SQUAD, [], money, blend, prior, **options)
+    assert report.unplayable_references == ()
+    reference = plan_moves(greedy_reference(SQUAD, money, blend, prior, **options))
+    assert evaluate_plan(SQUAD, reference, money, blend, prior, **options).verdict_reasons \
+        == ()
+    blend_only = plan_moves(greedy_reference(SQUAD, money, blend, prior, tie_break=False,
+                                             **options))
+    graded = evaluate_plan(SQUAD, blend_only, money, blend, prior, **options)
+    assert breaking_reasons(graded.verdict_reasons) == []
+
+
+@pytest.mark.parametrize("seed", [0, 7, 13])
+def test_a_random_market_reference_passes_its_own_verdict(seed):
+    """Seeds 7 and 13 once built a reference whose hit, paid by its lowest
+    marginal, failed the hit gate."""
+    view, money = random_market(seed)
+    blend = {pid: r if pid not in SQUAD else row(pid, r.position, r.ep_gw, club=pid % 8 + 1,
+                                                  price=r.price)
+             for pid, r in view.items()}  # a legal squad: at most two a club
+    rng = random.Random(seed)
+    prior = {pid: row(pid, r.position, tuple(e + rng.uniform(-3, 1) for e in r.ep_gw),
+                      club=r.club, price=r.price) for pid, r in blend.items()}
+    money = Market(money.sell, money.bank, 5, money.sell_basis)
+    report = evaluate_plan(SQUAD, [], money, blend, prior)
+    assert report.unplayable_references == ()
+    reference = plan_moves(report.reference)
+    assert evaluate_plan(SQUAD, reference, money, blend, prior).verdict_reasons == ()
+
+
+def test_a_reference_with_a_hit_passes_its_own_verdict():
+    blend = hit_view()
+    reference = greedy_reference(SQUAD, market(free=1), blend, blend)
+    assert plan_moves(reference) == [Move(11, 21), Move(12, 20)]
+    report = evaluate_plan(SQUAD, plan_moves(reference), market(free=1), blend, blend)
+    assert report.hits == 4 and report.verdict_reasons == ()
+    assert [b is None for b in report.reference_bars] == [False, True]
 
 
 def test_next_best_after_the_winner_skips_the_displaced_swap():
