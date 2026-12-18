@@ -1,0 +1,25 @@
+{
+ "command": "make-transfers",
+ "team_id": 8455344,
+ "payload": {
+  "entry": 8455344,
+  "event": 16,
+  "transfers": [
+   {
+    "element_in": 566,
+    "element_out": 112,
+    "purchase_price": 52,
+    "selling_price": 51
+   },
+   {
+    "element_in": 124,
+    "element_out": 68,
+    "purchase_price": 63,
+    "selling_price": 64
+   }
+  ],
+  "chip": null
+ },
+ "verified": true,
+ "problems": []
+}
