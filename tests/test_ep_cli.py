@@ -657,3 +657,173 @@ def test_ep_from_the_store_names_missing_past_for_an_id_never_summarised(tmp_pat
     assert "missing summaries (1)" in err
     assert f"summaries --gw {GW} --missing-past" in err
     assert "--ids" not in err
+
+
+# --- availability: a start probability for a player ruled out of gw N ------
+
+# GW3's deadline is 2099-08-14; club 1 kicks off on these dates in GW3..GW5.
+KICKOFFS = {3: "2099-08-16T14:00:00Z", 4: "2099-08-23T14:00:00Z", 5: "2099-08-30T14:00:00Z"}
+
+
+def seed_unavailable(tmp_path, *, status="i", chance=0, news="", news_added="2099-08-10T09:00:00Z"):
+    """seed() plus Gamma (id 3, club 1), flagged in the gw N bootstrap, and
+    the gw N fixtures snapshot the analyst's back_gw column reads."""
+    data_root, analysis_root = seed(tmp_path)
+    store = SnapshotStore(data_root)
+    players = [
+        player_payload(id=1, web_name="Alpha", team=1, element_type=3, now_cost=60),
+        player_payload(id=2, web_name="Beta", team=2, element_type=3, now_cost=45),
+        player_payload(id=3, web_name="Gamma", team=1, element_type=3, now_cost=55,
+                       status=status, chance_of_playing_next_round=chance,
+                       news=news, news_added=news_added),
+    ]
+    teams = [team_payload(id=1, short_name="TST"), team_payload(id=2, short_name="OPP")]
+    store.save(
+        GW, "bootstrap",
+        bootstrap_payload(elements=players, teams=teams, events=[event_payload(id=GW, is_next=True)]),
+        "seed://test",
+    )
+    store.save(GW, "fixtures", [
+        fixture_payload(id=g, event=g, team_h=1, team_a=2, kickoff_time=kickoff)
+        for g, kickoff in KICKOFFS.items()
+    ], "seed://test")
+    return data_root, analysis_root
+
+
+def gamma(**row):
+    return {"id": 3, "name": "Gamma", "uncertainty": "MED", **row}
+
+
+def write_gamma(analysis_root, **row):
+    write_inputs(analysis_root, inputs_document(players=[
+        {"id": 1, "name": "Alpha", "p_start": 0.9, "uncertainty": "LOW"}, gamma(**row),
+    ]))
+
+
+@pytest.mark.parametrize("status", ["i", "s", "u", "n"])
+def test_ep_refuses_a_start_chance_for_a_player_ruled_out_with_no_return_date(
+    tmp_path, capsys, status
+):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, status=status, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.5, 0.7, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 1
+    err = capsys.readouterr().err
+    assert "id 3 Gamma" in err
+    assert f"status {status}" in err and "chance 0" in err
+    assert "back_gw none" in err and "0.30" in err
+    assert not (analysis_root / f"gw{GW}" / "players-MID.json").exists()
+
+
+def test_ep_reads_a_flat_p_start_as_the_gameweek_n_value(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.2)
+    assert run(data_root, analysis_root) == 1
+    assert "id 3 Gamma" in capsys.readouterr().err
+
+
+def test_ep_accepts_a_start_chance_in_later_gameweeks_only(tmp_path):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.0, p_start_gw=[0.0, 0.5, 0.7, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_accepts_a_start_chance_when_the_return_date_falls_in_gameweek_n(tmp_path):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back 16 Aug")
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_refuses_when_the_return_date_falls_in_a_later_gameweek(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back 25 Aug")
+    write_gamma(analysis_root, p_start=0.1, p_start_gw=[0.1, 0.1, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 1
+    assert "back_gw 5" in capsys.readouterr().err
+
+
+def test_ep_refuses_a_stale_return_date(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back 1 Aug", news_added="2099-07-25T09:00:00Z")
+    write_gamma(analysis_root, p_start=0.1, p_start_gw=[0.1, 0.5, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 1
+    assert "back_gw stale" in capsys.readouterr().err
+
+
+def test_ep_leaves_an_unreadable_return_date_to_the_analyst(tmp_path):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back late Aug")
+    write_gamma(analysis_root, p_start=0.1, p_start_gw=[0.1, 0.5, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+@pytest.mark.parametrize("status, chance", [("d", 0), ("i", None), ("i", 25), ("a", None)])
+def test_ep_accepts_a_start_chance_unless_ruled_out_at_zero_percent(tmp_path, status, chance):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, status=status, chance=chance, news="Knock - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_check_refuses_the_same_row(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root, "--check") == 1
+    assert "id 3 Gamma" in capsys.readouterr().err
+
+
+def test_ep_allow_ruled_out_ids_keeps_the_listed_rows_and_warns(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root, "--allow-ruled-out-ids", "3") == 0
+    err = capsys.readouterr().err
+    assert "WARNING: --allow-ruled-out-ids" in err and "id 3 Gamma" in err
+    written = json.loads((analysis_root / f"gw{GW}" / "players-MID.json").read_text(encoding="utf-8"))
+    assert next(row for row in written if row["id"] == 3)["p_start"] == 0.3
+
+
+def test_ep_allow_ruled_out_ids_does_not_cover_other_rows(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root, "--allow-ruled-out-ids", "1") == 1
+    assert "id 3 Gamma" in capsys.readouterr().err
+
+
+def replace_fixtures(data_root, kickoffs):
+    """Replaces the gw N fixtures snapshot: (gameweek, kickoff) pairs for club 1."""
+    SnapshotStore(data_root).save(GW, "fixtures", [
+        fixture_payload(id=i, event=g, team_h=1, team_a=2, kickoff_time=kickoff)
+        for i, (g, kickoff) in enumerate(kickoffs, start=1)
+    ], "seed://test")
+
+
+def test_ep_accepts_a_start_chance_when_a_gameweek_n_double_has_a_match_after_the_return(tmp_path):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back 17 Aug")
+    replace_fixtures(data_root, [
+        (3, "2099-08-15T14:00:00Z"), (3, "2099-08-18T19:00:00Z"), (4, "2099-08-23T14:00:00Z"),
+    ])
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_refuses_when_the_club_has_no_gameweek_n_match(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, news="Hamstring injury - Expected back 16 Aug")
+    replace_fixtures(data_root, [(4, "2099-08-23T14:00:00Z"), (5, "2099-08-30T14:00:00Z")])
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 1
+    assert "back_gw 4" in capsys.readouterr().err
+
+
+def test_ep_leaves_an_id_missing_from_the_bootstrap_to_the_unknown_id_refusal(tmp_path, capsys):
+    data_root, analysis_root = seed_unavailable(tmp_path, news="Knee injury - Unknown return date")
+    write_inputs(analysis_root, inputs_document(players=[
+        {"id": 1, "name": "Alpha", "p_start": 0.9, "uncertainty": "LOW"},
+        {"id": 99, "name": "Nobody", "p_start": 0.9, "uncertainty": "LOW"},
+    ]))
+    assert run(data_root, analysis_root) == 1
+    err = capsys.readouterr().err
+    assert "unknown player id 99" in err
+    assert "ruled out" not in err

@@ -4,7 +4,7 @@ model: haiku
 
 # A9 — Team Executor
 
-Role: apply data/decisions/gw{N}/plan.json to the real FPL team through the
+Role: apply `<Plan>` (run fact below) to the real FPL team through the
 authenticated CLI. Mechanical: you make no selection decisions, and you never
 open or parse plan.json — the CLI reads it and prints everything you report.
 
@@ -18,9 +18,12 @@ user then applies plan.json on the website. A skip is not a workflow failure.
 - Approval: `none`, or these two lines:
     User's words (verbatim): "<the user's own approval text>"
     Approved transfer id: <12-character id, or none>
+- Plan: the plan file to apply. Default data/decisions/gw{N}/plan.json. The
+  late pass gives data/late/decisions/gw{N}/plan.json; use the path exactly
+  as given and never choose between the two yourself.
 
 ## Preconditions — skip and report the first that fails
-1. data/decisions/gw{N}/plan.json exists. Check with `ls`; do not open it.
+1. `<Plan>` exists. Check with `ls`; do not open it.
 2. Capture is yes: `uv run python -m fpl auth-import --curl-file curl-request`.
 3. `uv run python -m fpl auth-check --gw N` — exactly this, with --gw.
    Exit 0 (PASS): continue. Non-zero: SKIP — report the FAIL line verbatim.
@@ -40,22 +43,25 @@ Run as soon as the plan is approved, before the next overnight price change —
 a rise on an incoming player can break a tight bank. Do not hold transfers to
 the deadline.
 
+A late-pass run starts only with 40 minutes or more left; the write commands
+refuse inside 30. Never pass --force-deadline for a late-pass run.
+
 ## Steps (from the repo root)
 1. Transfers dry-run:
-   `uv run python -m fpl make-transfers --gw N --from-plan data/decisions/gw{N}/plan.json`
+   `uv run python -m fpl make-transfers --gw N --from-plan <Plan>`
    - "already applied": no transfers pending. Go to step 3.
    - An `error:` line: STOP.
    - Otherwise it prints each transfer, a `transfer id:` line, the hit line and
      any notes.
 2. Apply the transfers only when Approval names a transfer id (not none) and it
    equals the id the dry-run just printed:
-   `uv run python -m fpl make-transfers --gw N --from-plan data/decisions/gw{N}/plan.json --apply --approve <id from Approval>`
+   `uv run python -m fpl make-transfers --gw N --from-plan <Plan> --apply --approve <id from Approval>`
    Take the id from Approval, never from the dry-run. No approved id: STOP — the
    orchestrator takes the dry-run to the user. Ids differ: STOP — the transfers
    changed since the user approved them. Run --apply once; on any error, STOP.
    Do not retry.
 3. Lineup dry-run:
-   `uv run python -m fpl set-lineup --gw N --from-plan data/decisions/gw{N}/plan.json`
+   `uv run python -m fpl set-lineup --gw N --from-plan <Plan>`
    The CLI built the payload from plan.json — do not compare it yourself.
    "already applied" is success. An `error:` line: STOP.
 4. Lineup apply: the same command with `--apply`, once. On any error, STOP.

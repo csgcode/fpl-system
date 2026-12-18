@@ -313,6 +313,18 @@ at or below £4.5m, or unavailable, absent from the file are excluded and
 counted. `--allow-missing-ids <ids>` exempts the listed players: they go
 unscored and the run names them in a warning.
 
+Availability rule: `ep` (and `ep --check --position`) refuses a row whose
+gameweek-N start probability (`p_start_gw[0]`, else `p_start`) is above 0
+when the gw N bootstrap gives the player status `i`, `s`, `u` or `n` with
+`chance_of_playing_next_round` 0, unless his `back_gw` reading is N or N*
+or unreadable (`?`). The reading is the `players --kickoffs` column, from gw
+N's cached fixtures. Later gameweeks are not checked. The refusal names each
+row with its status, chance, `back_gw` and news. `backtest` and `objective`
+do not apply it: they replay or re-score inputs already decided.
+`--allow-ruled-out-ids <ids>` keeps the listed rows and names them in a
+warning; it exists for replaying decided inputs (the squad-optimizer eval
+harness) and a live cycle never passes it.
+
 ### fixtures.json — written by `fpl fixtures-rate`
 
 ```json

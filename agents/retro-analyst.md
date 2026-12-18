@@ -30,6 +30,8 @@ Call 1 — one message holding two tool uses, sent together:
     uv run python -m fpl entry-history --gw N --team-id <id>
     uv run python -m fpl corrections --gw N --round M
     grep -n '^def \|^class \|^[A-Z][A-Z0-9_]* = ' fpl/ep.py
+    [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses| +[0-9]+ (XI|bench))'
+    [ -f data/late/decisions/gwM/late.md ] && sed -n '1,6p;/^## Rows changed/,/^## Printouts/p;/^## Lineup/,$p' data/late/decisions/gwM/late.md; grep 'data/late/decisions/gwM/plan.json' data/executor/gwM/runs.jsonl | grep -c '"command": "set-lineup".*"outcome": "\(applied\|already-applied\)"'
 
 (b) Read data/decisions/gwM/final.md.
 
@@ -127,7 +129,9 @@ attribute a miss to it.
 
 The squad section is built from final.md's `picks:` block. Compare it with
 the `picks` output (ids, captain, vice). If they differ, say so: the ledger's
-squad numbers then describe the plan, not the fielded team.
+squad numbers then describe the plan, not the fielded team. When the late
+plan was applied (the runs.jsonl count in Call 1 is above 0), compare
+`picks` with the late ledger's squad rows instead.
 
 ## Off limits
 - data/retro/*-calibration.json — any read (cat, python, jq)
@@ -195,7 +199,8 @@ Caps are hard limits. Sections in this exact order with these exact headers.
 | Section | Content | Cap |
 |---|---|---|
 | `# GWM Retro` | title | 1 line |
-| `## Squad` | calibrate's `squad XI`, `captain`, `squad rows` and `squad misses` lines pasted verbatim in one fence. Then at most 3 lines: rank move and team-value delta from entry-history, and whether `picks` matches final.md (ids, captain, vice) | fence + 3 lines |
+| `## Squad` | calibrate's `squad XI`, `captain`, `squad rows` and `squad misses` lines pasted verbatim in one fence. Then at most 3 lines: rank move and team-value delta from entry-history, and whether `picks` matches the fielded record (the late final.md when its plan was applied, else final.md) (ids, captain, vice) | fence + 3 lines |
+| `## Late pass` | Only when late.md exists. Verdict; whether the late plan was applied (the runs.jsonl count); the two `squad XI` lines (weekly ledger = early lineup, late ledger = fielded) and their difference in actual points; one line per changed row: early → late p_start, class, tier, started Y/N, minutes; one line per squad player with `start N` at early p_start ≥ 0.85 and no claim ("missed"), with the club's Coverage row. Ends with the running tally: gameweeks run, changes made, points gained, claims held / not held, misses. A change to the class or tier table is a correction addressed to L3 or L2 | ≤ 12 lines |
 | `## Misses` | table: id, name, pred, act, err, class, cause (one clause). Every player on the `squad misses` line first, then at most 5 pool rows. Class is one of the six | squad misses + 5 rows |
 | `## Captain and bench` | hindsight delta, stranded points, bench-order verdict | 4 lines |
 | `## Findings` | anything that fits nowhere else; every `gap:` line | 20 lines |
@@ -205,7 +210,8 @@ Caps are hard limits. Sections in this exact order with these exact headers.
 
 Agents: CODE fpl/ep.py, A1 data-collector, A2 fixture-analyst, A3 player-analyst,
 A4 squad-optimizer, A5 red-team-reviewer, A7 finalizer, A8 plan-builder,
-A9 team-executor, A10 usage-collector. Paste numbers, never retype them.
+A9 team-executor, A10 usage-collector, L1 late-prep, L2 late-scout,
+L3 late-check. Paste numbers, never retype them.
 
 ## Return to the orchestrator
 At most 15 lines: XI predicted vs actual, captain verdict, miss count by

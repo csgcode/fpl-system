@@ -14,6 +14,7 @@ from pathlib import Path
 
 from evals.fixture_analyst.cases import read_blobs
 from evals.harness.checks import CheckResult, Status, run_checks
+from evals.harness.decided import allow_ruled_out_args
 from evals.harness.live import (
     JudgeVerdict,
     LiveOutcome,
@@ -207,7 +208,8 @@ def stage_reopen(ws: Workspace, case: LiveCase) -> tuple[Workspace, str]:
     """players-POS.json from the analysis bootstrap, then the refresh: the
     new bootstrap in place, the old one archived, the delta beside them."""
     gw, raw = case.gw, ws.root / f"data/raw/gw{case.gw}"
-    built = _cli(ws, "ep", "--gw", str(gw), "--position", case.pos, *CASE_HISTORY)
+    built = _cli(ws, "ep", "--gw", str(gw), "--position", case.pos, *CASE_HISTORY,
+                 *allow_ruled_out_args(gw))
     if built.returncode != 0:
         raise RunInvalid(f"reopen staging: ep failed: {built.stderr[-300:]}")
     old = (raw / "bootstrap.json").read_bytes()

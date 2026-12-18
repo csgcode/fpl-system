@@ -136,7 +136,8 @@ Say explicitly when a 0.6×-minutes premium loses to a nailed mid-price player.
 Availability rules — the news line sets hard limits:
 - Status `i`, `s`, `u` or `n`, or chance 0 → `p_start_gw[0]` = 0, unless
   `back_gw` is N or N* (the news gives a return date on or before one of the
-  club's GW N kickoffs).
+  club's GW N kickoffs). `ep` refuses a breach of this rule for status `i`,
+  `s`, `u` or `n` at chance 0 and names the row.
 - "Expected back D" or "Suspended until D" → 0 for every gameweek before
   `back_gw`; `>M` → 0 for the whole window. `K*` means GW K is a double
   with a fixture before D: he misses that fixture, so lower GW K's

@@ -16,7 +16,7 @@ import hashlib
 import json
 import math
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal
@@ -32,11 +32,13 @@ from pydantic import (
 
 from fpl.calibrate import DEFCON_MINUTES_FLOOR, Uncertainty
 from fpl.consistency import RETURN_POINTS, FixtureMeans, p_at_least, returns_last5
+from fpl.kickoffs import UNREADABLE, back_reading, club_kickoffs
 from fpl.models import (
     DEFAULT_HISTORY_SOURCE,
     POSITION_ALIASES,
     Bootstrap,
     ElementSummary,
+    Fixture,
     HistorySource,
     MatchRecord,
     PastSeason,
@@ -1133,6 +1135,69 @@ def _check_fixture_rows(fixtures: FixturesDocument) -> None:
                 f"fixtures.json repeats {club} {rows[0].label()} in gw{g}; "
                 f"a double gameweek needs two different fixtures"
             )
+
+
+RULED_OUT_STATUSES = frozenset({
+    PlayerStatus.INJURED, PlayerStatus.SUSPENDED,
+    PlayerStatus.UNAVAILABLE, PlayerStatus.NOT_ELIGIBLE,
+})
+
+
+def check_ruled_out_starts(
+    bootstrap: Bootstrap,
+    inputs: InputsDocument,
+    *,
+    gw: int,
+    kickoffs: Callable[[], Iterable[Fixture]],
+    allow: frozenset[int] = frozenset(),
+) -> list[str]:
+    """Refuses a gameweek-N start probability above 0 for a player the gw N
+    bootstrap rules out of the next round (status i/s/u/n at 0% chance),
+    unless his `back_gw` reading is N or N* (back in time for a GW N
+    kickoff) or unreadable, which the analyst judges by hand. Later
+    gameweeks are not checked: the flag speaks about the next round only.
+    `kickoffs` supplies the gw N fixtures snapshot and is read only when a
+    row needs a return date. Ids in `allow` are not refused; each is
+    returned as a warning instead."""
+    by_id = bootstrap.player_by_id()
+    suspects = [
+        (entry, by_id[entry.id]) for entry in inputs.players
+        if entry.id in by_id
+        and entry.start_probabilities()[0] > 0
+        and by_id[entry.id].status in RULED_OUT_STATUSES
+        and by_id[entry.id].chance_of_playing_next_round == 0
+    ]
+    if not suspects:
+        return []
+    window = range(gw, min(gw + HORIZON, MAX_GW + 1))
+    clubs = club_kickoffs(kickoffs(), window)
+    deadline = bootstrap.deadline_for(gw)
+    back_in_time = {str(gw), f"{gw}*", UNREADABLE}
+    breaches: list[str] = []
+    warnings: list[str] = []
+    for entry, player in suspects:
+        reading = back_reading(player.news, player.news_added, deadline,
+                               clubs.get(player.team, {}), window)
+        if reading in back_in_time:
+            continue
+        line = (
+            f"id {entry.id} {player.web_name}: gw{gw} start probability "
+            f"{entry.start_probabilities()[0]:.2f}, but the gw{gw} bootstrap has status "
+            f"{player.status.value}, chance 0, back_gw {reading or 'none'} "
+            f"(news: {player.news!r})"
+        )
+        if entry.id in allow:
+            warnings.append(f"--allow-ruled-out-ids: kept {line}")
+        else:
+            breaches.append(line)
+    if breaches:
+        raise ValueError(
+            f"inputs-{inputs.position.name}.json gives a gw{gw} start probability to "
+            f"{len(breaches)} player(s) ruled out of gw{gw} — set p_start_gw[0] "
+            f"(and p_start) to 0, or 0 for every gameweek before back_gw: "
+            + "; ".join(breaches)
+        )
+    return warnings
 
 
 def _check_coverage(

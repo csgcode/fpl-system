@@ -59,6 +59,7 @@ from fpl.ep import (
     HORIZON,
     EpResult,
     build_predictions,
+    check_ruled_out_starts,
     force_prior_weight,
     inspect_fixtures,
     load_fixtures,
@@ -88,7 +89,7 @@ from fpl import (
 from fpl.season_store import History, default_store_path
 from fpl.sell_file import from_my_team as sell_from_my_team
 from fpl.sell_file import save_sell_file
-from fpl.kickoffs import STALE, back_gw, club_kickoffs, return_date
+from fpl.kickoffs import back_reading, club_kickoffs
 from fpl.models import (
     POSITION_ALIASES,
     Bootstrap,
@@ -558,6 +559,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-missing-ids", type=_id_list, default=[],
         help="comma-separated ids above £4.5m that may lack an inputs row; "
              "left unscored and listed in the warnings",
+    )
+    ep.add_argument(
+        "--allow-ruled-out-ids", type=_id_list, default=[],
+        help="comma-separated ids that may keep a gameweek-N start probability "
+             "although ruled out of gw N (replaying decided inputs); listed in the warnings",
     )
     ep.add_argument(
         "--share-detail", action="store_true",
@@ -1152,6 +1158,10 @@ def run_ep(store: SnapshotStore, gw: int, args: argparse.Namespace) -> int:
         inputs = force_prior_weight(inputs, args.prior_weight)
     fixtures = load_fixtures(fixtures_path)
     bootstrap = load_cached_bootstrap(store, gw)
+    ruled_out = check_ruled_out_starts(
+        bootstrap, inputs, gw=gw, kickoffs=_gw_kickoffs(store, gw),
+        allow=frozenset(args.allow_ruled_out_ids),
+    )
     judged = [entry.id for entry in inputs.players]
     wanted = [p.id for p in bootstrap.elements if p.element_type == position] + judged
     history = History.from_args(args.data_root, args)
@@ -1182,7 +1192,7 @@ def run_ep(store: SnapshotStore, gw: int, args: argparse.Namespace) -> int:
             f"league-mean priors — fetch with: "
             f"{history.fetch_hint(gw, result.missing_summaries)}"
         )
-    for warning in result.warnings:
+    for warning in [*ruled_out, *result.warnings]:
         _stderr(f"WARNING: {warning}")
     if skipped is not None:
         _stderr(f"WARNING: share check skipped: {skipped}")
@@ -1238,6 +1248,10 @@ def run_ep_check(
         raise ValueError(
             f"{inputs_path} is for {inputs.position.name}, not --position {position.name}"
         )
+    ruled_out = check_ruled_out_starts(
+        bootstrap, inputs, gw=gw, kickoffs=_gw_kickoffs(store, gw),
+        allow=frozenset(args.allow_ruled_out_ids),
+    )
     judged = [entry.id for entry in inputs.players]
     wanted = [p.id for p in bootstrap.elements if p.element_type == position] + judged
     history = History.from_args(args.data_root, args)
@@ -1251,7 +1265,7 @@ def run_ep_check(
         f"{inputs_path} OK: {len(result.rows)} players scored, "
         f"{len(result.missing_summaries)} without cached summary — nothing written"
     )
-    for warning in result.warnings:
+    for warning in [*ruled_out, *result.warnings]:
         _stderr(f"WARNING: {warning}")
     return EXIT_OK
 
@@ -1343,31 +1357,30 @@ class KickoffView:
         return None if entry is None else entry[1]
 
 
+def _gw_kickoffs(store: SnapshotStore, gw: int) -> Callable[[], list[Fixture]]:
+    """Reads gw N's cached fixtures snapshot when called."""
+    def load() -> list[Fixture]:
+        try:
+            raw = store.load(gw, "fixtures")
+        except SnapshotMissingError as exc:
+            raise exc.with_hint(f"fixtures --gw {gw}") from None
+        return [Fixture.model_validate(f) for f in raw]
+    return load
+
+
 def _kickoffs_view(store: SnapshotStore, gw: int, rows: list[PlayerRow]) -> KickoffView:
     window = range(gw, min(gw + HORIZON, MAX_GW + 1))
-    try:
-        raw = store.load(gw, "fixtures")
-    except SnapshotMissingError as exc:
-        raise exc.with_hint(f"fixtures --gw {gw}") from None
-    clubs = club_kickoffs((Fixture.model_validate(f) for f in raw), window)
+    clubs = club_kickoffs(_gw_kickoffs(store, gw)(), window)
     deadline = Bootstrap.model_validate(store.load(gw, "bootstrap")).deadline_for(gw)
     result: dict[int, tuple[dict[int, tuple[date, ...]], str] | None] = {}
     for row in rows:
         p = row.player
-        added = p.news_added or deadline
-        back = return_date(p.news, added.date()) if added else None
-        if back is None:
+        club = clubs.get(p.team, {})
+        verdict = back_reading(p.news, p.news_added, deadline, club, window)
+        if verdict is None:
             result[p.id] = None
             continue
-        club = clubs.get(p.team, {})
-        dates = {w: club.get(w, ()) for w in window}
-        if isinstance(back, str):
-            verdict = back
-        elif deadline is not None and back < deadline.date():
-            verdict = STALE
-        else:
-            verdict = back_gw(club, window, back)
-        result[p.id] = (dates, verdict)
+        result[p.id] = ({w: club.get(w, ()) for w in window}, verdict)
     return KickoffView(window, result)
 
 

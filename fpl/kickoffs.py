@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Final
 
 from fpl.models import Fixture
@@ -64,6 +64,26 @@ def return_date(news: str, reference: date) -> date | str | None:
     if not candidates:
         return UNREADABLE
     return min(candidates, key=lambda c: abs(c - reference))
+
+
+def back_reading(
+    news: str,
+    news_added: datetime | None,
+    deadline: datetime | None,
+    club: ClubKickoffs,
+    window: range,
+) -> str | None:
+    """The `back_gw` column the player analyst reads: None without a dated
+    return phrase, UNREADABLE, STALE when D is before the deadline, else
+    `back_gw`. The news year is read relative to when it was added, or to
+    the deadline when that is unknown."""
+    added = news_added or deadline
+    back = return_date(news, added.date()) if added else None
+    if back is None or isinstance(back, str):
+        return back
+    if deadline is not None and back < deadline.date():
+        return STALE
+    return back_gw(club, window, back)
 
 
 def back_gw(club: ClubKickoffs, window: range, back: date) -> str:

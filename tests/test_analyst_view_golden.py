@@ -8,6 +8,7 @@ on the committed GW6 data."""
 from __future__ import annotations
 
 import csv
+import json
 import re
 import shutil
 import subprocess
@@ -85,10 +86,31 @@ def test_call_2_fits_inline(pos):
     assert len(out) < LIMIT
 
 
+# Rows of the committed GW6 inputs that give a gw6 start chance to a player
+# ruled out of gw6, which `ep` refuses; the measured run zeroes their gw6 value.
+GW6_RULED_OUT = {"MID": {158, 343, 557}}
+
+
+def gw6_inputs(pos: str, tmp_path: Path) -> Path:
+    path = REPO / "data/analysis/gw6" / f"inputs-{pos}.json"
+    ruled_out = GW6_RULED_OUT.get(pos)
+    if not ruled_out:
+        return path
+    document = json.loads(path.read_text(encoding="utf-8"))
+    for row in document["players"]:
+        if row["id"] in ruled_out:
+            row["p_start"] = 0.0
+            if row.get("p_start_gw"):
+                row["p_start_gw"][0] = 0.0
+    copy = tmp_path / f"inputs-{pos}.json"
+    copy.write_text(json.dumps(document), encoding="utf-8")
+    return copy
+
+
 @pytest.mark.parametrize("pos", ["GKP", "DEF", "MID", "FWD"])
 def test_call_4_fits_inline(pos, season_store, tmp_path):
     out = run_block(f"uv run python -m fpl ep --gw 6 --position {pos} --out {tmp_path}/p.json "
-                    f"--store {season_store}")
+                    f"--inputs {gw6_inputs(pos, tmp_path)} --store {season_store}")
     assert "share check" in out
     assert len(out) < LIMIT
 

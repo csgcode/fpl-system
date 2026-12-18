@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from evals.harness.checks import Check, CheckResult, Status, run_checks
+from evals.harness.decided import allow_ruled_out_args
 from evals.harness.live import (
     JudgeVerdict,
     LiveOutcome,
@@ -252,6 +253,7 @@ def regenerate_players(files: dict[str, bytes], gw: int, allow_missing: tuple[in
                     "--out", str(target), "--history-from", "summaries"]
             if allow_missing:
                 argv += ["--allow-missing-ids", ",".join(map(str, allow_missing))]
+            argv += allow_ruled_out_args(gw)
             with contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 code = main(argv)
