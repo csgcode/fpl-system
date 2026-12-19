@@ -353,3 +353,12 @@ def test_an_unreadable_bootstrap_proves_nothing(tmp_path):
     _save_at(tmp_path, T0, 8, "event-live-e7", {})
 
     assert live_final(tmp_path, 8, 7) is None
+
+
+def test_dir_name_keys_snapshot_directories(tmp_path):
+    store = SnapshotStore(tmp_path, dir_name=str)
+    store.save(8455, "history", {"a": 1}, "seed://test")
+    store.save(8455, "history", {"a": 2}, "seed://test")
+    assert json.loads((tmp_path / "8455" / "history.json").read_text()) == {"a": 2}
+    assert (tmp_path / "8455" / ".meta" / "history.json").is_file()
+    assert len(list((tmp_path / "8455" / ".archive").glob("history-*.json"))) == 1

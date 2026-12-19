@@ -19,3 +19,7 @@ evals/out/
 
 # season store: derived from data/raw, rebuilt by `fpl store sync`
 data/store/
+
+# benchmark: other managers' data (entry ids, ranks, picks), local only, never
+# committed; covers benchmark/ beside any data root (data/benchmark, data/late/benchmark)
+data/**/benchmark/

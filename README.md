@@ -38,6 +38,7 @@ agents/
   team-executor.md     A9  applies plan.json to the real team (write API)
 docs/
   api-write.md         authenticated write path: credential capture, gates
+  benchmark.md         other managers' results kept for comparison (monitoring only)
   system-map.html      source of the published system map (for people)
 fpl/                   deterministic data CLI package
   models.py            typed FPL API payloads (validation boundary)
@@ -51,6 +52,8 @@ fpl/                   deterministic data CLI package
   store.py             snapshot persistence: cache, archive-on-refresh
   service.py           fetch-if-stale orchestration, validate-before-persist
   repository.py        filtered player queries over cached snapshots
+  benchmark.py         `fpl benchmark` collect/import (other managers, local only)
+  benchmark_report.py  `fpl benchmark report` tables
   __main__.py          CLI entry point (`python -m fpl`)
 tests/                 unit tests for fpl/
 pyproject.toml         package + dependency manifest
@@ -65,6 +68,7 @@ data/
                        block), plan.json (the POST source)
   executor/gw{N}/      audit records for applied lineup/transfer writes
   retro/gw{M}.md       calibration + correction rules for completed GW M
+  benchmark/           git-ignored: other managers' cohorts, histories, picks
 ```
 Each agents/*.md carries `model:` YAML frontmatter selecting its Claude Code
 subagent tier.

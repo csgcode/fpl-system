@@ -76,6 +76,7 @@ from fpl.final_check import Finding, check_final, check_proposal
 from fpl.freshness import BASELINE_MAX_AGE_HOURS, FlagChange
 from fpl import (
     backlog,
+    benchmark,
     backtest,
     condition_check,
     gates,
@@ -405,6 +406,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Triage-only, no --gw: the backlog is not gameweek-scoped.
     backlog.add_parser(sub)
+    # Monitoring only: other managers' results, never read by the decision
+    # pipeline. Its actions take --round (a completed round), not --gw.
+    benchmark.register(sub, gameweek=_gameweek, count=_positive_int)
 
     # Local-only: reduces Claude Code's own session transcripts to token
     # usage and list-price cost. Never the network, never credentials.
@@ -801,6 +805,7 @@ def main(
     argv: list[str] | None = None,
     service_factory: Callable[[SnapshotStore], FplDataService] | None = None,
     write_gateway_factory: Callable[[AuthCredentials], WriteGateway] | None = None,
+    benchmark_network: benchmark.Network | None = None,
 ) -> int:
     args = build_parser().parse_args(argv)
     store = SnapshotStore(args.data_root)
@@ -808,6 +813,8 @@ def main(
         season_store.check_history_arguments(args)
         if args.command == "backlog":
             return backlog.run(args)
+        if args.command == "benchmark":
+            return benchmark.run(args.data_root, args, benchmark_network)
         if args.command == "auth-import":
             return run_auth_import(args)
         if args.command == "auth-refresh":

@@ -448,6 +448,9 @@ All FPL API access goes through the deterministic CLI
 | `gates (--render \| --summary) [--gates-root <p>] [--doc <p>]` | `--summary` prints each gate record's result and status; `--render` rewrites the gate table in docs/ep-model.md §8 from the records | local only |
 | `conditions [--retro-root <p>] [--format table\|json]` | read-only re-test of the transfer-bar conditions over the calibration ledgers before GW N: per condition, flagged-minus-unflagged mean EP error with club- and GW-clustered standard errors, n, clubs and GWs; `ft_held` on the moves made (bought minus sold error). Writes nothing | local only |
 | `persistence [--window W] [--min-starts S] [--retro-root <p>] [--format table\|json] [--record <name> [--gates-root <p>] [--force]]` | does a player's recent EP error predict his next one: slope with a player-clustered CI from the calibration ledgers. `--record` writes a gate record once; `--force` archives the old one and records again. Exit 0 significant, 3 not | local only |
+| `benchmark collect --round N [--top K] [--control-rank R] [--control-size S] [--benchmark-root <p>]` | monitoring only (docs/benchmark.md): refuses unless the latest cached bootstrap in data/raw shows round N finished and data-checked; a new cohort also needs that bootstrap's current round to be N and the clock before round N+1's deadline (the standings are a live table), while resuming a recorded cohort works at any time with the same group options (others refuse). Records the cohort after round N — overall positions 1..K (default 100) and S managers (default 100) centred on position R (default 10000), entry id, position, rank and total only — then stores each member's history (refetched each collection, the old copy archived) and the picks of every round up to N not yet stored (final, never refetched). Public endpoints, at most 2 requests a second, backoff 5/15/45/120 s (or `Retry-After`) on 429, 5xx and dropped connections; stops with a message after the fifth failure or at the first 403, keeping what is stored; re-running resumes the recorded cohort; a missing replay recording fails at once. Refuses a benchmark root inside a git work tree that git does not ignore. Writes under data/benchmark/ only | public API, no credentials |
+| `benchmark import --round N --from <dir> [--collected-at <ISO time>] [--benchmark-root <p>]` | loads the 2026-12-18 one-off collection (raw/standings, raw/entries, raw/manifest.json) into data/benchmark/ as the round N cohort, names dropped; the cohort's time is the `collected_at` the source records, else `--collected-at` (required then; file times are never used); refuses a root git does not ignore, and refuses when the manifest's groups differ from the groups selected from the standings pages, or when a round N cohort is already stored | local only |
+| `benchmark report --round N [--format table\|json] [--entry-file <p>] [--benchmark-root <p>]` | read-only: our rounds 1..N against the round N cohort — points per round and totals (mean and median per group), rounds of 60+ and 90+, captain points and most-captained player per round, chips by round, transfers and hits, bench points and auto-subs, spend by position and £10m+ players in the round N squads (gw N bootstrap prices), team value and bank, and a check that points rebuilt from picks equal the history. Header labels the top group luck-selected and prints group sizes. Ours from data/raw (the benchmark copy fills a missing round) | local only |
 
 Authenticated write mechanics (details: docs/api-write.md):
 - Credentials live in git-ignored data/auth.json (template:
@@ -503,7 +506,8 @@ Transfer ids resolve in this order, recorded in `transfer_source`:
 
 Mechanics:
 - Every command takes `--gw N`, validated 1–38 — except `auth-import`,
-  `auth-refresh` and `backlog`, which are not gameweek-scoped. The global `--data-root` must come BEFORE the
+  `auth-refresh` and `backlog`, which are not gameweek-scoped, and
+  `benchmark`, whose actions take `--round N`, a completed round. The global `--data-root` must come BEFORE the
   subcommand. Run from the repo root.
 - Cached commands refetch only when the snapshot is older than `--max-age`
   (default 24h) or `--force` is given, and print `(fetched)` or
@@ -549,6 +553,16 @@ Mechanics:
 - data/analysis/club-priors.json is written once at GW1 and never overwritten.
 - data/store/ is derived from data/raw and git-ignored; rebuild it with
   `fpl store rebuild`.
+- data/benchmark/ holds other managers' results for monitoring and
+  retrospectives (docs/benchmark.md): a cohort per completed round, plus each
+  member's history and picks. It is local and git-ignored (`data/**/benchmark/`;
+  `collect` and `import` refuse a root git would commit), because the
+  repository is public; it stores entry ids, positions, ranks and totals, and
+  never a manager or team name. Nothing in the decision pipeline reads it —
+  not the analysts, `ep`, `objective`, the squad optimizer, the red-team, the
+  finalizer or the late pass — because players are judged on underlying
+  performance, never on ownership, transfer or price trends. It is not part of
+  the season store.
 - data/decisions/gw{N}/predictions.lock.json is written by `fpl plan` only
   before the GW deadline; a re-run plan replaces it when the players files
   changed, archiving the old one as predictions.lock.v{k}.json. Never edited

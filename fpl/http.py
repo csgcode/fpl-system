@@ -22,16 +22,21 @@ class HttpGateway(Protocol):
 
 
 class RequestsGateway:
-    def __init__(self, timeout_s: float = 10.0) -> None:
+    """`retry=False` turns the transport's own retries off, for a caller that
+    paces and backs off itself and must see every 429 and 5xx."""
+
+    def __init__(self, timeout_s: float = 10.0, *, retry: bool = True) -> None:
         self._timeout_s = timeout_s
         self._session = requests.Session()
-        retry = Retry(
+        policy = Retry(
             total=3,
             backoff_factor=0.5,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=("GET",),
-        )
-        self._session.mount("https://", HTTPAdapter(max_retries=retry))
+        ) if retry else Retry(total=0, raise_on_status=False)
+        # http:// too, so a local test server sees the same policy as the API.
+        for scheme in ("https://", "http://"):
+            self._session.mount(scheme, HTTPAdapter(max_retries=policy))
         # The FPL API rejects some default library user agents.
         self._session.headers["User-Agent"] = "fpl-system/1.0"
 

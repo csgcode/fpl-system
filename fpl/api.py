@@ -38,6 +38,11 @@ class FplApi:
     def event_picks(self, team_id: int, event: int) -> Fetched:
         return self._get(f"{BASE_URL}/entry/{team_id}/event/{event}/picks/")
 
+    def league_standings(self, league: int, page: int) -> Fetched:
+        return self._get(
+            f"{BASE_URL}/leagues-classic/{league}/standings/?page_standings={page}"
+        )
+
     def event_live(self, event: int) -> Fetched:
         return self._get(f"{BASE_URL}/event/{event}/live/")
 

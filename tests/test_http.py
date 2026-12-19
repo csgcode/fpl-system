@@ -1,3 +1,6 @@
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import pytest
 import requests
 
@@ -73,6 +76,50 @@ def test_gateway_sets_timeout_and_user_agent(session):
     assert session.requests == [("https://example.test/x", 2.5)]
     assert session.headers["User-Agent"] == "fpl-system/1.0"
     assert "https://" in session.mounted
+
+
+class _Throttling(BaseHTTPRequestHandler):
+    hits = 0
+
+    def do_GET(self) -> None:
+        type(self).hits += 1
+        self.send_response(429)
+        self.send_header("Retry-After", "0")
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+@pytest.fixture
+def throttling_url(monkeypatch):
+    """A local server answering every GET with 429 (Retry-After: 0)."""
+    for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    _Throttling.hits = 0
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Throttling)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/x"
+    server.shutdown()
+    server.server_close()
+
+
+def test_without_retry_a_429_reaches_the_caller_on_the_first_answer(throttling_url):
+    with RequestsGateway(timeout_s=5, retry=False) as gateway:
+        with pytest.raises(requests.HTTPError) as caught:
+            gateway.get_json(throttling_url)
+    assert caught.value.response.status_code == 429
+    assert _Throttling.hits == 1
+
+
+def test_by_default_the_transport_retries_a_429_three_times(throttling_url):
+    with RequestsGateway(timeout_s=5) as gateway:
+        with pytest.raises(requests.exceptions.RetryError):
+            gateway.get_json(throttling_url)
+    assert _Throttling.hits == 4
 
 
 def test_close_releases_the_session(session):

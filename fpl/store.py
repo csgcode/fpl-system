@@ -57,13 +57,28 @@ class UnsafeSnapshotNameError(ValueError):
         self.name = name
 
 
+def gw_dir_name(gw: int) -> str:
+    return f"gw{gw}"
+
+
 class SnapshotStore:
-    def __init__(self, root: Path, now: Callable[[], datetime] = utcnow) -> None:
+    """`dir_name` names the directory a key's snapshots live in: gw{N} by
+    default; a caller can key directories by another integer, such as an FPL
+    entry id."""
+
+    def __init__(
+        self,
+        root: Path,
+        now: Callable[[], datetime] = utcnow,
+        *,
+        dir_name: Callable[[int], str] = gw_dir_name,
+    ) -> None:
         self._root = root
         self._now = now
+        self._dir_name = dir_name
 
     def dir(self, gw: int) -> Path:
-        return self._root / f"gw{gw}"
+        return self._root / self._dir_name(gw)
 
     def path(self, gw: int, name: str) -> Path:
         return self.file_path(gw, f"{_safe_name(name)}.json")
