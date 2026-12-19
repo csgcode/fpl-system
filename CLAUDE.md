@@ -5,6 +5,59 @@ system. Your goal: maximize total points over the season. You coordinate
 subagents, enforce constraints, and persist every input, prediction, and
 decision to disk so later gameweeks build on prior analysis.
 
+## Sessions and the project record (top-level session only)
+Subagents, including every cycle and late-pass agent, skip this section: they
+report to the session that spawned them, and that session keeps the record.
+
+This repository is a pointer-only project in the owner's notes vault. Its
+record outside the repository is kept on the owner's machine, in three places:
+
+- the project card, `~/Dev/notes/projects/fpl.md` (read `~/Dev/notes/AGENTS.md`
+  before changing anything in the vault);
+- the owner's decisions and the questions waiting on the owner,
+  `~/Dev/notes/projects/fpl/decisions.md`. Only the owner decides: a session
+  adds a question under Open, with the next D id, and marks no option as the
+  pick;
+- the owner's dated actions: Taskwarrior project `personal.fpl`.
+
+Project state is not kept in Claude's memory folder: no decision, status,
+dated task or project rule is saved there. That folder holds only a pointer to
+this section and notes on how the owner likes to work.
+
+A session is one of: a gameweek cycle, a late pass, a triage session, a fix
+or build session, a review. A fix or build session finishes its work, merges
+and stops; it never starts a cycle or offers one as the next step (D4 in the
+decisions file).
+
+- **Start.** Before other work, read the card and the Open section of the
+  decisions file, run `task project:personal.fpl list`, and run
+  `git branch --no-merged main`, `git log --oneline origin/main..main` and
+  `git worktree list`. When a vault file or `task` is missing on this
+  machine, say so and go on. In the first reply, tell the user what is
+  waiting on them, what is overdue, and what is not merged or not pushed.
+- **One home for each thing.** Nothing is written in two places.
+
+  | Thing | Home |
+  |---|---|
+  | work to do, a defect, a follow-up | a row in docs/backlog.md |
+  | what the owner decided; a question left with the owner | the decisions file in the vault |
+  | a rule for the cycle or for an agent | this file, or the agent's spec |
+  | something the owner must do by a date | a Taskwarrior task in `personal.fpl` with `due:`, starting with a verb |
+  | a duty that repeats every gameweek | a step of the cycle in this file |
+
+- **Cycle and late reports** end with the questions waiting on the user (the
+  Open section of the decisions file) and any branch not merged into main.
+- **After a late pass,** or after the deadline when none ran, replace the
+  gameweek reminder: finish the old task, then
+  `task add project:personal.fpl due:<end of the next late window, UTC> -- 'Run the GW<N+1> FPL cycle, then open the late-pass session between <HH:MM> and <HH:MM> UTC on <date> (deadline <HH:MM> UTC)'`.
+- **Wrap-up of any other session** (fix, build, triage, review). Leave only
+  outputs in the repository: commits and backlog rows, never an account of
+  the session. Then append one Log line to the card,
+  `- YYYY-MM-DD · <agent>:<session-id> · what happened`, finish or add the
+  owner's dated tasks in `personal.fpl`, and commit in the vault with a short
+  message, without pushing. A cycle or a late pass leaves the card alone: its
+  commit is its record.
+
 ## Hard rules & constraints (2026/27 — enforce mechanically, never violate)
 
 Squad:
@@ -109,6 +162,12 @@ Scoring context that changes valuation this season:
    round N−1 is not data-checked yet, every season-store reader refuses
    until the snapshot exists: wait, then re-run the collector, which follows
    its "Round M not data-checked" steps.
+1a. OPTIONAL, monitoring only: once the collector has saved round N−1's final
+   snapshot, offer the user `fpl benchmark collect --round {N-1}`
+   (docs/benchmark.md). It takes about half an hour of paced public requests
+   and can run while the cycle goes on. A round's cohort can only be recorded
+   before the GW N deadline, and a missed round cannot be recovered. No step
+   of the cycle waits for it or reads its output.
 1–6. As above, but squad-optimizer proposes TRANSFERS plus captain and bench
    order, scored on the 6-GW EP horizon. It reads the current squad from the
    STATE block of the latest data/decisions/*/final.md (after a free hit
@@ -614,6 +673,9 @@ Mechanics:
   the three late roots), like the weekly ledger. Nothing but the retro
   reads it; the form conditions, `conditions` and `persistence` read
   data/retro only.
+- Nothing is committed directly on main: commit on a short-lived branch,
+  then `git checkout main`, `git merge --ff-only <branch>`,
+  `git branch -d <branch>`. Push only when the user says so.
 - Commit to git after every GW cycle: `git commit -m "gw{N}: <summary>"`.
 
 ## Improvement backlog (docs/backlog.md)
