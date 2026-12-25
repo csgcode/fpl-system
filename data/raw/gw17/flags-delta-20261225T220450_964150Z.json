@@ -1,0 +1,30 @@
+{
+ "gw": 17,
+ "refreshed_at": "2026-12-25T22:04:50.964150+00:00",
+ "baseline": {
+  "source": "data/raw/gw17/.archive/bootstrap-20261225T213913_022122Z.json",
+  "fetched_at": "2026-12-25T21:39:13.022122+00:00",
+  "age_hours": 0.4272061188888889,
+  "stale": false
+ },
+ "gate_ids": [
+  385,
+  566,
+  115,
+  60,
+  4,
+  366,
+  480,
+  124,
+  127,
+  411,
+  346,
+  496,
+  453,
+  249,
+  332
+ ],
+ "gate_changed": false,
+ "gate": [],
+ "pool": []
+}
