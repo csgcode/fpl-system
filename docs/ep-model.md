@@ -1211,6 +1211,12 @@ setting. Its `basis` says how the value was chosen:
 | `grid` | the value was picked from at most five, on spent rounds | 3 to the look | 2.5% |
 | `developed` | the change was shaped on spent rounds in any other way | from `fresh_from` to the look, at least 8 | 5% |
 
+A signal that `calibrate`, `conditions` or `persistence` has compared with
+results counts as scored. A setting built on such a signal cannot be `prior`.
+From the commit that enters a candidate until its look, the entry is withdrawn
+only for a reason that does not come from the results of closed rounds, and
+`retired` states that reason.
+
 - `fresh_from` is the first closed round when the entry was committed: 16
   before the first look, 19 between the first and the second.
 - A candidate that did not pass may be judged again at the next look, at half
@@ -1275,6 +1281,14 @@ the entry answers for that.
   made live again before its look. Do not do that: such an entry has seen
   results, so its basis is no longer true. During a stopped look the setting
   stays hidden.
+- **A killed look can leave a hidden verdict.** A process killed just before a
+  record is saved can leave a file `.<entry>-gw<N>.json.part` in
+  `data/model/gates/`, and that file may hold a verdict. Do not open it, and
+  delete it before a look is opened again.
+- **A setting can be refused without a verdict of its own.** A setting judged
+  on top of another candidate that passed, and was then dropped from the
+  combination, can be refused when it is entered alone later: the records
+  count it as already judged.
 - **It guards against mistakes, not intent.** Whoever deletes or edits the
   records can open any round. The records are in git, so it shows.
 
@@ -1309,9 +1323,11 @@ such round, the command that brings the decided files back:
 git checkout <decision commit> -- data/raw/gw<N>/bootstrap.json data/raw/gw<N>/.meta/bootstrap.json
 ```
 
-Run it as printed, from the top of the repository. When the look is closed, put
-the later files back with `git checkout HEAD -- <the same files>`. A stopped
-look must be finished first.
+First commit the refreshed files, or copy them somewhere else: the command
+writes over them, and an uncommitted copy is lost. Then run it as printed, from
+the top of the repository. When the look is closed, put
+the later files back, from your copy or with `git checkout HEAD -- <the same
+files>` if you committed them. A stopped look must be finished first.
 
 Run the look once its last round is data-checked and the collector has saved its
 event-live snapshot. When the snapshot is missing, the refusal names the
@@ -1341,20 +1357,22 @@ again with nothing changed. Until then, merge no change to a module of `fpl`
 that the backtest loads. `combined.json` is written last and closes the
 look. Commit `looks/` with the records.
 
+Run `fpl conditions` over the pooled rounds only after the first look has
+closed.
+
 ### Candidates for the first look
 
 | Entry | Setting | Basis | Why this value |
 |---|---|---|---|
-| `club-half-life` | `club_half_life_matches=5`, fixtures rated again | `grid` | 5 was chosen after rounds 3–15 had been examined |
-| `history-k` | `blend_k_history_low=300` | `prior` | the mildest cut considered: half the present K for a player with no history. A few matches of xG are noisy, and a lower K for everyone made the squared error worse |
-| `effective-minutes` | `blend_on_effective_minutes=true` | `prior` | on or off, so there is no value to choose |
+| `club-half-life` | `club_half_life_matches=5`, fixtures rated again | `grid` | 5 was chosen after rounds 3–15 had been examined. Half-lives of 3 and 8, and a version that keeps the prior's share, were scored on the same rounds and not taken. |
+| `history-k` | `blend_k_history_low=300` | `prior` | the mildest cut considered: half the present K for a player with no history. A few matches of xG are noisy, and a lower K for everyone made the squared error worse. For a player with no history this equals `blend_k_no_history=300`, one of three values in a sweep on rounds 3–11 under the old rules. No value of this setting itself was scored. |
 
 `half-life-override` is printed for information: the user's half-life of 3
 against none. It gets no verdict.
 
-One place is free. Another change, for example one for player form, may take
-it on one of two conditions, both met by a commit made before the first look
-runs:
+Two places are free. Another change, for example one for player form, may take
+one of them on one of two conditions, both met by a commit made before the
+first look runs:
 
 - **Blind** (`basis = "prior"`, `scored_from = 3`, `fresh_from = 16`): one
   setting at one value, chosen by reasoning and from facts already published.
@@ -1399,7 +1417,7 @@ The code for each other tested change is kept, switched off. Each is a
 | weighting recent matches more | `HALF_LIFE_MATCHES` (3, user override) | `recency` (3–7), `recency-gw11` and `recency-halflife-gw11` (3–11) |
 | adjusting xG and xA for the opponent | `OPPONENT_ADJUST` (False) | `recency` (3–7), `recency-gw11` (3–11) |
 | adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` (3–7), `saves-adjust-gw11` (3–11) |
-| blend weight from recency-weighted minutes (§2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11), both run without a half-life; to be judged at the first look |
+| blend weight from recency-weighted minutes (§2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11), both run without a half-life; withdrawn before the first look: it had been scored on rounds 3–15 with the half-life on |
 | finishing multiplier | `FINISHING_K` (None) | `finishing` (3–7), `finishing-gw11` (3–11) |
 | dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` (3–7 only) |
 | a blend K that grows with the player's prior minutes (§2) | `BLEND_K_HISTORY_LOW` (None) | none yet: to be judged at the first look, at 300 |

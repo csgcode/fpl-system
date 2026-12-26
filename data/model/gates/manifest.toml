@@ -32,9 +32,7 @@ fresh_from = 16
 name = "effective-minutes"
 kind = "model"
 argv = ["--set", "blend_on_effective_minutes=true"]
-basis = "prior"
-scored_from = 3
-fresh_from = 16
+retired = "scored on rounds 3-15 with the half-life on before it was entered, so it was not fixed in advance; it also gives past seasons more weight in terms that recent matches do not weigh, and for regulars it moves that weight from 0.34 to 0.60, where the owner asked for this season over last"
 
 [[gate]]
 name = "half-life-override"
