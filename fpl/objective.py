@@ -496,7 +496,7 @@ def legal_singles(squad: Sequence[int], market: Market, blend: View,
             row = blend[into]
             if into in squad or row.position != blend[out].position or row.price > budget:
                 continue
-            if row.club != blend[out].club and clubs[row.club] >= CLUB_LIMIT:
+            if clubs[row.club] - (row.club == blend[out].club) >= CLUB_LIMIT:
                 continue
             after = _swap(squad, out, into)
             drop = band_low.net([Move(out, into)])

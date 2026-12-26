@@ -1119,3 +1119,17 @@ def test_load_views_reads_the_prior_reading_through_the_history_it_is_given(tmp_
 
     assert recorded == default
     assert [gw for gw, _ in asked] == [GW] * 4 and any(1 in ids for _, ids in asked)
+
+
+def test_a_club_over_the_limit_cannot_swap_one_of_its_own_for_another():
+    """A player who changes clubs can leave four of one club in the squad; a
+    swap inside that club keeps four, which `apply_moves` refuses."""
+    view = squad_view()
+    for pid in (3, 4, 5, 6):
+        view[pid] = row(pid, D, 4, club=99)
+    view[40] = row(40, D, 9, club=99)
+    assert [s for s in legal_singles(SQUAD, market(), view, view) if s.move.into == 40] == []
+    assert evaluate_plan(SQUAD, [], market(), view, view).reference == ()
+    view[6] = row(6, D, 4)
+    assert {s.move.out for s in legal_singles(SQUAD, market(), view, view)
+            if s.move.into == 40} == {3, 4, 5}
