@@ -44,6 +44,9 @@ K_DEFW = 4.0
 K_ATT_PROMOTED = 4.0
 K_DEFW_PROMOTED = 3.0
 CS_BAND_ROW_THRESHOLD = 0.30
+# The printed form reading's half-life. The model's own is
+# ModelConfig.club_half_life_matches; the two are set separately.
+FORM_HALF_LIFE_MATCHES = 5.0
 PRIORS_FILENAME = "club-priors.json"
 JSON_FILENAME = "fixtures.json"
 TABLES_FILENAME = "fixtures-tables.md"
@@ -274,6 +277,7 @@ class RatingRun:
     recovered_xg: float
     unresolved: int
     clubs: dict[str, ClubRating]
+    form: dict[str, ClubRating]
     rows: list[Row]
     window: list[int]
     blanks: dict[int, list[str]]
@@ -324,6 +328,7 @@ def rate(inputs: RatingInputs, *,
         for f in played
     ]
     clubs = club_ratings(matches, priors, half_life=half_life)
+    form = club_ratings(matches, priors, half_life=FORM_HALF_LIFE_MATCHES, hold_prior_share=True)
     rows, window, blanks, doubles = _rows(gw, inputs.fixtures, names, clubs, priors.promoted)
     warnings = []
     if tally.unresolved:
@@ -336,7 +341,7 @@ def rate(inputs: RatingInputs, *,
     return RatingRun(
         gw=gw, rounds=gw - 1, summaries=len(inputs.summaries), matches=matches,
         recovered=tally.recovered, recovered_xg=tally.recovered_xg,
-        unresolved=tally.unresolved, clubs=clubs, rows=rows, window=window,
+        unresolved=tally.unresolved, clubs=clubs, form=form, rows=rows, window=window,
         blanks=blanks, doubles=doubles,
         unscheduled=sum(1 for f in inputs.fixtures if f.event is None),
         previous=previous, half_life=half_life, warnings=warnings,
@@ -426,10 +431,15 @@ def _stored_side_xg(played: Sequence[Fixture], inputs: RatingInputs) -> _Tally:
 
 
 def club_ratings(matches: Sequence[MatchXg], priors: PriorsDocument, *,
-                 half_life: float | None) -> dict[str, ClubRating]:
+                 half_life: float | None,
+                 hold_prior_share: bool = False) -> dict[str, ClubRating]:
     """Every club's rating from the played matches. With a half-life, a
     club's latest match weighs 1 and each older one 0.5^(age / half_life),
-    the age counted in that club's own matches; None weighs all alike."""
+    the age counted in that club's own matches; None weighs all alike.
+
+    Such weights sum to less than the match count, which on its own moves a
+    rating toward its prior. `hold_prior_share` scales k by the same factor,
+    so the prior keeps the share it has when all matches weigh alike."""
     implied: dict[str, list[ImpliedMatch]] = {club: [] for club in priors.clubs}
     played: dict[str, list[MatchXg]] = {club: [] for club in priors.clubs}
     for m in matches:
@@ -444,11 +454,12 @@ def club_ratings(matches: Sequence[MatchXg], priors: PriorsDocument, *,
     raw = {}
     for club, prior in sorted(priors.clubs.items()):
         weights = _recency_weights(played[club], half_life)
+        scale = sum(weights) / len(weights) if hold_prior_share and weights else 1.0
         raw[club] = (
             blend(prior.att, [m.att for m in implied[club]],
-                  k_for("att", promoted=prior.promoted), weights),
+                  scale * k_for("att", promoted=prior.promoted), weights),
             blend(prior.defw, [m.defw for m in implied[club]],
-                  k_for("defw", promoted=prior.promoted), weights),
+                  scale * k_for("defw", promoted=prior.promoted), weights),
         )
     att = renormalise({club: value[0] for club, value in raw.items()})
     defw = renormalise({club: value[1] for club, value in raw.items()})
@@ -599,6 +610,24 @@ def _shared_rank(values: Mapping[str, float], club: str, *, higher_is_better: bo
     return 1 + sum((v > mine) if higher_is_better else (v < mine) for v in values.values())
 
 
+def _form_label(run: RatingRun) -> str:
+    halving = f"each match's weight halving every {FORM_HALF_LIFE_MATCHES:g} club matches"
+    use = ("The `form` columns are a reading only: expected points do not use them, and they may "
+           "never decide or break a tie in a transfer, captain or lineup choice.")
+    if run.half_life is None:
+        return (f"{use} They are the season rating with {halving} and the GW1 prior kept at its "
+                "season share. Form minus season shows only how recent matches differ from the "
+                "season average, and the season rating and player rates already hold part of it.")
+    return (f"{use} They average each club's matches with {halving} and the GW1 prior kept at the "
+            "share it has when all matches weigh alike. The other rating columns, which expected "
+            f"points do use, already have each match's weight halving every {run.half_life:g} club "
+            "matches, so form minus season shows only how the two weightings differ.")
+
+
+def _form_lambda(run: RatingRun, club: str, opp: str, venue: Venue) -> float:
+    return round(BASE[venue] * run.form[club].att * run.form[opp].defw, 2)
+
+
 def _ratings_table(run: RatingRun) -> list[str]:
     prev = run.previous or {}
     att = {c: r.att for c, r in run.clubs.items()}
@@ -609,18 +638,20 @@ def _ratings_table(run: RatingRun) -> list[str]:
         "Rating rank 1 = strongest attack (highest ATT) or meanest defence (lowest DEFW); "
         "level clubs share a rank.",
         "",
-        f"| Club | promoted | n | ATT prior | ATT | ATT rating rank | Δ gw{run.gw - 1} | "
-        "DEFW prior | DEFW | DEFW rating rank | Δ | clips |",
-        "|---|:-:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        _form_label(run),
+        "",
+        f"| Club | promoted | n | ATT prior | ATT | ATT form | ATT rating rank | Δ gw{run.gw - 1} | "
+        "DEFW prior | DEFW | DEFW form | DEFW rating rank | Δ | clips |",
+        "|---|:-:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for club in sorted(run.clubs, key=lambda c: (-run.clubs[c].att, c)):
-        r = run.clubs[club]
+        r, form = run.clubs[club], run.form[club]
         before = prev.get(club)
         lines.append(
             f"| {club} | {'yes' if r.promoted else ''} | {r.n} | {r.prior_att:.2f} | "
-            f"{r.att:.2f} | {_shared_rank(att, club, higher_is_better=True)} | "
+            f"{r.att:.2f} | {form.att:.2f} | {_shared_rank(att, club, higher_is_better=True)} | "
             f"{_delta(r.att, before[0] if before else None)} | "
-            f"{r.prior_defw:.2f} | {r.defw:.2f} | "
+            f"{r.prior_defw:.2f} | {r.defw:.2f} | {form.defw:.2f} | "
             f"{_shared_rank(defw, club, higher_is_better=False)} | "
             f"{_delta(r.defw, before[1] if before else None)} | {r.clips} |"
         )
@@ -746,13 +777,19 @@ def _details(run: RatingRun) -> list[str]:
         lines += [
             f"## Detail GW{g}",
             "",
-            "| Club | Opp | V | FDR | λ_att | att | λ_def | P(CS) | def | ± |",
-            "|---|---|:-:|---:|---:|---:|---:|---:|---:|:-:|",
+            "The `form` columns are a reading only: see the note under § Ratings.",
+            "",
+            "| Club | Opp | V | FDR | λ_att | λ_att form | att | λ_def | P(CS) | P(CS) form "
+            "| def | ± |",
+            "|---|---|:-:|---:|---:|---:|---:|---:|---:|---:|---:|:-:|",
         ]
         for r in sorted((r for r in run.rows if r.gw == g), key=lambda r: (-r.lambda_att, r.club)):
+            form_att = _form_lambda(run, r.club, r.opp, r.venue)
+            form_cs = math.exp(-_form_lambda(run, r.opp, r.club, _other(r.venue)))
             lines.append(
                 f"| {r.club} | {r.opp} | {r.venue} | {r.fdr} | {r.lambda_att:.2f} | "
-                f"{decile(lambdas, r.lambda_att)} | {r.lambda_def:.2f} | {r.p_cs:.2f} | "
+                f"{form_att:.2f} | {decile(lambdas, r.lambda_att)} | {r.lambda_def:.2f} | "
+                f"{r.p_cs:.2f} | {form_cs:.2f} | "
                 f"{decile(clean_sheets, r.p_cs)} | {'±' if r.band else ''} |"
             )
         lines.append("")
