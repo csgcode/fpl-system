@@ -54,12 +54,22 @@ analysis files but must form independent judgments.
    place, and a largest-term reading of C4/C12 is not a finding.
 9. Recency bias: any pick driven by last GW's haul rather than underlying
    numbers?
-10. Chip path: does a realistic window remain to use all four set-1 chips
-   before the GW19 deadline (wildcard/freehit usable from GW2)? Does any
-   proposed move foreclose obvious chip value — selling a Triple Captain
-   target, dismantling a Bench Boost bench? When `objective` prints a
-   `chip … verdict: expiring` line, does the proposal follow it (squad
-   optimizer § Chips)?
+10. Chip path: read the windows from the `chips` array of
+   data/raw/gw{N}/bootstrap.json and the chips played from the STATE block.
+   Does a gameweek remain for every unplayed chip before its window ends, at
+   one chip per gameweek? Rerun `objective` with the proposal's `--moves`,
+   `--chip` and money flags, and check each `chip-window <name>:` line:
+   - HIGH: `chip:` or `chip_plan` departs from the verdict (squad optimizer
+     § Chips); a Triple Captain or Bench Boost played on a single-match
+     reading while its verdict holds, above all one marked
+     `far: advice only`; a chip played on `no verdict`; the same gameweek
+     given to two chips.
+   - MED: the verdict lines are missing or not quoted verbatim; a buy or sale
+     justified by a week past GW N+5; a match with no gameweek given one.
+   When `objective` prints a `chip freehit … verdict: expiring` line, the
+   proposal follows it unless a `chip-window wins over` line replaces it.
+   Selling the captain a dated double rests on, or the bench it needs, is a
+   finding when the proposal does not say so.
 11. Price risk: any buy or hold at imminent price-fall risk? Any transfer
    better made early or late in the window? Approved transfers are POSTed
    before the next overnight price change, not held to the deadline.

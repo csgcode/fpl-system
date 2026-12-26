@@ -4,6 +4,7 @@ expiring weeks, and one chip per gameweek — on made-up weekly readings."""
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -286,3 +287,28 @@ def test_unread_weeks_give_no_verdict_unless_the_chip_is_expiring():
 def test_an_undated_match_changes_no_verdict():
     base = view(20, window("3xc", 20), window("bboost", 20))
     assert window_verdicts(replace(base, unscheduled=("AAA v BBB",))) == window_verdicts(base)
+
+
+# ------------------------------------------------ what the agents are told
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.parametrize("found", [
+    verdict(20, double={20: (13.0, 12.0)}), verdict(20, double={24: (13.0, 12.0)}),
+    verdict(20), verdict(33, change={33: (7.0, 6.0)}), verdict(33, change={36: (7.0, 6.0)}),
+    verdict(38, change={38: (6.0, -0.1)})], ids=lambda v: v.text[:25])
+def test_the_optimizer_spec_has_a_row_for_every_verdict(found):
+    spec = (ROOT / "agents" / "squad-optimizer.md").read_text(encoding="utf-8")
+    heads = ("play now", "hold for GW", "hold — no double worth it", "expiring, play now",
+             "expiring, hold — best week GW", "expiring, no week")
+    head = next(h for h in heads if found.text.startswith(h))
+    assert f"`{head}" in spec
+
+
+def test_the_model_doc_states_the_settings_the_code_uses():
+    doc = " ".join((ROOT / "docs" / "ep-model.md").read_text(encoding="utf-8").split())
+    assert f"`flat + {FAR_SHRINK} × (raw − flat)` (`FAR_SHRINK`)" in doc
+    assert f"plus {DOUBLE_PREMIUM} (`DOUBLE_PREMIUM`)" in doc
+    assert (f"{LATER_LEAD['3xc']} for Triple Captain, {LATER_LEAD['bboost']} for Bench Boost"
+            in doc)

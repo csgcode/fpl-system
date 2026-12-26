@@ -747,7 +747,78 @@ it is code.
   has the largest blend gain among those weeks; a tie goes to GW N.
   Otherwise the verdict holds the chip and names its best week. In the
   chip's last usable gameweek, any week that counts is played. A window that
-  ends later is not expiring, and the 6.0 rule above applies to it.
+  ends later is not expiring: the 6.0 rule above applies to a wildcard or free
+  hit, the chip-window verdict below to a Bench Boost or Triple Captain.
+- **Chip window** (`fpl/chip_window.py`): the last block `objective` prints.
+  It covers Triple Captain and Bench Boost over the whole chip window that is
+  open, or else the next to open, read from the bootstrap `chips` array and cut
+  at GW38. A chip already played in that window is left out.
+  - *Squad:* the squad before any move; with `--moves`, the squad after them,
+    a wildcard's included; with `--chip freehit`, the owned squad, because the
+    free hit squad is gone the next week. The header says which.
+  - *Readings:* Triple Captain is the EP of the best XI's captain. Its
+    prior-only figure is that same player's prior-only EP. Bench Boost is the
+    EP of the four players left out of the best XI; its prior-only figure is
+    the bench left out of the best XI picked on prior-only. Weeks N..N+5 equal
+    the figures printed above them.
+  - *Far weeks,* past N+5: today's club ratings from fixtures.json applied to
+    the saved fixture list, with player rates and the last judged start chance
+    held as they are. They are printed to one decimal. A line names each squad
+    player whose carried start chance is below 0.5, or whose last two judged
+    start chances differ by 0.1 or more.
+  - *Shrink:* the verdict reads a far week as
+    `flat + 0.75 × (raw − flat)` (`FAR_SHRINK`), for every squad player and
+    on both readings, and picks the XI and captain on those values. `flat` is
+    the player's EP for one match against an average club (both ratings 1.00),
+    the mean of home and away, at the start chance of that week, times his
+    club's matches that week: two in a double, none in a blank. The table
+    prints this figure in square brackets beside the raw one.
+  - *Doubles, blanks and moved matches:* both matches of a double are added.
+    A match with no gameweek is named, scored in no week, and changes no
+    verdict. A match that fixtures.json and the fixture list place in
+    different weeks is counted once, in its fixtures.json week, and its weeks
+    are marked `!`. Both chips then get
+    `no verdict — fixtures.json differs from the fixture list`, until
+    `fpl fixtures-rate` and `fpl ep` are rerun. A chip that is not expiring
+    also gets no verdict when some of its weeks could not be scored.
+- **Chip-window verdict,** one line per chip:
+  - *Gate.* An ordinary week is one in which every squad player has exactly
+    one match. The gate on blend is the median ordinary week of the window
+    plus 3.0 (`DOUBLE_PREMIUM`); on prior-only it is the best ordinary week.
+    With no ordinary week the chip is held.
+  - *Qualifying week.* It passes both gates, and the chip gains a second
+    match: that week's captain has one for a Triple Captain, at least one
+    squad player for a Bench Boost.
+  - *Target.* The earliest qualifying week whose blend reading is within
+    `LATER_LEAD` of the best one: 1.0 for Triple Captain, 2.0 for Bench Boost.
+    A target of GW N reads `play now`, a later one `hold for GW<k>`. With no
+    qualifying week the chip is held, whatever a single-match week reads. The
+    line then names a fallback: the week the expiring rule would take among
+    the window's last six on today's readings.
+  - *Expiring.* Once the window ends inside N..N+5, the expiring-chip verdict
+    above decides, for both chips.
+  - *One chip per gameweek.* When two chips want the same week, the one that
+    would lose more blend EP by moving keeps it, and a tie goes to Triple
+    Captain. The other takes the next week its own rule allows. A
+    chip with no such week falls back on the best of its last six weeks, or
+    on nothing when it is expiring. An expiring Free Hit takes part with its
+    `chip freehit` readings. With three chips the weeks are chosen to lose the
+    least in total. When this replaces the verdict of a `chip …` line above,
+    a `chip-window wins over` line says so and why.
+  - *Evidence.* The rule was replayed on GW3–GW17 with today's model. A far
+    week agrees with the reading the same week gets later (rank correlation
+    within a player 0.37, 95% interval 0.31 to 0.42). Its agreement with
+    actual points cannot be told from zero (0.04, −0.04 to 0.12), so a far
+    single-match week is advice and never decides. The measured shrink lies
+    between 0.65 and 0.76. Set 1 had no double, no blank and no moved match,
+    so the 3.0, 1.0 and 2.0 are judgement and no result supports them. The
+    figures also count a player as equally likely to start both matches of a
+    double, which overstates him if he is rested.
+  - *What would change them.* The readings and actual points of doubles once
+    some are played: whether they beat ordinary weeks by about as much as
+    predicted, and how often players start both matches. If doubles pay less
+    than predicted, 3.0 should rise. How early doubles appear in the fixture
+    list bears on the two waiting margins.
 - **Free transfers next GW:** min(5, free − used + 1) when used ≤ free,
   else 1. Each transfer beyond the free ones costs 4.
 - **Reported, never priced:** near-tie XI↔bench pairs (formation-legal swaps
