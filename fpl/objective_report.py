@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC
 from pathlib import Path
 
-from fpl import objective
+from fpl import objective, plan_search
 from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
@@ -140,14 +140,20 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     blocked = None if args.chip else Blocked(
         linked_pairs(squad, market, blend, prior, bar=bar, band_low=band),
         bank_unlocks(squad, market, blend, prior, bar=bar, band_low=band))
+    plans = None if args.chip else plan_search.read_plans(
+        squad, args.moves, market, blend, prior, bar=bar, band_low=band)
+    if plan_search.PLAN_RULE_BINDING and plans is not None and plans.reasons is not None:
+        report = replace(report, verdict_reasons=plans.reasons)
     if args.format == "json":
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
                              blocked, bar, single_bars, band)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
+        document["plan_search"] = (None if plans is None
+                                   else plan_search.plan_document(plans, blend))
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
-                           blocked, bar, single_bars, band):
+                           blocked, bar, single_bars, band, plans):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
@@ -345,7 +351,7 @@ def _total_text(gain: tuple[float, float], drop: float) -> str:
 
 def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
            args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
-           band: BandLow):
+           band: BandLow, plans: plan_search.PlanReading | None):
     market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {base.squad_path}"
@@ -390,6 +396,8 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
     yield from _tie_break_lines(report, blend, graded=args.moves is not None)
     if blocked is not None:
         yield from _blocked_lines(blocked, blend)
+    if plans is not None:
+        yield from plan_search.plan_lines(plans, blend)
     if args.moves is None:
         yield "verdict: none — pass --moves OUT:IN,... (or --moves none to bank) to grade a plan"
     elif report.verdict_reasons:
@@ -420,6 +428,8 @@ def _slot_text(bar: Bar | None) -> str:
 def _judged_text(report: PlanReport, blend) -> str:
     if report.chip or not report.marginals:
         return ""
+    if plan_search.PLAN_RULE_BINDING and not report.hits:
+        return " — judged as one plan by the plan rule"
     judged = "; ".join(f"{_pair(s, blend)} against {_slot_text(b)}"
                        for s, b in zip(report.marginals, report.move_bars))
     return f" — {judged}"

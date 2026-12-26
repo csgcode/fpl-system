@@ -32,6 +32,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 
+from fpl.models import Position
 from fpl.objective import (
     _EPS,
     _ORDER_DP,
@@ -51,8 +52,7 @@ from fpl.objective import (
     ft_next,
     pool,
 )
-from fpl.models import Position
-from fpl.transfer_bar import FREE_COMBINED_FLOOR, TransferBar
+from fpl.transfer_bar import FREE_COMBINED_FLOOR, TransferBar, _num
 
 # True makes the plan rule the verdict of a plan without a chip or a hit.
 PLAN_RULE_BINDING = False
@@ -676,7 +676,7 @@ class _Search:
             ins = tuple(sorted((*node.ins, c.id)))
             if not tail:
                 if node.combined - node.net + c.combined - c.net \
-                        - self._bars(node.outs, ins) < least_prior() - _SLACK:
+                        - self.scorer.bars(node.outs, ins) < least_prior() - _SLACK:
                     continue
                 if self._accept(node.outs, ins, threshold, least_prior):
                     yield node.outs, ins
@@ -688,9 +688,6 @@ class _Search:
             child = self._child(node, c, index, money, max(threshold(), floors[0]), floors[1])
             if child is not None:
                 yield from self._walk(child, threshold, least_prior, *floors)
-
-    def _bars(self, outs: _Outs, ins: _Ins) -> float:
-        return self.scorer.bars(outs, ins)
 
     def _accept(self, outs: _Outs, ins: _Ins, threshold, least_prior) -> bool:
         found = self.scorer.score(outs, ins)
@@ -822,3 +819,152 @@ def _reason(best: Mapping[int, Plan], chosen: Plan | None, sizes: Sequence[int])
             f"{reason}, and the higher prior-only gain of that length "
             f"({chosen.prior:+.3f} v {own.prior:+.3f})")
     return f"{gap} and the higher prior-only gain ({chosen.prior:+.3f} v {top.prior:+.3f})"
+
+
+# --------------------------------------------------------------- report
+
+
+@dataclass(frozen=True)
+class PlanReading:
+    """The search, and the plan rule's reading of the plan given on the
+    command line. `reasons` is why that plan fails the rule, empty when it
+    passes; None when there is no plan to judge or it takes hits."""
+
+    search: PlanSearch
+    free_transfers: int
+    grade: PlanGrade | None = None
+    reasons: tuple[str, ...] | None = None
+    hits: int = 0
+
+    @property
+    def verdict(self) -> str | None:
+        return None if self.reasons is None else "FAIL" if self.reasons else "PASS"
+
+
+def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Market, blend: View,
+               prior: View, *, bar: TransferBar | None = None,
+               band_low: BandLow = NO_BAND) -> PlanReading:
+    """The search, and the rule applied to `moves` (None: no plan given). A
+    plan passes when it passes `grade_plan` and its net is within RANK_BAND
+    of the best passing plan's; making no transfer passes only when no plan
+    does."""
+    search = search_plans(squad, market, blend, prior, bar=bar, band_low=band_low)
+    free = market.free_transfers
+    if moves is None:
+        return PlanReading(search, free)
+    hits = max(0, len(moves) - free)
+    if hits:
+        return PlanReading(search, free, hits=hits)
+    grade = grade_plan(squad, moves, market, blend, prior, bar=bar, band_low=band_low)
+    return PlanReading(search, free, grade, tuple(_rule_reasons(search, grade, blend)))
+
+
+def _rule_reasons(search: PlanSearch, grade: PlanGrade, view: View) -> Iterator[str]:
+    plan, part, chosen = grade.plan, grade.beaten_by, search.recommended
+    if not plan.moves:
+        if chosen is not None:
+            yield (f"no transfer made while a plan passes: {_moves_text(chosen, view)} "
+                   f"(net {chosen.net:+.3f})")
+        return
+    if part is not None:
+        name = f"its part {_moves_text(part, view)}" if part.moves else "doing nothing"
+        yield (f"gains {grade.gain[0]:+.3f} / {grade.gain[1]:+.3f} over {name} (needs "
+               f"blend ≥ {_num(grade.bar)}, blend + prior ≥ {FREE_COMBINED_FLOOR:g})")
+    top = search.top_net
+    if top is not None and plan.net < top - RANK_BAND - _EPS:
+        yield (f"net {plan.net:+.3f} is more than {RANK_BAND} below the best passing plan's "
+               f"{top:+.3f}")
+
+
+def _moves_text(plan: Plan, view: View) -> str:
+    return ", ".join(f"{view[m.out].name} → {view[m.into].name}" for m in plan.moves) \
+        or "doing nothing"
+
+
+def _transfers(n: int) -> str:
+    return f"{n} transfer{'' if n == 1 else 's'}"
+
+
+def plan_lines(reading: PlanReading, view: View) -> Iterator[str]:
+    search = reading.search
+    if search.sizes:
+        extent = ("exact" if not search.truncated else
+                  f"STOPPED after {search.nodes} branches: a better plan may exist")
+        span = "1 free move" if len(search.sizes) == 1 else f"1–{search.sizes[-1]} free moves"
+        yield (f"plan search: {span} (free "
+               f"{reading.free_transfers}); {search.space} squads in the space, "
+               f"{search.scored} scored; {extent}. Best passing plan per number of transfers, "
+               f"blend / prior over doing nothing after the band-low drop and the bench charge:")
+    else:
+        yield "plan search: no free transfer held"
+    for size in search.sizes:
+        plan = search.best.get(size)
+        yield f"  {_transfers(size)}: " + ("none passes" if plan is None
+                                           else _plan_text(plan, view))
+    chosen = search.recommended
+    if chosen is None:
+        yield f"recommended plan: none - {search.reason}"
+    else:
+        yield (f"recommended plan: {_moves_text(chosen, view)} — {search.reason}; "
+               f"--moves {chosen.moves_arg}")
+        if chosen.moves != search.best[chosen.size].moves:
+            yield f"  {_transfers(chosen.size)}: {_plan_text(chosen, view)}"
+    if reading.hits:
+        yield (f"plan rule: not judged — the plan takes {reading.hits} hit"
+               f"{'' if reading.hits == 1 else 's'}, and the plan rule judges free moves only")
+    elif reading.reasons:
+        yield f"plan rule: FAIL — {'; '.join(reading.reasons)}"
+    elif reading.grade is not None:
+        plan = reading.grade.plan
+        yield ("plan rule: PASS — " + (
+            f"beats every affordable part of itself, doing nothing included, by the bars of the "
+            f"extra moves; net {plan.net:+.3f}, best passing plan {search.top_net or 0.0:+.3f}"
+            if plan.moves else "no transfer made, and no plan passes"))
+
+
+def _plan_text(plan: Plan, view: View) -> str:
+    return (f"{_moves_text(plan, view)} | {plan.blend:+.3f} / {plan.prior:+.3f} | "
+            f"drop {plan.drop:.3f} | bench charge {plan.charge[0]:.3f} / {plan.charge[1]:.3f} "
+            f"(bench value {plan.bench_change[0]:+.3f} / {plan.bench_change[1]:+.3f}) | "
+            f"bars {_num(plan.bars)} | net {plan.net:+.3f} | bank {plan.bank_after / 10:.1f} | "
+            f"dead bench slots created {plan.dead_created} ({plan.dead_before} → "
+            f"{plan.dead_after}) | FT next {plan.ft_next}")
+
+
+def plan_document(reading: PlanReading, view: View) -> dict:
+    search, grade = reading.search, reading.grade
+    judged = grade is not None or reading.hits > 0
+    return {
+        "binding": PLAN_RULE_BINDING, "sizes": list(search.sizes), "space": search.space,
+        "scored": search.scored, "truncated": search.truncated,
+        "best": [_plan_dict(plan, view) for _, plan in sorted(search.best.items())],
+        "recommended": (None if search.recommended is None
+                        else _plan_dict(search.recommended, view)),
+        "reason": search.reason,
+        "graded": None if not judged else {
+            "verdict": reading.verdict, "hits": reading.hits,
+            "reasons": list(reading.reasons or ()),
+            "plan": None if grade is None else _plan_dict(grade.plan, view),
+            "beaten_by": (None if grade is None or grade.beaten_by is None else {
+                "moves": [_move_dict(m, view) for m in grade.beaten_by.moves],
+                "gain": _pair_dict(grade.gain), "bar": round(grade.bar, 3)})},
+    }
+
+
+def _pair_dict(pair: tuple[float, float]) -> dict:
+    return {"blend": round(pair[0], 3), "prior": round(pair[1], 3)}
+
+
+def _move_dict(move: Move, view: View) -> dict:
+    return {"out": move.out, "in": move.into,
+            "name": f"{view[move.out].name} → {view[move.into].name}"}
+
+
+def _plan_dict(plan: Plan, view: View) -> dict:
+    return {"moves": [_move_dict(m, view) for m in plan.moves], "moves_arg": plan.moves_arg,
+            **_pair_dict((plan.blend, plan.prior)), "drop": round(plan.drop, 3),
+            "bench_charge": _pair_dict(plan.charge),
+            "bench_change": _pair_dict(plan.bench_change), "bars": round(plan.bars, 3),
+            "net": round(plan.net, 3), "bank_after": plan.bank_after / 10,
+            "dead_bench_before": plan.dead_before, "dead_bench_after": plan.dead_after,
+            "ft_next": plan.ft_next}

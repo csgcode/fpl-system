@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from fpl import objective
+from fpl import objective, plan_search
 from fpl.__main__ import main
 from fpl.objective_report import (
     LINKED_LABEL,
@@ -799,3 +799,114 @@ def test_the_band_low_captain_ranking_prints_when_a_banded_defender_drops_down_i
     top = captains["ranking"][0]
     assert (top["id"], top["drop"], top["score"]) == (4, 0.0, top["ep"])
     assert 3 not in {c["id"] for c in captains["ranking"]}
+
+
+# ------------------------------------------------------- whole-plan search
+
+
+def plan_lines_of(out: str) -> list[str]:
+    lines = out.splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith("plan search:"))
+    end = next(n for n, line in enumerate(lines) if line.startswith("verdict:"))
+    return lines[start:end]
+
+
+def test_the_plan_search_prints_one_line_per_number_of_transfers_and_a_plan(repo, capsys):
+    assert run("--free-transfers", "2") == 0
+    lines = plan_lines_of(capsys.readouterr().out)
+    assert lines[0].startswith("plan search: 1–2 free moves (free 2); ")
+    assert "squads in the space" in lines[0] and "exact" in lines[0]
+    assert lines[1].startswith("  1 transfer: ") and "→ P16 | +" in lines[1]
+    for cell in ("bench charge ", "bars 1.5", "net +", "bank ", "dead bench slots created ",
+                 "FT next 2"):
+        assert cell in lines[1], cell
+    assert lines[2].startswith("  2 transfers: ")
+    assert re.match(r"recommended plan: .* → P16 .*; --moves \d+:16$", lines[3])
+    assert len(lines) == 4
+
+
+def test_the_recommended_moves_string_passes_the_plan_rule(repo, capsys):
+    run()
+    line = plan_lines_of(capsys.readouterr().out)[-1]
+    run("--moves", line.rpartition("--moves ")[2])
+    assert plan_lines_of(capsys.readouterr().out)[-1].startswith("plan rule: PASS")
+
+
+def test_the_plan_rule_names_the_part_that_beats_a_plan(repo, capsys):
+    run("--moves", "11:17")
+    rule = plan_lines_of(capsys.readouterr().out)[-1]
+    assert rule.startswith("plan rule: FAIL — gains ") and "over doing nothing (needs" in rule
+    run("--moves", "none")
+    rule = plan_lines_of(capsys.readouterr().out)[-1]
+    assert rule.startswith("plan rule: FAIL — no transfer made while a plan passes: ")
+
+
+def test_no_free_transfer_recommends_nothing_and_a_hit_is_not_judged(repo, capsys):
+    run("--free-transfers", "0", "--moves", "11:16")
+    lines = plan_lines_of(capsys.readouterr().out)
+    assert lines == ["plan search: no free transfer held",
+                     "recommended plan: none - no free transfer held",
+                     "plan rule: not judged — the plan takes 1 hit, and the plan rule judges "
+                     "free moves only"]
+
+
+@pytest.mark.parametrize("extra", [(), ("--moves", "11:16"), ("--moves", "11:17"),
+                                   ("--moves", "none"), ("--free-transfers", "2")])
+def test_the_plan_search_only_adds_lines(repo, capsys, monkeypatch, extra):
+    code = run(*extra)
+    out = capsys.readouterr().out
+    added = plan_lines_of(out)
+    monkeypatch.setattr(plan_search, "plan_lines", lambda *_: iter(()))
+    assert run(*extra) == code
+    assert [line for line in out.splitlines() if line not in added] \
+        == capsys.readouterr().out.splitlines()
+
+
+def test_a_chip_plan_has_no_plan_search(repo, capsys):
+    run("--chip", "wildcard", "--moves", "11:16")
+    assert "plan search:" not in capsys.readouterr().out
+    run("--chip", "wildcard", "--moves", "11:16", "--format", "json")
+    assert json.loads(capsys.readouterr().out)["plan_search"] is None
+
+
+def test_json_carries_the_plan_search(repo, capsys):
+    run("--moves", "11:17", "--format", "json")
+    found = json.loads(capsys.readouterr().out)["plan_search"]
+    assert found["binding"] is False and found["truncated"] is False
+    assert found["sizes"] == [1] and found["best"] == [found["recommended"]]
+    assert found["recommended"]["moves"][0]["in"] == 16
+    assert found["graded"]["verdict"] == "FAIL"
+    assert found["graded"]["beaten_by"]["moves"] == []
+    assert found["graded"]["beaten_by"]["bar"] == 1.5
+
+
+def recommended_moves(capsys, *extra) -> str:
+    run(*extra)
+    return plan_lines_of(capsys.readouterr().out)[-1].rpartition("--moves ")[2]
+
+
+def test_when_binding_the_plan_rule_is_the_verdict(repo, capsys, monkeypatch):
+    monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
+    moves = recommended_moves(capsys)
+    assert run("--moves", moves) == 0
+    assert "verdict: PASS — judged as one plan by the plan rule" in capsys.readouterr().out
+    assert run("--moves", "11:17") == 1
+    assert "verdict: FAIL: gains " in capsys.readouterr().out
+    assert run("--moves", "none") == 1
+    assert "verdict: FAIL: no transfer made while a plan passes" in capsys.readouterr().out
+
+
+def test_when_binding_banking_passes_only_when_no_plan_does(repo, capsys, monkeypatch):
+    monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
+    assert run("--moves", "none", "--free-transfers", "0") == 0
+    assert "verdict: PASS" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extra", [("--moves", "11:16", "--free-transfers", "0"),
+                                   ("--moves", "11:16", "--chip", "wildcard")])
+def test_binding_leaves_hits_and_chips_to_their_own_gates(repo, capsys, monkeypatch, extra):
+    code = run(*extra)
+    before = capsys.readouterr().out
+    monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
+    assert run(*extra) == code
+    assert capsys.readouterr().out == before

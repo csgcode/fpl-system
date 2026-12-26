@@ -29,6 +29,7 @@ from fpl.plan_search import (
     absence,
     bench_value,
     grade_plan,
+    read_plans,
     search_plans,
 )
 from fpl.transfer_bar import BarConfig, FtHeld, MoveFacts, Reading, TransferBar
@@ -326,6 +327,24 @@ def test_the_floor_is_applied_to_each_difference_not_to_the_whole_plan():
     assert sides(search(blend, prior).best[2]) != ({8, 14}, {16, 17})
 
 
+def test_three_moves_pass_together_when_the_funding_sale_loses_points_on_its_own():
+    """A starter is sold at a loss to pay for the star; a third, unrelated
+    upgrade pays for itself but not on earlier seasons."""
+    star, hume, lead = row(16, M, 9, price=80), row(17, D, 3.8, price=30), row(18, F, 6.5)
+    eps = [5, 1, 4, 4, 4, 1, 1, 5, 5, 5, 5, 5, 6, 5, 1]
+    blend = view_of(star, hume, lead, eps=eps)
+    prior = view_of(star, hume, row(18, F, 4.5), eps=eps)
+    moves = [Move(12, 16), Move(3, 17), Move(14, 18)]
+    result = grade(blend, moves, prior, bank=10)
+    assert result.passed
+    # MID 5 → 9 and the armband 6 → 9; DEF 4 → 3.8; FWD 5 → 6.5.
+    assert result.plan.blend == pytest.approx(6 * (4 + 3 - 0.2 + 1.5))
+    assert result.plan.net == pytest.approx(result.plan.blend - 4.5)
+    assert result.plan.prior == pytest.approx(6 * (4 + 3 - 0.2 - 0.5))
+    found = search(blend, prior, bank=10)
+    assert sides(found.recommended)[1] == {16, 17, 18}
+
+
 def test_doing_nothing_is_a_part_even_with_a_negative_bank():
     view = view_of(row(16, M, 5.1, price=30))
     result = grade(view, [Move(8, 16)], bank=-15)
@@ -433,6 +452,23 @@ def test_in_the_band_at_one_length_the_higher_prior_only_gain_wins():
     assert sides(found.best[1]) == ({8}, {16})
     assert sides(found.recommended) == ({8}, {17})
     assert "higher prior-only gain" in found.reason
+
+
+def test_a_passing_plan_far_below_the_best_one_fails_the_rules_reading():
+    view = view_of(row(16, M, 8), row(17, M, 7))
+    assert grade(view, [Move(8, 17)], free=1).passed
+    readings = {into: read_plans(SQUAD, [Move(8, into)], market(free=1), view, view)
+                for into in (16, 17)}
+    assert readings[16].verdict == "PASS"
+    assert readings[17].verdict == "FAIL"
+    assert "more than 0.5 below the best passing plan's" in readings[17].reasons[0]
+
+
+def test_making_no_transfer_passes_only_when_no_plan_does():
+    better, level = view_of(row(16, M, 8)), view_of(row(16, M, 5))
+    assert read_plans(SQUAD, [], market(), better, better).verdict == "FAIL"
+    assert read_plans(SQUAD, [], market(), level, level).verdict == "PASS"
+    assert read_plans(SQUAD, None, market(), better, better).verdict is None
 
 
 # ---------------------------------------------------------- bench charge
