@@ -149,6 +149,19 @@ def test_o3_grades_each_move_against_the_gate():
     assert result.status is FAIL and "free gate" in result.evidence
 
 
+def test_o3_accepts_a_plan_the_door_is_open_for():
+    """P20 is worth 9 a week at £7.0m; P12 → P21 only frees the money."""
+    def graded(star):
+        run = make_run(proposal([{11: 20, 12: 21}.get(pid, pid) for pid in ORDER], ft=1,
+                                transfers=((11, 20, 0), (12, 21, 0))), free=2)
+        blend = {**run.blend, 20: replace(run.blend[20], price=70, ep_gw=(star,) * 6),
+                 21: replace(run.blend[21], price=30, ep_gw=run.blend[12].ep_gw)}
+        return o3_transfer_rule(replace(run, blend=blend, prior=blend))
+    result = graded(9.0)
+    assert result.status is PASS and "plan door open" in result.evidence
+    assert graded(3.9).status is FAIL
+
+
 # --- O4 -------------------------------------------------------------------------
 
 

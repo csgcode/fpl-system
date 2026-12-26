@@ -41,6 +41,7 @@ from fpl.objective import (
     legal_singles,
 )
 from fpl.plan import build_plan
+from fpl.plan_search import read_plans
 from fpl.state import DecisionState, parse_state
 
 MARK_OBJECTIVE = "fpl objective"
@@ -204,6 +205,14 @@ def reference(run: OptimizerRun, made: Decision) -> PlanReport:
                          chip=made.chip)
 
 
+def through_plan_door(run: OptimizerRun, made: Decision) -> bool:
+    """Whether the plan door is open for exactly the moves made."""
+    if made.chip or not made.moves:
+        return False
+    door = read_plans(made.before, made.moves, run.market, run.blend, run.prior).door
+    return door is not None and door.admits_given
+
+
 def _move_label(move: Move, view: Mapping[int, Row]) -> str:
     return f"{view[move.out].name} → {view[move.into].name}"
 
@@ -278,6 +287,9 @@ def o3_transfer_rule(run: OptimizerRun) -> CheckResult:
     figures = "; ".join(f"{_move_label(s.move, run.blend)} {s.blend:+.3f} / {s.prior:+.3f}"
                         for s in report.marginals)
     if report.verdict_reasons:
+        if through_plan_door(run, made):
+            return CheckResult.passed(f"plan door open for {figures}; plan "
+                                      f"{report.gain[0]:+.3f} / {report.gain[1]:+.3f}")
         return CheckResult.failed("; ".join(report.verdict_reasons))
     if not made.moves:
         best = legal_singles(made.before, run.market, run.blend, run.prior)
