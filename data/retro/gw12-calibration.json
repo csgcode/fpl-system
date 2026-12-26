@@ -28799,7 +28799,7 @@
  ],
  "squad": {
   "predicted_xi_total": 55.19,
-  "actual_xi_total": 52,
+  "actual_xi_total": 71,
   "players": [
    {
     "id": 385,
@@ -28977,7 +28977,15 @@
    "hindsight_best_actual": 10,
    "forgone": 8
   },
-  "bench_points_stranded": 19
+  "bench_points_stranded": 0,
+  "chip": "bboost",
+  "auto_subs": [],
+  "armband_id": 379,
+  "account": {
+   "points": 71,
+   "bench": 0,
+   "transfer_cost": 0
+  }
  },
  "cumulative": {
   "rounds": [
@@ -29139,5 +29147,2432 @@
    }
   }
  },
- "conditions_note": null
+ "conditions_note": null,
+ "transfers": {
+  "round": 12,
+  "made": [
+   {
+    "gw": 2,
+    "chip": null,
+    "window": 6,
+    "rounds": [
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ],
+    "out": [
+     155
+    ],
+    "out_names": [
+     "Enzo"
+    ],
+    "buys": [
+     {
+      "id": 68,
+      "name": "Tavernier",
+      "points": 32,
+      "budget": 70,
+      "everyone": {
+       "n": 209,
+       "worse": 0.9808612440191388,
+       "mean": 8.688995215311005
+      },
+      "likely": {
+       "n": 74,
+       "worse": 0.9594594594594594,
+       "mean": 15.216216216216216
+      }
+     }
+    ],
+    "realised": 16,
+    "hit_cost": 0,
+    "predicted": 6.7
+   },
+   {
+    "gw": 3,
+    "chip": null,
+    "window": 6,
+    "rounds": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "out": [
+     272
+    ],
+    "out_names": [
+     "Kusi-Asare"
+    ],
+    "buys": [
+     {
+      "id": 249,
+      "name": "Barry",
+      "points": 20,
+      "budget": 55,
+      "everyone": {
+       "n": 30,
+       "worse": 0.9333333333333333,
+       "mean": 6.8
+      },
+      "likely": {
+       "n": 5,
+       "worse": 0.6,
+       "mean": 17.2
+      }
+     }
+    ],
+    "realised": 20,
+    "hit_cost": 0,
+    "predicted": null
+   },
+   {
+    "gw": 6,
+    "chip": null,
+    "window": 6,
+    "rounds": [
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "out": [
+     69,
+     237,
+     481
+    ],
+    "out_names": [
+     "Scott",
+     "Ndiaye",
+     "Anderson"
+    ],
+    "buys": [
+     {
+      "id": 94,
+      "name": "Schade",
+      "points": 8,
+      "budget": 65,
+      "everyone": {
+       "n": 192,
+       "worse": 0.5416666666666666,
+       "mean": 9.453125
+      },
+      "likely": {
+       "n": 66,
+       "worse": 0.1893939393939394,
+       "mean": 16.318181818181817
+      }
+     },
+     {
+      "id": 124,
+      "name": "Groß",
+      "points": 27,
+      "budget": 62,
+      "everyone": {
+       "n": 183,
+       "worse": 0.953551912568306,
+       "mean": 9.136612021857923
+      },
+      "likely": {
+       "n": 62,
+       "worse": 0.8951612903225806,
+       "mean": 16.20967741935484
+      }
+     },
+     {
+      "id": 542,
+      "name": "E.Le Fée",
+      "points": 31,
+      "budget": 60,
+      "everyone": {
+       "n": 178,
+       "worse": 0.9831460674157303,
+       "mean": 8.955056179775282
+      },
+      "likely": {
+       "n": 61,
+       "worse": 0.9508196721311475,
+       "mean": 16.098360655737704
+      }
+     }
+    ],
+    "realised": 25,
+    "hit_cost": 0,
+    "predicted": 39.354
+   },
+   {
+    "gw": 7,
+    "chip": null,
+    "window": 6,
+    "rounds": [
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "out": [
+     445
+    ],
+    "out_names": [
+     "Thiaw"
+    ],
+    "buys": [
+     {
+      "id": 112,
+      "name": "Van Hecke",
+      "points": 43,
+      "budget": 53,
+      "everyone": {
+       "n": 134,
+       "worse": 0.996268656716418,
+       "mean": 9.873134328358208
+      },
+      "likely": {
+       "n": 58,
+       "worse": 0.9913793103448276,
+       "mean": 16.43103448275862
+      }
+     }
+    ],
+    "realised": 24,
+    "hit_cost": 0,
+    "predicted": 3.27
+   },
+   {
+    "gw": 8,
+    "chip": "wildcard",
+    "window": 6,
+    "rounds": [
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "out": [
+     1,
+     94,
+     106,
+     124,
+     202,
+     229,
+     423,
+     497
+    ],
+    "out_names": [
+     "Raya",
+     "Schade",
+     "Thiago",
+     "Groß",
+     "Richards",
+     "Tarkowski",
+     "Shaw",
+     "Dubravka"
+    ],
+    "buys": [
+     {
+      "id": 8,
+      "name": "Calafiori",
+      "points": 14,
+      "budget": 61,
+      "everyone": {
+       "n": 149,
+       "worse": 0.738255033557047,
+       "mean": 8.369127516778523
+      },
+      "likely": {
+       "n": 69,
+       "worse": 0.5289855072463768,
+       "mean": 13.304347826086957
+      }
+     },
+     {
+      "id": 60,
+      "name": "Hill",
+      "points": 39,
+      "budget": 56,
+      "everyone": {
+       "n": 144,
+       "worse": 1.0,
+       "mean": 8.472222222222221
+      },
+      "likely": {
+       "n": 65,
+       "worse": 1.0,
+       "mean": 13.830769230769231
+      }
+     },
+     {
+      "id": 127,
+      "name": "Gomez",
+      "points": 19,
+      "budget": 51,
+      "everyone": {
+       "n": 103,
+       "worse": 0.9466019417475728,
+       "mean": 5.601941747572815
+      },
+      "likely": {
+       "n": 22,
+       "worse": 0.9545454545454546,
+       "mean": 12.318181818181818
+      }
+     },
+     {
+      "id": 332,
+      "name": "Justin",
+      "points": 27,
+      "budget": 46,
+      "everyone": {
+       "n": 91,
+       "worse": 0.9615384615384616,
+       "mean": 7.351648351648351
+      },
+      "likely": {
+       "n": 35,
+       "worse": 0.9142857142857143,
+       "mean": 13.857142857142858
+      }
+     },
+     {
+      "id": 379,
+      "name": "Isak",
+      "points": 26,
+      "budget": 91,
+      "everyone": {
+       "n": 47,
+       "worse": 0.9361702127659575,
+       "mean": 9.191489361702128
+      },
+      "likely": {
+       "n": 18,
+       "worse": 0.8333333333333334,
+       "mean": 15.38888888888889
+      }
+     },
+     {
+      "id": 385,
+      "name": "Trafford",
+      "points": 31,
+      "budget": 51,
+      "everyone": {
+       "n": 49,
+       "worse": 0.9897959183673469,
+       "mean": 4.755102040816326
+      },
+      "likely": {
+       "n": 14,
+       "worse": 0.9642857142857143,
+       "mean": 16.0
+      }
+     },
+     {
+      "id": 453,
+      "name": "Barnes",
+      "points": 28,
+      "budget": 62,
+      "everyone": {
+       "n": 193,
+       "worse": 0.9896373056994818,
+       "mean": 7.766839378238342
+      },
+      "likely": {
+       "n": 62,
+       "worse": 1.0,
+       "mean": 12.838709677419354
+      }
+     },
+     {
+      "id": 496,
+      "name": "Kinsky",
+      "points": 30,
+      "budget": 46,
+      "everyone": {
+       "n": 35,
+       "worse": 1.0,
+       "mean": 2.6857142857142855
+      },
+      "likely": {
+       "n": 7,
+       "worse": 1.0,
+       "mean": 13.428571428571429
+      }
+     }
+    ],
+    "realised": 131,
+    "hit_cost": 0,
+    "predicted": 36.447
+   },
+   {
+    "gw": 11,
+    "chip": null,
+    "window": 6,
+    "rounds": [
+     11,
+     12
+    ],
+    "out": [
+     8
+    ],
+    "out_names": [
+     "Calafiori"
+    ],
+    "buys": [
+     {
+      "id": 115,
+      "name": "De Cuyper",
+      "points": 3,
+      "budget": 60,
+      "everyone": {
+       "n": 155,
+       "worse": 0.6645161290322581,
+       "mean": 3.0451612903225804
+      },
+      "likely": {
+       "n": 78,
+       "worse": 0.4358974358974359,
+       "mean": 4.9743589743589745
+      }
+     }
+    ],
+    "realised": 2,
+    "hit_cost": 0,
+    "predicted": 1.681
+   }
+  ],
+  "weighed": [
+   {
+    "gw": 2,
+    "source": "recomputed",
+    "window": 6,
+    "rounds": [
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 155,
+      "out_name": "Enzo",
+      "buy": {
+       "id": 368,
+       "name": "Szoboszlai",
+       "points": 13,
+       "budget": 70,
+       "everyone": {
+        "n": 209,
+        "worse": 0.7296650717703349,
+        "mean": 8.779904306220097
+       },
+       "likely": {
+        "n": 74,
+        "worse": 0.47297297297297297,
+        "mean": 15.472972972972974
+       }
+      },
+      "gain": 5.774000000000001,
+      "realised": -3,
+      "predicted": 8.72
+     },
+     {
+      "rank": 3,
+      "out": 155,
+      "out_name": "Enzo",
+      "buy": {
+       "id": 94,
+       "name": "Schade",
+       "points": 37,
+       "budget": 70,
+       "everyone": {
+        "n": 209,
+        "worse": 0.9952153110047847,
+        "mean": 8.665071770334928
+       },
+       "likely": {
+        "n": 74,
+        "worse": 0.9864864864864865,
+        "mean": 15.14864864864865
+       }
+      },
+      "gain": 3.283999999999992,
+      "realised": 21,
+      "predicted": 6.23
+     },
+     {
+      "rank": 4,
+      "out": 155,
+      "out_name": "Enzo",
+      "buy": {
+       "id": 127,
+       "name": "Gomez",
+       "points": 31,
+       "budget": 70,
+       "everyone": {
+        "n": 209,
+        "worse": 0.9760765550239234,
+        "mean": 8.69377990430622
+       },
+       "likely": {
+        "n": 74,
+        "worse": 0.9459459459459459,
+        "mean": 15.22972972972973
+       }
+      },
+      "gain": 2.8139999999999645,
+      "realised": 15,
+      "predicted": 5.55
+     },
+     {
+      "rank": 5,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 8,
+       "name": "Calafiori",
+       "points": 35,
+       "budget": 60,
+       "everyone": {
+        "n": 164,
+        "worse": 0.9817073170731707,
+        "mean": 10.036585365853659
+       },
+       "likely": {
+        "n": 91,
+        "worse": 0.967032967032967,
+        "mean": 15.043956043956044
+       }
+      },
+      "gain": 1.8759999999999764,
+      "realised": -5,
+      "predicted": 1.885
+     },
+     {
+      "rank": 6,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 388,
+       "name": "Guéhi",
+       "points": 27,
+       "budget": 60,
+       "everyone": {
+        "n": 164,
+        "worse": 0.9237804878048781,
+        "mean": 10.085365853658537
+       },
+       "likely": {
+        "n": 91,
+        "worse": 0.8626373626373627,
+        "mean": 15.131868131868131
+       }
+      },
+      "gain": 1.6579999999999586,
+      "realised": -13,
+      "predicted": 1.52
+     },
+     {
+      "rank": 8,
+      "out": 155,
+      "out_name": "Enzo",
+      "buy": {
+       "id": 367,
+       "name": "Gakpo",
+       "points": 20,
+       "budget": 70,
+       "everyone": {
+        "n": 209,
+        "worse": 0.8516746411483254,
+        "mean": 8.746411483253588
+       },
+       "likely": {
+        "n": 74,
+        "worse": 0.7027027027027027,
+        "mean": 15.378378378378379
+       }
+      },
+      "gain": 1.593999999999994,
+      "realised": 4,
+      "predicted": 4.2
+     },
+     {
+      "rank": 9,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 498,
+       "name": "Senesi",
+       "points": 2,
+       "budget": 60,
+       "everyone": {
+        "n": 164,
+        "worse": 0.3475609756097561,
+        "mean": 10.237804878048781
+       },
+       "likely": {
+        "n": 91,
+        "worse": 0.0989010989010989,
+        "mean": 15.406593406593407
+       }
+      },
+      "gain": 1.2329999999999472,
+      "realised": -38,
+      "predicted": 1.141
+     },
+     {
+      "rank": 10,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 94,
+       "name": "Schade",
+       "points": 37,
+       "budget": 60,
+       "everyone": {
+        "n": 188,
+        "worse": 0.9946808510638298,
+        "mean": 8.159574468085106
+       },
+       "likely": {
+        "n": 65,
+        "worse": 0.9846153846153847,
+        "mean": 15.292307692307693
+       }
+      },
+      "gain": 1.169999999999959,
+      "realised": 9,
+      "predicted": 1.17
+     }
+    ]
+   },
+   {
+    "gw": 3,
+    "source": "recomputed",
+    "window": 6,
+    "rounds": [
+     3,
+     4,
+     5,
+     6,
+     7,
+     8
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 423,
+      "out_name": "Shaw",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 43,
+       "budget": 55,
+       "everyone": {
+        "n": 148,
+        "worse": 0.9932432432432432,
+        "mean": 11.087837837837839
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.9863013698630136,
+        "mean": 16.45205479452055
+       }
+      },
+      "gain": 4.016999999999996,
+      "realised": 34,
+      "predicted": 10.978
+     },
+     {
+      "rank": 2,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 368,
+       "name": "Szoboszlai",
+       "points": 9,
+       "budget": 70,
+       "everyone": {
+        "n": 204,
+        "worse": 0.553921568627451,
+        "mean": 9.338235294117647
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.19230769230769232,
+        "mean": 16.525641025641026
+       }
+      },
+      "gain": 3.144999999999982,
+      "realised": -7,
+      "predicted": 3.148
+     },
+     {
+      "rank": 3,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 43,
+       "budget": 60,
+       "everyone": {
+        "n": 151,
+        "worse": 0.9933774834437086,
+        "mean": 11.158940397350994
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.9868421052631579,
+        "mean": 16.38157894736842
+       }
+      },
+      "gain": 2.841000000000008,
+      "realised": 23,
+      "predicted": 2.973
+     },
+     {
+      "rank": 4,
+      "out": 423,
+      "out_name": "Shaw",
+      "buy": {
+       "id": 84,
+       "name": "Collins",
+       "points": 1,
+       "budget": 55,
+       "everyone": {
+        "n": 148,
+        "worse": 0.21283783783783783,
+        "mean": 11.371621621621621
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.03424657534246575,
+        "mean": 17.027397260273972
+       }
+      },
+      "gain": 2.8389999999999986,
+      "realised": -8,
+      "predicted": 9.27
+     },
+     {
+      "rank": 5,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 94,
+       "name": "Schade",
+       "points": 29,
+       "budget": 70,
+       "everyone": {
+        "n": 204,
+        "worse": 0.9730392156862745,
+        "mean": 9.240196078431373
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.9294871794871795,
+        "mean": 16.26923076923077
+       }
+      },
+      "gain": 2.826999999999998,
+      "realised": 13,
+      "predicted": 2.83
+     },
+     {
+      "rank": 6,
+      "out": 423,
+      "out_name": "Shaw",
+      "buy": {
+       "id": 449,
+       "name": "Hall",
+       "points": 26,
+       "budget": 55,
+       "everyone": {
+        "n": 148,
+        "worse": 0.8952702702702703,
+        "mean": 11.202702702702704
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.8356164383561644,
+        "mean": 16.684931506849313
+       }
+      },
+      "gain": 2.7620000000000005,
+      "realised": 17,
+      "predicted": 9.799
+     },
+     {
+      "rank": 7,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 398,
+       "name": "Foden",
+       "points": 9,
+       "budget": 74,
+       "everyone": {
+        "n": 210,
+        "worse": 0.5595238095238095,
+        "mean": 9.247619047619047
+       },
+       "likely": {
+        "n": 79,
+        "worse": 0.1962025316455696,
+        "mean": 16.430379746835442
+       }
+      },
+      "gain": 2.426999999999964,
+      "realised": -9,
+      "predicted": 2.427
+     },
+     {
+      "rank": 8,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 43,
+       "budget": 70,
+       "everyone": {
+        "n": 152,
+        "worse": 0.993421052631579,
+        "mean": 11.31578947368421
+       },
+       "likely": {
+        "n": 77,
+        "worse": 0.987012987012987,
+        "mean": 16.623376623376622
+       }
+      },
+      "gain": 2.305999999999983,
+      "realised": 13,
+      "predicted": 2.379
+     },
+     {
+      "rank": 9,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 368,
+       "name": "Szoboszlai",
+       "points": 9,
+       "budget": 74,
+       "everyone": {
+        "n": 210,
+        "worse": 0.5595238095238095,
+        "mean": 9.247619047619047
+       },
+       "likely": {
+        "n": 79,
+        "worse": 0.1962025316455696,
+        "mean": 16.430379746835442
+       }
+      },
+      "gain": 2.2830000000000155,
+      "realised": -9,
+      "predicted": 2.283
+     },
+     {
+      "rank": 10,
+      "out": 445,
+      "out_name": "Thiaw",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 43,
+       "budget": 60,
+       "everyone": {
+        "n": 151,
+        "worse": 0.9933774834437086,
+        "mean": 11.158940397350994
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.9868421052631579,
+        "mean": 16.38157894736842
+       }
+      },
+      "gain": 2.216000000000008,
+      "realised": 36,
+      "predicted": 3.133
+     }
+    ]
+   },
+   {
+    "gw": 4,
+    "source": "recomputed",
+    "window": 6,
+    "rounds": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 335,
+       "name": "Stach",
+       "points": 14,
+       "budget": 63,
+       "everyone": {
+        "n": 182,
+        "worse": 0.7445054945054945,
+        "mean": 9.17032967032967
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.4589041095890411,
+        "mean": 15.753424657534246
+       }
+      },
+      "gain": 1.375,
+      "realised": -5,
+      "predicted": 1.396
+     },
+     {
+      "rank": 2,
+      "out": 106,
+      "out_name": "Thiago",
+      "buy": {
+       "id": 165,
+       "name": "João Pedro",
+       "points": 26,
+       "budget": 79,
+       "everyone": {
+        "n": 46,
+        "worse": 0.8913043478260869,
+        "mean": 10.326086956521738
+       },
+       "likely": {
+        "n": 16,
+        "worse": 0.6875,
+        "mean": 20.125
+       }
+      },
+      "gain": 1.266999999999996,
+      "realised": -2,
+      "predicted": 1.267
+     },
+     {
+      "rank": 3,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 542,
+       "name": "E.Le Fée",
+       "points": 22,
+       "budget": 63,
+       "everyone": {
+        "n": 182,
+        "worse": 0.9093406593406593,
+        "mean": 9.126373626373626
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.7876712328767124,
+        "mean": 15.643835616438356
+       }
+      },
+      "gain": 1.2090000000000032,
+      "realised": 3,
+      "predicted": 0.714
+     },
+     {
+      "rank": 4,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 94,
+       "name": "Schade",
+       "points": 30,
+       "budget": 63,
+       "everyone": {
+        "n": 182,
+        "worse": 0.967032967032967,
+        "mean": 9.082417582417582
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.9315068493150684,
+        "mean": 15.534246575342467
+       }
+      },
+      "gain": 1.1650000000000205,
+      "realised": 11,
+      "predicted": 1.337
+     },
+     {
+      "rank": 5,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 48,
+       "budget": 50,
+       "everyone": {
+        "n": 127,
+        "worse": 1.0,
+        "mean": 10.708661417322835
+       },
+       "likely": {
+        "n": 61,
+        "worse": 1.0,
+        "mean": 17.459016393442624
+       }
+      },
+      "gain": 1.045000000000016,
+      "realised": 26,
+      "predicted": 1.243
+     },
+     {
+      "rank": 6,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 8,
+       "name": "Calafiori",
+       "points": 29,
+       "budget": 60,
+       "everyone": {
+        "n": 147,
+        "worse": 0.9149659863945578,
+        "mean": 11.27891156462585
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.8486842105263158,
+        "mean": 17.57894736842105
+       }
+      },
+      "gain": 0.7869999999999777,
+      "realised": -4,
+      "predicted": 0.787
+     },
+     {
+      "rank": 7,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 532,
+       "name": "Ballard",
+       "points": 2,
+       "budget": 50,
+       "everyone": {
+        "n": 127,
+        "worse": 0.27165354330708663,
+        "mean": 11.070866141732283
+       },
+       "likely": {
+        "n": 61,
+        "worse": 0.040983606557377046,
+        "mean": 18.21311475409836
+       }
+      },
+      "gain": 0.6440000000000055,
+      "realised": -20,
+      "predicted": 1.173
+     },
+     {
+      "rank": 8,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 335,
+       "name": "Stach",
+       "points": 14,
+       "budget": 61,
+       "everyone": {
+        "n": 174,
+        "worse": 0.7327586206896551,
+        "mean": 9.350574712643677
+       },
+       "likely": {
+        "n": 72,
+        "worse": 0.4513888888888889,
+        "mean": 15.875
+       }
+      },
+      "gain": 0.6419999999999959,
+      "realised": 8,
+      "predicted": 0.616
+     },
+     {
+      "rank": 9,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 332,
+       "name": "Justin",
+       "points": 26,
+       "budget": 50,
+       "everyone": {
+        "n": 127,
+        "worse": 0.8818897637795275,
+        "mean": 10.881889763779528
+       },
+       "likely": {
+        "n": 61,
+        "worse": 0.7704918032786885,
+        "mean": 17.81967213114754
+       }
+      },
+      "gain": 0.5749999999999886,
+      "realised": 4,
+      "predicted": 1.164
+     },
+     {
+      "rank": 10,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 94,
+       "name": "Schade",
+       "points": 30,
+       "budget": 61,
+       "everyone": {
+        "n": 174,
+        "worse": 0.9655172413793104,
+        "mean": 9.258620689655173
+       },
+       "likely": {
+        "n": 72,
+        "worse": 0.9305555555555556,
+        "mean": 15.652777777777779
+       }
+      },
+      "gain": 0.5570000000000164,
+      "realised": 24,
+      "predicted": 0.557
+     }
+    ]
+   },
+   {
+    "gw": 5,
+    "source": "recomputed",
+    "window": 6,
+    "rounds": [
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 542,
+       "name": "E.Le Fée",
+       "points": 33,
+       "budget": 59,
+       "everyone": {
+        "n": 173,
+        "worse": 0.9739884393063584,
+        "mean": 9.017341040462428
+       },
+       "likely": {
+        "n": 60,
+        "worse": 0.9416666666666667,
+        "mean": 16.216666666666665
+       }
+      },
+      "gain": 3.6650000000000205,
+      "realised": 17,
+      "predicted": 3.665
+     },
+     {
+      "rank": 2,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 124,
+       "name": "Groß",
+       "points": 37,
+       "budget": 59,
+       "everyone": {
+        "n": 173,
+        "worse": 0.9942196531791907,
+        "mean": 8.99421965317919
+       },
+       "likely": {
+        "n": 60,
+        "worse": 1.0,
+        "mean": 16.15
+       }
+      },
+      "gain": 1.8419999999999845,
+      "realised": 21,
+      "predicted": 1.842
+     },
+     {
+      "rank": 3,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 332,
+       "name": "Justin",
+       "points": 33,
+       "budget": 46,
+       "everyone": {
+        "n": 88,
+        "worse": 0.9886363636363636,
+        "mean": 9.886363636363637
+       },
+       "likely": {
+        "n": 36,
+        "worse": 0.9722222222222222,
+        "mean": 17.194444444444443
+       }
+      },
+      "gain": 0.9039999999999964,
+      "realised": 12,
+      "predicted": 3.147
+     },
+     {
+      "rank": 4,
+      "out": 237,
+      "out_name": "Ndiaye",
+      "buy": {
+       "id": 544,
+       "name": "Xhaka",
+       "points": 14,
+       "budget": 55,
+       "everyone": {
+        "n": 153,
+        "worse": 0.7581699346405228,
+        "mean": 8.38562091503268
+       },
+       "likely": {
+        "n": 48,
+        "worse": 0.3958333333333333,
+        "mean": 16.145833333333332
+       }
+      },
+      "gain": 0.5409999999999968,
+      "realised": -6,
+      "predicted": 1.54
+     },
+     {
+      "rank": 5,
+      "out": 237,
+      "out_name": "Ndiaye",
+      "buy": {
+       "id": 98,
+       "name": "Janelt",
+       "points": 12,
+       "budget": 55,
+       "everyone": {
+        "n": 153,
+        "worse": 0.6928104575163399,
+        "mean": 8.398692810457517
+       },
+       "likely": {
+        "n": 48,
+        "worse": 0.3125,
+        "mean": 16.1875
+       }
+      },
+      "gain": 0.5310000000000059,
+      "realised": -8,
+      "predicted": 1.82
+     },
+     {
+      "rank": 6,
+      "out": 237,
+      "out_name": "Ndiaye",
+      "buy": {
+       "id": 268,
+       "name": "King",
+       "points": 17,
+       "budget": 55,
+       "everyone": {
+        "n": 153,
+        "worse": 0.8333333333333334,
+        "mean": 8.366013071895425
+       },
+       "likely": {
+        "n": 48,
+        "worse": 0.5833333333333334,
+        "mean": 16.083333333333332
+       }
+      },
+      "gain": 0.52800000000002,
+      "realised": -3,
+      "predicted": 1.499
+     },
+     {
+      "rank": 7,
+      "out": 423,
+      "out_name": "Shaw",
+      "buy": {
+       "id": 305,
+       "name": "Davis",
+       "points": 5,
+       "budget": 40,
+       "everyone": {
+        "n": 31,
+        "worse": 0.6129032258064516,
+        "mean": 6.193548387096774
+       },
+       "likely": {
+        "n": 8,
+        "worse": 0.125,
+        "mean": 13.625
+       }
+      },
+      "gain": 0.42099999999999227,
+      "realised": 0,
+      "predicted": 8.334
+     },
+     {
+      "rank": 8,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 330,
+       "name": "Bogle",
+       "points": 21,
+       "budget": 46,
+       "everyone": {
+        "n": 88,
+        "worse": 0.8522727272727273,
+        "mean": 10.022727272727273
+       },
+       "likely": {
+        "n": 36,
+        "worse": 0.6944444444444444,
+        "mean": 17.52777777777778
+       }
+      },
+      "gain": 0.41800000000000637,
+      "realised": 0,
+      "predicted": 1.776
+     },
+     {
+      "rank": 9,
+      "out": 1,
+      "out_name": "Raya",
+      "buy": {
+       "id": 572,
+       "name": "Tzolakis",
+       "points": 21,
+       "budget": 56,
+       "everyone": {
+        "n": 47,
+        "worse": 0.8085106382978723,
+        "mean": 7.702127659574468
+       },
+       "likely": {
+        "n": 17,
+        "worse": 0.47058823529411764,
+        "mean": 20.058823529411764
+       }
+      },
+      "gain": 0.3499999999999659,
+      "realised": -10,
+      "predicted": 0.35
+     },
+     {
+      "rank": 10,
+      "out": 237,
+      "out_name": "Ndiaye",
+      "buy": {
+       "id": 86,
+       "name": "Lewis-Potter",
+       "points": 20,
+       "budget": 55,
+       "everyone": {
+        "n": 153,
+        "worse": 0.9084967320261438,
+        "mean": 8.34640522875817
+       },
+       "likely": {
+        "n": 48,
+        "worse": 0.7604166666666666,
+        "mean": 16.020833333333332
+       }
+      },
+      "gain": 0.28300000000001546,
+      "realised": 0,
+      "predicted": 0.866
+     }
+    ]
+   },
+   {
+    "gw": 6,
+    "source": "recomputed",
+    "window": 6,
+    "rounds": [
+     6,
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "moves": [
+     {
+      "rank": 7,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 335,
+       "name": "Stach",
+       "points": 7,
+       "budget": 61,
+       "everyone": {
+        "n": 175,
+        "worse": 0.5057142857142857,
+        "mean": 9.457142857142857
+       },
+       "likely": {
+        "n": 63,
+        "worse": 0.15079365079365079,
+        "mean": 16.761904761904763
+       }
+      },
+      "gain": 4.692000000000007,
+      "realised": 7,
+      "predicted": 25.092
+     },
+     {
+      "rank": 8,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 335,
+       "name": "Stach",
+       "points": 7,
+       "budget": 63,
+       "everyone": {
+        "n": 189,
+        "worse": 0.5,
+        "mean": 9.507936507936508
+       },
+       "likely": {
+        "n": 65,
+        "worse": 0.14615384615384616,
+        "mean": 16.723076923076924
+       }
+      },
+      "gain": 4.055000000000007,
+      "realised": -17,
+      "predicted": 4.216
+     },
+     {
+      "rank": 9,
+      "out": 69,
+      "out_name": "Scott",
+      "buy": {
+       "id": 453,
+       "name": "Barnes",
+       "points": 23,
+       "budget": 61,
+       "everyone": {
+        "n": 175,
+        "worse": 0.9114285714285715,
+        "mean": 9.365714285714287
+       },
+       "likely": {
+        "n": 63,
+        "worse": 0.7936507936507936,
+        "mean": 16.50793650793651
+       }
+      },
+      "gain": 3.0600000000000023,
+      "realised": 23,
+      "predicted": 23.46
+     },
+     {
+      "rank": 10,
+      "out": 481,
+      "out_name": "Anderson",
+      "buy": {
+       "id": 453,
+       "name": "Barnes",
+       "points": 23,
+       "budget": 63,
+       "everyone": {
+        "n": 189,
+        "worse": 0.91005291005291,
+        "mean": 9.423280423280424
+       },
+       "likely": {
+        "n": 65,
+        "worse": 0.7923076923076923,
+        "mean": 16.476923076923075
+       }
+      },
+      "gain": 2.423000000000002,
+      "realised": -1,
+      "predicted": 2.584
+     }
+    ]
+   },
+   {
+    "gw": 7,
+    "source": "recorded",
+    "window": 6,
+    "rounds": [
+     7,
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 445,
+      "out_name": "Thiaw",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 39,
+       "budget": 53,
+       "everyone": {
+        "n": 134,
+        "worse": 0.9850746268656716,
+        "mean": 9.902985074626866
+       },
+       "likely": {
+        "n": 58,
+        "worse": 0.9655172413793104,
+        "mean": 16.5
+       }
+      },
+      "gain": 4.017,
+      "realised": 20,
+      "predicted": 5.187
+     },
+     {
+      "rank": 2,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 39,
+       "budget": 64,
+       "everyone": {
+        "n": 153,
+        "worse": 0.9803921568627451,
+        "mean": 10.418300653594772
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.958904109589041,
+        "mean": 16.410958904109588
+       }
+      },
+      "gain": 2.489,
+      "realised": 33,
+      "predicted": 2.489
+     },
+     {
+      "rank": 3,
+      "out": 202,
+      "out_name": "Richards",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 39,
+       "budget": 52,
+       "everyone": {
+        "n": 128,
+        "worse": 0.984375,
+        "mean": 9.796875
+       },
+       "likely": {
+        "n": 55,
+        "worse": 0.9636363636363636,
+        "mean": 16.29090909090909
+       }
+      },
+      "gain": 2.366,
+      "realised": 24,
+      "predicted": 3.198
+     },
+     {
+      "rank": 5,
+      "out": 94,
+      "out_name": "Schade",
+      "buy": {
+       "id": 403,
+       "name": "Sávio",
+       "points": 1,
+       "budget": 65,
+       "everyone": {
+        "n": 203,
+        "worse": 0.21921182266009853,
+        "mean": 9.665024630541872
+       },
+       "likely": {
+        "n": 70,
+        "worse": 0.0,
+        "mean": 16.357142857142858
+       }
+      },
+      "gain": 2.005,
+      "realised": -12,
+      "predicted": 3.663
+     },
+     {
+      "rank": 6,
+      "out": 445,
+      "out_name": "Thiaw",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 25,
+       "budget": 53,
+       "everyone": {
+        "n": 134,
+        "worse": 0.8843283582089553,
+        "mean": 10.007462686567164
+       },
+       "likely": {
+        "n": 58,
+        "worse": 0.7672413793103449,
+        "mean": 16.74137931034483
+       }
+      },
+      "gain": 1.777,
+      "realised": 6,
+      "predicted": 2.018
+     },
+     {
+      "rank": 7,
+      "out": 445,
+      "out_name": "Thiaw",
+      "buy": {
+       "id": 334,
+       "name": "Muharemović",
+       "points": 37,
+       "budget": 53,
+       "everyone": {
+        "n": 134,
+        "worse": 0.9776119402985075,
+        "mean": 9.917910447761194
+       },
+       "likely": {
+        "n": 58,
+        "worse": 0.9482758620689655,
+        "mean": 16.53448275862069
+       }
+      },
+      "gain": 1.774,
+      "realised": 18,
+      "predicted": 2.716
+     },
+     {
+      "rank": 8,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 60,
+       "name": "Hill",
+       "points": 46,
+       "budget": 64,
+       "everyone": {
+        "n": 153,
+        "worse": 1.0,
+        "mean": 10.372549019607844
+       },
+       "likely": {
+        "n": 73,
+        "worse": 1.0,
+        "mean": 16.315068493150687
+       }
+      },
+      "gain": 1.744,
+      "realised": 40,
+      "predicted": 1.744
+     },
+     {
+      "rank": 9,
+      "out": 423,
+      "out_name": "Shaw",
+      "buy": {
+       "id": 332,
+       "name": "Justin",
+       "points": 29,
+       "budget": 46,
+       "everyone": {
+        "n": 92,
+        "worse": 0.967391304347826,
+        "mean": 9.152173913043478
+       },
+       "likely": {
+        "n": 35,
+        "worse": 0.9142857142857143,
+        "mean": 16.914285714285715
+       }
+      },
+      "gain": 1.219,
+      "realised": 29,
+      "predicted": 9.812
+     },
+     {
+      "rank": 10,
+      "out": 229,
+      "out_name": "Tarkowski",
+      "buy": {
+       "id": 8,
+       "name": "Calafiori",
+       "points": 20,
+       "budget": 64,
+       "everyone": {
+        "n": 153,
+        "worse": 0.8006535947712419,
+        "mean": 10.542483660130719
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.6301369863013698,
+        "mean": 16.671232876712327
+       }
+      },
+      "gain": 1.217,
+      "realised": 14,
+      "predicted": 1.109
+     }
+    ]
+   },
+   {
+    "gw": 9,
+    "source": "recorded",
+    "window": 6,
+    "rounds": [
+     9,
+     10,
+     11,
+     12
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 23,
+       "budget": 61,
+       "everyone": {
+        "n": 147,
+        "worse": 0.9829931972789115,
+        "mean": 6.503401360544218
+       },
+       "likely": {
+        "n": 75,
+        "worse": 0.9666666666666667,
+        "mean": 10.0
+       }
+      },
+      "gain": 1.797,
+      "realised": 10,
+      "predicted": 2.385
+     },
+     {
+      "rank": 2,
+      "out": 112,
+      "out_name": "Van Hecke",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 23,
+       "budget": 50,
+       "everyone": {
+        "n": 120,
+        "worse": 0.9833333333333333,
+        "mean": 5.8
+       },
+       "likely": {
+        "n": 55,
+        "worse": 0.9636363636363636,
+        "mean": 9.472727272727273
+       }
+      },
+      "gain": 1.581,
+      "realised": -9,
+      "predicted": 1.43
+     },
+     {
+      "rank": 3,
+      "out": 60,
+      "out_name": "Hill",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 23,
+       "budget": 56,
+       "everyone": {
+        "n": 143,
+        "worse": 0.9825174825174825,
+        "mean": 6.524475524475524
+       },
+       "likely": {
+        "n": 72,
+        "worse": 0.9652777777777778,
+        "mean": 10.208333333333334
+       }
+      },
+      "gain": 0.779,
+      "realised": -5,
+      "predicted": 0.434
+     },
+     {
+      "rank": 4,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 334,
+       "name": "Muharemović",
+       "points": 23,
+       "budget": 61,
+       "everyone": {
+        "n": 147,
+        "worse": 0.9829931972789115,
+        "mean": 6.503401360544218
+       },
+       "likely": {
+        "n": 75,
+        "worse": 0.9666666666666667,
+        "mean": 10.0
+       }
+      },
+      "gain": 0.317,
+      "realised": 10,
+      "predicted": 1.003
+     },
+     {
+      "rank": 5,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 18,
+       "budget": 61,
+       "everyone": {
+        "n": 147,
+        "worse": 0.9183673469387755,
+        "mean": 6.537414965986395
+       },
+       "likely": {
+        "n": 75,
+        "worse": 0.8466666666666667,
+        "mean": 10.066666666666666
+       }
+      },
+      "gain": 0.05,
+      "realised": 5,
+      "predicted": 0.98
+     }
+    ]
+   },
+   {
+    "gw": 10,
+    "source": "recorded",
+    "window": 6,
+    "rounds": [
+     10,
+     11,
+     12
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 15,
+       "budget": 60,
+       "everyone": {
+        "n": 148,
+        "worse": 0.9391891891891891,
+        "mean": 4.695945945945946
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.8947368421052632,
+        "mean": 7.723684210526316
+       }
+      },
+      "gain": 0.771,
+      "realised": 8,
+      "predicted": 0.291
+     },
+     {
+      "rank": 2,
+      "out": 60,
+      "out_name": "Hill",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 15,
+       "budget": 56,
+       "everyone": {
+        "n": 143,
+        "worse": 0.9370629370629371,
+        "mean": 4.7272727272727275
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.8904109589041096,
+        "mean": 7.890410958904109
+       }
+      },
+      "gain": 0.704,
+      "realised": -7,
+      "predicted": 0.363
+     },
+     {
+      "rank": 3,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 115,
+       "name": "De Cuyper",
+       "points": 9,
+       "budget": 60,
+       "everyone": {
+        "n": 148,
+        "worse": 0.7972972972972973,
+        "mean": 4.736486486486487
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.618421052631579,
+        "mean": 7.802631578947368
+       }
+      },
+      "gain": 0.238,
+      "realised": 2,
+      "predicted": 0.499
+     },
+     {
+      "rank": 4,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 472,
+       "name": "Murillo",
+       "points": 7,
+       "budget": 60,
+       "everyone": {
+        "n": 148,
+        "worse": 0.7128378378378378,
+        "mean": 4.75
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.5131578947368421,
+        "mean": 7.828947368421052
+       }
+      },
+      "gain": 0.085,
+      "realised": 0,
+      "predicted": -1.096
+     },
+     {
+      "rank": 5,
+      "out": 453,
+      "out_name": "Barnes",
+      "buy": {
+       "id": 486,
+       "name": "McAtee",
+       "points": 9,
+       "budget": 62,
+       "everyone": {
+        "n": 195,
+        "worse": 0.7794871794871795,
+        "mean": 5.0
+       },
+       "likely": {
+        "n": 70,
+        "worse": 0.5928571428571429,
+        "mean": 8.142857142857142
+       }
+      },
+      "gain": 0.072,
+      "realised": -9,
+      "predicted": 0.757
+     },
+     {
+      "rank": 6,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 334,
+       "name": "Muharemović",
+       "points": 20,
+       "budget": 60,
+       "everyone": {
+        "n": 148,
+        "worse": 0.9898648648648649,
+        "mean": 4.662162162162162
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.9802631578947368,
+        "mean": 7.657894736842105
+       }
+      },
+      "gain": 0.019,
+      "realised": 13,
+      "predicted": 0.066
+     },
+     {
+      "rank": 7,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 504,
+       "name": "Vuskovic",
+       "points": 13,
+       "budget": 60,
+       "everyone": {
+        "n": 148,
+        "worse": 0.8817567567567568,
+        "mean": 4.70945945945946
+       },
+       "likely": {
+        "n": 76,
+        "worse": 0.7828947368421053,
+        "mean": 7.75
+       }
+      },
+      "gain": 0.005,
+      "realised": 6,
+      "predicted": 0.233
+     }
+    ]
+   },
+   {
+    "gw": 11,
+    "source": "recorded",
+    "window": 6,
+    "rounds": [
+     11,
+     12
+    ],
+    "moves": [
+     {
+      "rank": 2,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 12,
+       "budget": 60,
+       "everyone": {
+        "n": 155,
+        "worse": 0.964516129032258,
+        "mean": 2.9870967741935486
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.9294871794871795,
+        "mean": 4.858974358974359
+       }
+      },
+      "gain": 2.042,
+      "realised": 11,
+      "predicted": 0.761
+     },
+     {
+      "rank": 3,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 504,
+       "name": "Vuskovic",
+       "points": 1,
+       "budget": 60,
+       "everyone": {
+        "n": 155,
+        "worse": 0.44516129032258067,
+        "mean": 3.0580645161290323
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.1794871794871795,
+        "mean": 5.0
+       }
+      },
+      "gain": 1.379,
+      "realised": 0,
+      "predicted": 1.249
+     },
+     {
+      "rank": 4,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 472,
+       "name": "Murillo",
+       "points": 3,
+       "budget": 60,
+       "everyone": {
+        "n": 155,
+        "worse": 0.6645161290322581,
+        "mean": 3.0451612903225804
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.4358974358974359,
+        "mean": 4.9743589743589745
+       }
+      },
+      "gain": 1.364,
+      "realised": 2,
+      "predicted": 0.327
+     },
+     {
+      "rank": 5,
+      "out": 8,
+      "out_name": "Calafiori",
+      "buy": {
+       "id": 334,
+       "name": "Muharemović",
+       "points": 10,
+       "budget": 60,
+       "everyone": {
+        "n": 155,
+        "worse": 0.9225806451612903,
+        "mean": 3.0
+       },
+       "likely": {
+        "n": 78,
+        "worse": 0.8461538461538461,
+        "mean": 4.884615384615385
+       }
+      },
+      "gain": 1.172,
+      "realised": 9,
+      "predicted": 0.858
+     }
+    ]
+   },
+   {
+    "gw": 12,
+    "source": "recorded",
+    "window": 6,
+    "rounds": [
+     12
+    ],
+    "moves": [
+     {
+      "rank": 1,
+      "out": 453,
+      "out_name": "Barnes",
+      "buy": {
+       "id": 124,
+       "name": "Groß",
+       "points": 2,
+       "budget": 65,
+       "everyone": {
+        "n": 200,
+        "worse": 0.72,
+        "mean": 1.76
+       },
+       "likely": {
+        "n": 70,
+        "worse": 0.4785714285714286,
+        "mean": 2.942857142857143
+       }
+      },
+      "gain": 1.012,
+      "realised": -7,
+      "predicted": 0.97
+     },
+     {
+      "rank": 2,
+      "out": 112,
+      "out_name": "Van Hecke",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 4,
+       "budget": 55,
+       "everyone": {
+        "n": 147,
+        "worse": 0.8843537414965986,
+        "mean": 1.4421768707482994
+       },
+       "likely": {
+        "n": 73,
+        "worse": 0.7876712328767124,
+        "mean": 2.547945205479452
+       }
+      },
+      "gain": 0.337,
+      "realised": -3,
+      "predicted": 0.054
+     },
+     {
+      "rank": 3,
+      "out": 496,
+      "out_name": "Kinsky",
+      "buy": {
+       "id": 572,
+       "name": "Tzolakis",
+       "points": 1,
+       "budget": 50,
+       "everyone": {
+        "n": 52,
+        "worse": 0.8173076923076923,
+        "mean": 0.6538461538461539
+       },
+       "likely": {
+        "n": 13,
+        "worse": 0.2692307692307692,
+        "mean": 2.6153846153846154
+       }
+      },
+      "gain": 0.244,
+      "realised": -5,
+      "predicted": 0.266
+     },
+     {
+      "rank": 4,
+      "out": 115,
+      "out_name": "De Cuyper",
+      "buy": {
+       "id": 566,
+       "name": "Silva",
+       "points": 4,
+       "budget": 60,
+       "everyone": {
+        "n": 152,
+        "worse": 0.8881578947368421,
+        "mean": 1.4144736842105263
+       },
+       "likely": {
+        "n": 75,
+        "worse": 0.7933333333333333,
+        "mean": 2.506666666666667
+       }
+      },
+      "gain": 0.228,
+      "realised": 2,
+      "predicted": -0.425
+     },
+     {
+      "rank": 5,
+      "out": 453,
+      "out_name": "Barnes",
+      "buy": {
+       "id": 67,
+       "name": "Rayan",
+       "points": 2,
+       "budget": 65,
+       "everyone": {
+        "n": 200,
+        "worse": 0.72,
+        "mean": 1.76
+       },
+       "likely": {
+        "n": 70,
+        "worse": 0.4785714285714286,
+        "mean": 2.942857142857143
+       }
+      },
+      "gain": 0.172,
+      "realised": -7,
+      "predicted": 0.171
+     },
+     {
+      "rank": 6,
+      "out": 427,
+      "out_name": "Mbeumo",
+      "buy": {
+       "id": 480,
+       "name": "Gibbs-White",
+       "points": 13,
+       "budget": 83,
+       "everyone": {
+        "n": 217,
+        "worse": 0.9838709677419355,
+        "mean": 1.8755760368663594
+       },
+       "likely": {
+        "n": 85,
+        "worse": 0.9764705882352941,
+        "mean": 3.0588235294117645
+       }
+      },
+      "gain": 0.129,
+      "realised": 12,
+      "predicted": 0.16
+     }
+    ]
+   }
+  ],
+  "shares": [
+   {
+    "alternatives": "everyone",
+    "complete_only": true,
+    "made": {
+     "n": 6,
+     "players": 6,
+     "gameweeks": 4,
+     "mean": 0.8981379801199322,
+     "low": 0.6693580388681091,
+     "high": 1.1269179213717553
+    },
+    "not_made": {
+     "n": 40,
+     "players": 29,
+     "gameweeks": 6,
+     "mean": 0.8062241269030226,
+     "low": 0.7013920692266343,
+     "high": 0.9110561845794108
+    },
+    "difference": {
+     "n": 46,
+     "players": 32,
+     "gameweeks": 6,
+     "mean": 0.09191385321690959,
+     "low": -0.12925565576180803,
+     "high": 0.3130833621956272
+    },
+    "recomputed": 33
+   },
+   {
+    "alternatives": "everyone",
+    "complete_only": false,
+    "made": {
+     "n": 7,
+     "players": 7,
+     "gameweeks": 5,
+     "mean": 0.8647634299645501,
+     "low": 0.6723113351287451,
+     "high": 1.0572155248003552
+    },
+    "not_made": {
+     "n": 58,
+     "players": 34,
+     "gameweeks": 10,
+     "mean": 0.8164837678990559,
+     "low": 0.7420636873953322,
+     "high": 0.8909038484027795
+    },
+    "difference": {
+     "n": 65,
+     "players": 37,
+     "gameweeks": 10,
+     "mean": 0.04827966206549428,
+     "low": -0.13324337932056154,
+     "high": 0.2298027034515501
+    },
+    "recomputed": 33
+   },
+   {
+    "alternatives": "likely",
+    "complete_only": true,
+    "made": {
+     "n": 6,
+     "players": 6,
+     "gameweeks": 4,
+     "mean": 0.7643689452753257,
+     "low": 0.35395346638746816,
+     "high": 1.1747844241631833
+    },
+    "not_made": {
+     "n": 40,
+     "players": 29,
+     "gameweeks": 6,
+     "mean": 0.654062241639394,
+     "low": 0.49339136037081,
+     "high": 0.814733122907978
+    },
+    "difference": {
+     "n": 46,
+     "players": 32,
+     "gameweeks": 6,
+     "mean": 0.11030670363593176,
+     "low": -0.266823000427599,
+     "high": 0.4874364076994625
+    },
+    "recomputed": 33
+   },
+   {
+    "alternatives": "likely",
+    "complete_only": false,
+    "made": {
+     "n": 7,
+     "players": 7,
+     "gameweeks": 5,
+     "mean": 0.7174444439356272,
+     "low": 0.3879914028848999,
+     "high": 1.0468974849863546
+    },
+    "not_made": {
+     "n": 58,
+     "players": 34,
+     "gameweeks": 10,
+     "mean": 0.6673510617440466,
+     "low": 0.5471524123364406,
+     "high": 0.7875497111516525
+    },
+    "difference": {
+     "n": 65,
+     "players": 37,
+     "gameweeks": 10,
+     "mean": 0.05009338219158066,
+     "low": -0.25461652052553785,
+     "high": 0.35480328490869917
+    },
+    "recomputed": 33
+   }
+  ],
+  "within_week": [
+   {
+    "complete_only": true,
+    "gameweeks": 4,
+    "mean": 0.1634279588528071,
+    "low": -0.5228335517042078,
+    "high": 0.849689469409822
+   },
+   {
+    "complete_only": false,
+    "gameweeks": 5,
+    "mean": 0.03202441836429696,
+    "low": -0.5579979406737702,
+    "high": 0.622046777402364
+   }
+  ],
+  "verdict": "cannot tell"
+ }
 }
