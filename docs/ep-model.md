@@ -326,7 +326,12 @@ row with its status, chance, `back_gw` and news. `backtest` and `objective`
 do not apply it: they replay or re-score inputs already decided.
 `--allow-ruled-out-ids <ids>` keeps the listed rows and names them in a
 warning; it exists for replaying decided inputs (the squad-optimizer eval
-harness) and a live cycle never passes it.
+harness) and a live cycle never passes it. Once gw N is decided, a run with
+`--out` (the late pass) also keeps, with a `kept as decided` warning, a row of
+a player outside the decided 15 whose value still equals the one in
+data/decisions/gw{N}/predictions.lock.json: the weekly bootstrap can be
+refreshed after the decision, and a flag on a player we do not own must not
+stop the late pass. A changed value, and any of the 15, are still refused.
 
 ### fixtures.json — written by `fpl fixtures-rate`
 

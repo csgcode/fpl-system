@@ -1192,6 +1192,7 @@ def check_ruled_out_starts(
     gw: int,
     kickoffs: Callable[[], Iterable[Fixture]],
     allow: frozenset[int] = frozenset(),
+    decided: Mapping[int, float] | None = None,
 ) -> list[str]:
     """Refuses a gameweek-N start probability above 0 for a player the gw N
     bootstrap rules out of the next round (status i/s/u/n, or a 0% chance),
@@ -1200,7 +1201,8 @@ def check_ruled_out_starts(
     gameweeks are not checked: the flag speaks about the next round only.
     `kickoffs` supplies the gw N fixtures snapshot and is read only when a
     row needs a return date. Ids in `allow` are not refused; each is
-    returned as a warning instead."""
+    returned as a warning instead. So is a row that keeps the gameweek-N value
+    `decided` holds for it: the flag came after the decision."""
     by_id = bootstrap.player_by_id()
     suspects = [
         (entry, by_id[entry.id]) for entry in inputs.players
@@ -1230,6 +1232,8 @@ def check_ruled_out_starts(
         )
         if entry.id in allow:
             warnings.append(f"--allow-ruled-out-ids: kept {line}")
+        elif decided and decided.get(entry.id) == entry.start_probabilities()[0]:
+            warnings.append(f"kept as decided: {line}")
         else:
             breaches.append(line)
     if breaches:

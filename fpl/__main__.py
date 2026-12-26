@@ -51,6 +51,7 @@ from fpl.capture import is_git_ignored, parse_curl
 from fpl.decision_record import (
     LOCK_FILENAME,
     RecordPredictions,
+    decided_pool_starts,
     record_predictions,
     write_lock,
 )
@@ -1178,6 +1179,8 @@ def run_ep(store: SnapshotStore, gw: int, args: argparse.Namespace) -> int:
     ruled_out = check_ruled_out_starts(
         bootstrap, inputs, gw=gw, kickoffs=_gw_kickoffs(store, gw),
         allow=frozenset(args.allow_ruled_out_ids),
+        decided=(None if args.out is None
+                 else decided_pool_starts(args.decisions_root / f"gw{gw}", gw)),
     )
     judged = [entry.id for entry in inputs.players]
     wanted = [p.id for p in bootstrap.elements if p.element_type == position] + judged

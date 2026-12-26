@@ -139,7 +139,9 @@ Every `row` line must match your list. `ep` reads the weekly bootstrap
 Call 6 with `NO CHANGE — <error line>`; never pass an `--allow-…` flag. The
 warning
 `share check skipped: no club priors at data/late/analysis/club-priors.json`
-is expected and is not a refusal.
+is expected and is not a refusal. So is `kept as decided: id …`: a player we
+do not own was ruled out after the weekly decision and keeps his decided
+value.
 
 **Call 3 — one Bash: the lineup each set of predictions gives.**
 
