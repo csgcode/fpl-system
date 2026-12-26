@@ -285,6 +285,7 @@ class FixturesDocument(_Contract):
     schema_version: Literal[SCHEMA_VERSION]  # type: ignore[valid-type]
     gw: int = Field(ge=MIN_GW, le=MAX_GW)
     base_lambda: BaseLambda
+    club_half_life_matches: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     ratings: dict[str, ClubRating]
     fixtures: list[FixtureRow]
 
@@ -732,11 +733,25 @@ class FixturesCheck(_Frozen):
     blanks: list[str]
 
 
-def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: int) -> FixturesCheck:
+def check_club_half_life(fixtures: FixturesDocument, config: ModelConfig) -> None:
+    """Refuses fixtures.json rated at another club half-life than the
+    model's: its λ and P(CS) would belong to a different model."""
+    rated, wanted = (("none" if value is None else f"{value:g}") for value in (
+        fixtures.club_half_life_matches, config.club_half_life_matches))
+    if fixtures.club_half_life_matches != config.club_half_life_matches:
+        raise ValueError(
+            f"fixtures.json for gw{fixtures.gw} was rated with club half-life {rated}, but the "
+            f"model uses club half-life {wanted} — rate it again with "
+            f"'fixtures-rate --gw {fixtures.gw}'")
+
+
+def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: int,
+                     config: ModelConfig | None = None) -> FixturesCheck:
     """Everything build_predictions would refuse about fixtures.json, without
     needing an inputs file — the fixture analyst's self-check."""
     if fixtures.gw != gw:
         raise ValueError(f"fixtures.json is for gw{fixtures.gw}, not gw{gw}")
+    check_club_half_life(fixtures, config or DEFAULT_CONFIG)
     clubs = {team.short_name for team in bootstrap.teams}
     _check_clubs(fixtures, clubs)
     _check_fixture_rows(fixtures)
@@ -971,6 +986,7 @@ def build_predictions(
         raise ValueError(f"inputs document is for gw{inputs.gw}, not gw{gw}")
     if fixtures.gw != gw:
         raise ValueError(f"fixtures.json is for gw{fixtures.gw}, not gw{gw}")
+    check_club_half_life(fixtures, config)
     position = inputs.position
     points = POINTS[position]
     teams = bootstrap.team_by_id()

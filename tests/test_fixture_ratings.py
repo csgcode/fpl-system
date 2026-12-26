@@ -399,6 +399,20 @@ def test_output_passes_parse_and_inspect_fixtures():
     assert check.rows_in_window == len(run.rows) and check.blanks == []
 
 
+def test_document_names_the_half_life_only_when_on():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=5.0)
+    assert "half_life" not in render_json(plain)
+    assert parse_fixtures(json.loads(render_json(plain))).club_half_life_matches is None
+    assert parse_fixtures(json.loads(render_json(recent))).club_half_life_matches == 5.0
+
+
+def test_reports_name_the_half_life_only_when_on():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=5.0)
+    line = "club half-life: 5 matches"
+    assert line in summary_lines(recent) and line in render_tables(recent)
+    assert "half-life" not in "\n".join(summary_lines(plain)) + render_tables(plain)
+
+
 def test_same_inputs_same_bytes():
     first, second = rate(inputs()), rate(inputs())
     assert render_json(first) == render_json(second)

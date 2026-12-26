@@ -224,6 +224,17 @@ def test_ep_check_with_position_validates_inputs_too(tmp_path, capsys):
     assert not (analysis_root / f"gw{GW}" / "players-MID.json").exists()
 
 
+@pytest.mark.parametrize("extra", [(), ("--check",)])
+def test_ep_refuses_a_fixtures_file_rated_at_another_half_life(tmp_path, capsys, extra):
+    data_root, analysis_root = seed(tmp_path)
+    write_inputs(analysis_root, inputs_document())
+    document = {**fixtures_document(), "club_half_life_matches": 5}
+    (analysis_root / f"gw{GW}" / "fixtures.json").write_text(json.dumps(document), encoding="utf-8")
+    assert run(data_root, analysis_root, *extra) == 1
+    assert f"fixtures-rate --gw {GW}" in capsys.readouterr().err
+    assert not (analysis_root / f"gw{GW}" / "players-MID.json").exists()
+
+
 def test_ep_without_position_or_check_is_refused(tmp_path, capsys):
     data_root, analysis_root = seed(tmp_path)
     assert main([

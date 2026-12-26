@@ -57,6 +57,7 @@ from fpl.decision_record import (
 from fpl.corrections import agent_corrections, build_digest
 from fpl.ep import (
     HORIZON,
+    DEFAULT_CONFIG,
     EpResult,
     build_predictions,
     check_ruled_out_starts,
@@ -1845,7 +1846,8 @@ def run_fixtures_rate(store: SnapshotStore, args: argparse.Namespace) -> int:
     try:
         run = rate_fixtures(load_rating_inputs(
             store, args.gw, priors_path=priors_path, analysis_root=args.analysis_root,
-            history=History.from_args(args.data_root, args)))
+            history=History.from_args(args.data_root, args)),
+            half_life=DEFAULT_CONFIG.club_half_life_matches)
     except RatingRefusal as exc:
         _stderr(f"error: {exc}")
         if exc.hint:

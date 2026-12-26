@@ -505,6 +505,7 @@ def fixtures_document(run: RatingRun) -> dict[str, Any]:
         "schema_version": SCHEMA_VERSION,
         "gw": run.gw,
         "base_lambda": {"home": BASE_HOME, "away": BASE_AWAY},
+        **({} if run.half_life is None else {"club_half_life_matches": run.half_life}),
         "ratings": {club: {"att": r.att, "defw": r.defw} for club, r in sorted(run.clubs.items())},
         "fixtures": [
             {"club": r.club, "gw": r.gw, "opp": r.opp, "venue": r.venue, "fdr": r.fdr,
@@ -519,6 +520,10 @@ def render_json(run: RatingRun) -> str:
     return json.dumps(fixtures_document(run), indent=1, ensure_ascii=False) + "\n"
 
 
+def _half_life_lines(run: RatingRun) -> list[str]:
+    return [] if run.half_life is None else [f"club half-life: {run.half_life:g} matches"]
+
+
 def summary_lines(run: RatingRun) -> list[str]:
     window = f"gw{run.window[0]}–{run.window[-1]}" if run.window else "none"
     latest = run.clips_by_round.get(run.rounds)
@@ -529,6 +534,7 @@ def summary_lines(run: RatingRun) -> list[str]:
         f"gw{run.gw} ratings: {run.rounds} rounds, {len(run.matches)} matches, "
         f"{run.summaries} summaries, {run.recovered} player-rounds "
         f"({run.recovered_xg:.2f} xG) recovered from event-live",
+        *_half_life_lines(run),
         f"clipped: {run.clips} of {run.clip_total} implied ratings{by_round}",
         league.line() if league else "league xG per match: none (no played matches)",
         f"window {window}: {len(run.rows)} rows, blanks: {_by_gw(run.blanks)}, "
@@ -560,6 +566,7 @@ def render_tables(run: RatingRun) -> str:
         "Written by `uv run python -m fpl fixtures-rate`; regenerated on every run — "
         "never edit by hand. Formula: docs/ep-model.md §6.",
         "",
+        *(line for text in _half_life_lines(run) for line in (text, "")),
         *_ratings_table(run),
         *_implied_table(run),
         "## League xG vs base",

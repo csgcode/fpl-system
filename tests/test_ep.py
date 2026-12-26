@@ -682,6 +682,43 @@ def test_config_refuses_a_club_half_life_that_is_not_a_positive_number(value):
         ModelConfig(club_half_life_matches=value)
 
 
+def _rated_at(half_life):
+    document = fixtures_doc()
+    return document if half_life is None else document.model_copy(
+        update={"club_half_life_matches": half_life})
+
+
+@pytest.mark.parametrize("rated, wanted", [(5.0, None), (None, 5.0), (3.0, 5.0)])
+def test_a_fixtures_file_rated_at_another_half_life_refuses(rated, wanted):
+    bootstrap = make_bootstrap([player()])
+    config = replace(DEFAULT_CONFIG, club_half_life_matches=wanted)
+    for check in (
+        lambda: build_predictions(bootstrap, {1: summary()}, _rated_at(rated),
+                                  inputs_doc("MID", [judged()]), gw=GW, config=config),
+        lambda: inspect_fixtures(bootstrap, _rated_at(rated), gw=GW, config=config),
+    ):
+        with pytest.raises(ValueError) as refused:
+            check()
+        message = str(refused.value)
+        assert f"rated with club half-life {'none' if rated is None else f'{rated:g}'}" in message
+        assert f"uses club half-life {'none' if wanted is None else f'{wanted:g}'}" in message
+        assert f"fixtures-rate --gw {GW}" in message
+
+
+def test_a_fixtures_file_rated_at_the_models_half_life_scores():
+    config = replace(DEFAULT_CONFIG, club_half_life_matches=5.0)
+    result = build_predictions(make_bootstrap([player()]), {1: summary()}, _rated_at(5.0),
+                               inputs_doc("MID", [judged()]), gw=GW, config=config)
+    assert len(result.rows) == 1
+
+
+@pytest.mark.parametrize("value", [0, -1, "x"])
+def test_fixtures_contract_refuses_a_half_life_that_is_not_positive(value):
+    raw = {**fixtures_doc().model_dump(mode="json"), "club_half_life_matches": value}
+    with pytest.raises(ValueError, match="club_half_life_matches"):
+        parse_fixtures(raw)
+
+
 def test_missing_summary_falls_back_to_league_mean_and_is_listed():
     bootstrap = make_bootstrap([player()])
     result = build_predictions(bootstrap, {}, fixtures_doc(), inputs_doc("MID", [judged()]), gw=GW)

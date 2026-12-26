@@ -890,6 +890,17 @@ def test_objective_refuses_a_digest_other_than_the_code(tmp_path):
     assert "players-MID.json" in str(exc.value) and "0badc0de" in str(exc.value)
 
 
+def test_objective_refuses_a_fixtures_file_rated_at_another_half_life(tmp_path):
+    """The players files match the code's model here, so only the prior-only
+    rebuild can catch a fixtures.json re-rated after `fpl ep`."""
+    store, analysis = _seed(tmp_path)
+    _write_mid_players(tmp_path, analysis)
+    path = analysis / f"gw{GW}" / "fixtures.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "club_half_life_matches": 5}))
+    with pytest.raises(ValueError, match="rated with club half-life 5"):
+        load_views(store, analysis, GW)
+
+
 def test_load_views_skips_the_digest_check_for_historical_files(tmp_path):
     store, analysis = _seed(tmp_path)
     _restamp(_write_mid_players(tmp_path, analysis), "0badc0de")
