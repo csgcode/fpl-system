@@ -448,18 +448,23 @@ class _Case:
 @dataclass(frozen=True)
 class _Placed:
     """`lost`: blend EP against the chip's own first choice. `moving_cost`:
-    what it would lose on top by giving `week` up as well."""
+    what it would lose on top by giving `week` up as well. `total`: what all
+    the chips lose; `total_if_kept`: the same, per week given up, had this
+    chip taken that week."""
 
     week: ChipRow | None
     given_up: tuple[int, ...]
     lost: float
     moving_cost: float
+    total: float
+    total_if_kept: Mapping[int, float]
 
 
 def _place(cases: Sequence[_Case], blocked: Collection[int] = ()) -> list[_Placed]:
     """One gameweek per chip, no two the same, at the least total blend EP
-    lost against each chip's own first choice. A tie favours the chip listed
-    first, so Triple Captain."""
+    lost against each chip's own first choice. A chip moves on to its next
+    choice, or to none, only when the others hold every earlier one. A tie
+    favours the chip listed first, so Triple Captain."""
     blocked = tuple(blocked)
     options: list[list[ChipRow | None]] = []
     for case in cases:
@@ -478,14 +483,22 @@ def _place(cases: Sequence[_Case], blocked: Collection[int] = ()) -> list[_Place
         return max(0.0, first.blend - (cases[i].fallback_blend if chosen is None
                                        else chosen.blend))
 
-    def distinct(choices: Sequence[int]) -> bool:
-        weeks = [row.gw for i, c in enumerate(choices) if (row := options[i][c]) is not None]
-        return len(weeks) == len(set(weeks))
+    def allowed(choices: Sequence[int]) -> bool:
+        weeks = [options[i][n].gw if options[i][n] is not None else None
+                 for i, n in enumerate(choices)]
+        held = [week for week in weeks if week is not None]
+        return len(held) == len(set(held)) and all(
+            options[i][m].gw in held for i, n in enumerate(choices) for m in range(n))
 
-    best = min((c for c in itertools.product(*(range(len(o)) for o in options)) if distinct(c)),
-               key=lambda c: (round(sum(loss(i, n) for i, n in enumerate(c)), _ORDER_DP), c))
+    def total(choices: Sequence[int]) -> float:
+        return round(sum(loss(i, n) for i, n in enumerate(choices)), _ORDER_DP)
+
+    found = [c for c in itertools.product(*(range(len(o)) for o in options)) if allowed(c)]
+    best = min(found, key=lambda c: (total(c), c))
     return [_Placed(options[i][n], tuple(r.gw for r in options[i][:n]), loss(i, n),
-                    loss(i, min(n + 1, len(options[i]) - 1)) - loss(i, n))
+                    loss(i, min(n + 1, len(options[i]) - 1)) - loss(i, n), total(best),
+                    {options[i][m].gw: min(total(c) for c in found if c[i] == m)
+                     for m in range(n)})
             for i, n in enumerate(best)]
 
 
@@ -513,7 +526,7 @@ def window_verdicts(view: ChipWindowView, free_hit: ChipTable | None = None
     windows = {w.chip.name: w for w in judged}
     found = {case.chip.name: _verdict(view, case, windows.get(case.chip.name), p, taken,
                                       gates.get(case.chip.name),
-                                      fallbacks.get(case.chip.name))
+                                      fallbacks.get(case.chip.name), len(cases))
              for case, p in zip(cases, placed)}
     for name, weeks in unread.items():
         if weeks:
@@ -562,7 +575,7 @@ def _last_weeks(case: _Case) -> _Case:
 
 def _verdict(view: ChipWindowView, case: _Case, window: ChipWindow | None, placed: _Placed,
              taken: Mapping[int, tuple[str, float]], gate: Gate | None,
-             fallback: int | None) -> WindowVerdict:
+             fallback: int | None, chips: int) -> WindowVerdict:
     chip, week = case.chip, placed.week.gw if placed.week else None
     given_up = tuple((gw, taken[gw][0]) for gw in placed.given_up if gw in taken)
     play = week == view.gw
@@ -575,8 +588,13 @@ def _verdict(view: ChipWindowView, case: _Case, window: ChipWindow | None, place
         best_single=max(ordinary, default=None,
                         key=lambda r: (round(r.judged.blend, _ORDER_DP), -r.gw)),
         given_up=given_up)
-    clash = [f"GW{gw} goes to {name}: moving costs it {taken[gw][1]:.1f}, this chip "
-             f"{placed.lost:.1f}" for gw, name in given_up]
+    if chips > 2:
+        clash = [f"GW{gw} goes to {name}: the weeks of all three chips are chosen for the least "
+                 f"total loss, {placed.total:.1f} EP, against {placed.total_if_kept[gw]:.1f} with "
+                 f"this chip in GW{gw}" for gw, name in given_up]
+    else:
+        clash = [f"GW{gw} goes to {name}: moving costs it {taken[gw][1]:.1f}, this chip "
+                 f"{placed.lost:.1f}" for gw, name in given_up]
     if case.expiring:
         text = _expiring_text(view, case, placed)
         parts = [text, *clash]
@@ -609,7 +627,7 @@ def _no_double(view: ChipWindowView, chip: Chip, rows: Sequence[ChipWeek], gate:
     if gate is None:
         return "no_ordinary_week", "no week in which every squad player has one match, so no gate"
     if given_up:
-        return "week_taken", "every other week is below the gate"
+        return "week_taken", "no other double passes the gate"
     listed = [_week_text(view, r) for r in rows if r.double]
     if listed:
         return "below_gate", f"listed but below the gate: {', '.join(listed)}"
@@ -661,6 +679,15 @@ def expiring_free_hit(tables: Iterable[ChipTable]) -> ChipTable | None:
     return next((t for t in tables if t.chip.name == "freehit" and t.verdict.expiring), None)
 
 
+def _without_free_hit(view: ChipWindowView, verdicts: Sequence[WindowVerdict]
+                      ) -> tuple[WindowVerdict, ...]:
+    """The verdicts to follow when a free hit told to play this gameweek then
+    fails its own gate; empty when none is."""
+    if any(v.chip == "freehit" and v.action == "play" for v in verdicts):
+        return window_verdicts(view, None)
+    return ()
+
+
 def _overruled(view: ChipWindowView, verdicts: Sequence[WindowVerdict],
                tables: Sequence[ChipTable], squad_label: str) -> Iterable[str]:
     """One line per `chip …` line above whose verdict this block replaces."""
@@ -697,6 +724,8 @@ def chip_window_lines(view: ChipWindowView, blend: View, tables: Sequence[ChipTa
     verdicts = window_verdicts(view, expiring_free_hit(tables))
     for verdict in verdicts:
         yield f"{LABEL} {verdict.chip}: {verdict.text}"
+    for verdict in _without_free_hit(view, verdicts):
+        yield f"{LABEL} if the free hit fails its gate, {verdict.chip}: {verdict.text}"
     yield from _overruled(view, verdicts, tables, squad_label)
     if view.unscheduled:
         yield (f"  no gameweek yet, scored in no week: {', '.join(view.unscheduled)} "
@@ -754,6 +783,8 @@ def chip_window_dict(view: ChipWindowView, blend: View, tables: Sequence[ChipTab
         "horizon_end": view.horizon_end,
         "squad": squad_label,
         "verdicts": [_verdict_dict(v) for v in verdicts],
+        "verdicts_if_free_hit_fails": [_verdict_dict(v)
+                                       for v in _without_free_hit(view, verdicts)],
         "overrules": list(_overruled(view, verdicts, tables, squad_label)) if verdicts else [],
         "windows": [{
             "chip": w.chip.name, "start": w.chip.start_event, "stop": w.chip.stop_event,

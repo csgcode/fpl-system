@@ -30,13 +30,16 @@ GATE = {"3xc": 9.0, "bboost": 18.0}
 
 def window(chip, gw, *, start=20, stop=38, double=None, change=None) -> ChipWindow:
     """Level weeks, but for `double` (weeks with a second match for the chip)
-    and `change` (ordinary weeks), both {gw: (blend, prior)}."""
+    and `change` (ordinary weeks), both {gw: (blend, prior)}. Those are the
+    judged readings; a far week's raw ones are 50 higher, on another captain."""
     double, change = double or {}, change or {}
     rows = []
     for week in range(max(start, gw), stop + 1):
         blend, prior = double.get(week) or change.get(week) or BASE[chip]
         captain = CAPTAIN if chip == "3xc" else None
-        rows.append(ChipWeek(week, week > gw + 5, blend, prior, captain,
+        far = week > gw + 5
+        raw = 50.0 if far else 0.0
+        rows.append(ChipWeek(week, far, blend + raw, prior + raw, 7 if far and captain else captain,
                              Reading(blend, prior, captain),
                              double=week in double, ordinary=week not in double))
     return ChipWindow(Chip(name=chip, start_event=start, stop_event=stop), start <= gw,
@@ -90,6 +93,16 @@ def test_a_double_below_the_gate_holds_and_shows_both_figures():
     found = verdict(20, double={24: (8.9, 9.0)})
     assert (found.action, found.reason) == ("hold", "below_gate")
     assert "listed but below the gate: GW24 captain Striker +8.900 / +9.000" in found.text
+
+
+def test_far_weeks_count_at_their_judged_readings_only():
+    # Every far raw reading here is 50 higher than the judged one.
+    far_double = verdict(20, double={30: (8.9, 20.0)}, change={22: (7.0, 6.0)})
+    assert far_double.reason == "below_gate"
+    assert (far_double.gate.median, far_double.gate.blend, far_double.gate.prior) == (6.0, 9.0, 6.0)
+    assert far_double.best_single.gw == 22
+    prior_short = verdict(20, double={30: (12.0, 5.4)})
+    assert prior_short.reason == "below_gate"
 
 
 def test_a_double_exactly_at_the_gate_qualifies():
@@ -184,6 +197,13 @@ def test_in_the_last_gameweek_it_is_played_or_lost():
     assert "expires unused" in lost.text
 
 
+def test_a_window_listed_past_the_season_expires_in_its_last_six_weeks():
+    late = window("3xc", 33)
+    late = replace(late, chip=late.chip.model_copy(update={"stop_event": 45}))
+    [found] = window_verdicts(view(33, late))
+    assert found.expiring and found.action == "play"
+
+
 def test_an_expiring_window_not_open_yet_waits_for_it_to_open():
     found = verdict(18, start=20, stop=22, change={20: (9.0, 9.0)})
     assert (found.action, found.week) == ("hold", 20)
@@ -223,6 +243,29 @@ def test_the_loser_takes_its_next_qualifying_double():
     assert found["bboost"].text.startswith("hold for GW27")
 
 
+def test_the_loser_takes_a_double_left_to_it_over_a_better_ordinary_week():
+    # Its fallback, GW35, reads more than GW27; the rule still wants a double.
+    found = both(20, {"double": {20: (19.0, 12.0)}},
+                 {"double": {20: (22.0, 21.0), 27: (19.0, 21.0)}, "change": {35: (21.0, 20.0)}})
+    assert (found["3xc"].week, found["bboost"].week) == (20, 27)
+    assert found["bboost"].fallback is None
+
+
+def test_a_chip_that_loses_its_only_double_is_not_told_the_other_weeks_read_low():
+    # GW35 reads above the gate of 18, but it is no double.
+    found = both(20, {"double": {20: (19.0, 12.0)}},
+                 {"double": {20: (22.0, 21.0)}, "change": {35: (21.0, 20.0)}})
+    assert (found["bboost"].reason, found["bboost"].fallback) == ("week_taken", 35)
+    assert "(no other double passes the gate)" in found["bboost"].text
+
+
+def test_the_cost_of_moving_is_counted_from_the_fallback_not_from_the_double_itself():
+    # The shared double lies in the last six weeks, where the fallback is found.
+    found = both(20, {"double": {35: (10.0, 12.0)}}, {"double": {35: (30.0, 28.0)}})
+    assert (found["bboost"].week, found["3xc"].week) == (35, None)
+    assert "GW35 goes to bboost: moving costs it 15.0, this chip 4.0" in found["3xc"].text
+
+
 def test_a_tie_goes_to_the_triple_captain():
     found = both(20, {"double": {20: (12.0, 12.0)}}, {"double": {20: (21.0, 18.0)}})
     assert found["3xc"].action == "play" and found["bboost"].week is None
@@ -239,6 +282,17 @@ def test_three_expiring_chips_take_three_weeks_at_the_least_total_loss():
     found = both(36, {"change": {36: (8.0, 7.0)}}, {"change": {36: (16.0, 15.0)}}, free)
     assert found["freehit"].action == "play"
     assert {found["3xc"].week, found["bboost"].week} == {37, 38}
+
+
+def test_three_chips_clashing_are_told_the_totals_the_choice_rests_on():
+    # Alone, the Triple Captain would lose more by moving (4) than the free
+    # hit (1); but the free hit's other good week, GW37, is the Bench Boost's.
+    free = free_hit(36, {36: (9.0, 5.0), 37: (8.0, 5.0), 38: (1.0, 1.0)})
+    found = both(36, {"change": {36: (10.0, 9.0)}}, {"change": {37: (24.0, 20.0)}}, free)
+    assert [found[c].week for c in ("3xc", "bboost", "freehit")] == [38, 37, 36]
+    assert ("GW36 goes to freehit: the weeks of all three chips are chosen for the least total "
+            "loss, 4.0 EP, against 8.0 with this chip in GW36" in found["3xc"].text)
+    assert "moving costs it" not in found["3xc"].text
 
 
 def test_in_the_last_gameweek_only_one_of_three_chips_is_played():

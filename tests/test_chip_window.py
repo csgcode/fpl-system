@@ -20,18 +20,19 @@ from fpl.chip_window import (
     current_windows,
     window_verdicts,
 )
-from fpl.chips import chip_tables
+from fpl.chips import ChipRow, ChipTable, chip_tables, expiry_verdict
 from fpl.ep import (
     DEFAULT_CONFIG,
     HORIZON,
     ClubRating,
     build_predictions,
+    force_prior_weight,
     parse_fixtures,
     parse_inputs,
 )
 from fpl.fixture_ratings import fixture_rows
 from fpl.models import Bootstrap, Chip, Fixture, Position
-from fpl.objective import Market, best_lineup, load_views
+from fpl.objective import Market, best_lineup, load_views, position_inputs
 from fpl.state import ChipUse
 from fpl.store import SnapshotStore
 from tests.factories import (
@@ -282,7 +283,7 @@ def test_far_weeks_follow_the_fixtures_not_a_flat_repeat(tmp_path):
     assert len({r.blend for r in window(view, "3xc").rows if r.far}) > 1
 
 
-def against_an_average_club(data, k):
+def against_an_average_club(data, k, *, prior_only=False):
     """Half of a home and an away match against a club rated 1.00, per player."""
     base = json.loads((data.dir / "fixtures.json").read_text())
     base["ratings"]["FFF"] = {"att": 1.0, "defw": 1.0}
@@ -296,7 +297,7 @@ def against_an_average_club(data, k):
             {"club": r.club, "gw": r.gw, "opp": r.opp, "venue": r.venue,
              "lambda_att": r.lambda_att, "lambda_def": r.lambda_def, "p_cs": r.p_cs}
             for r in rows]})
-        eps = scored_week(data, document, k)
+        eps = (prior_only_week if prior_only else scored_week)(data, document, k)
         totals |= {pid: ep / 2 for pid, ep in eps.items() if CLUBS[pid % 6 + 1] == name}
     return totals
 
@@ -319,6 +320,52 @@ def test_far_weeks_are_judged_three_quarters_of_the_way_from_an_average_opponent
     double = next(r for r in window(view, "3xc").rows if r.gw == 30)
     single = next(r for r in window(view, "3xc").rows if r.gw == 27)
     assert double.judged.blend > 1.5 * single.judged.blend
+
+
+def prior_only_week(data, document, k) -> dict[int, float]:
+    boot = Bootstrap.model_validate(data.store.load(data.gw, "bootstrap"))
+    eps = {}
+    for part in position_inputs(data.store, data.analysis, data.gw, boot):
+        result = build_predictions(boot, part.summaries, document,
+                                   force_prior_weight(part.inputs, 1.0), gw=data.gw,
+                                   allow_missing=part.unjudged, horizon=k + 1)
+        eps |= {row.id: row.ep_gw[k] for row in result.rows}
+    return eps
+
+
+def test_prior_only_is_shrunk_towards_its_own_average_opponent_reading(tmp_path):
+    data = season(tmp_path, 20, played=True)
+    flat = against_an_average_club(data, 5, prior_only=True)
+    blend_flat = {pid: row.ep_gw for pid, row in data.views()[0].items()}
+    checked = 0
+    for row in window(data.view(), "3xc").rows:
+        captain = row.judged.captain
+        if row.far and captain == row.captain:
+            assert row.judged.prior == pytest.approx(
+                flat[captain] + 0.75 * (row.prior - flat[captain]), abs=0.01)
+            assert abs(max(blend_flat[captain]) - flat[captain]) > 0.1
+            checked += 1
+    assert checked
+
+
+def test_the_double_is_read_from_the_captain_the_verdict_judges(tmp_path):
+    # P14 has the best raw reading, from one easy match. Shrunk, P15's two
+    # hard ones read more.
+    weeks = schedule()
+    weeks[30] = [(3, 6), (1, 4), (5, 4)]
+    starts = {**{pid: [0.2] * 6 for pid in POSITIONS}, 14: [0.9] * 6, 15: [0.7] * 6}
+    rows = window(season(tmp_path, 20, listed=weeks, starts=starts).view(), "3xc").rows
+    row = next(r for r in rows if r.gw == 30)
+    assert (row.captain, row.judged.captain, row.double) == (14, 15, True)
+
+
+def test_a_week_in_which_everyone_plays_and_some_twice_is_not_ordinary(tmp_path):
+    weeks = schedule()
+    weeks[30] = [(1, 2), (3, 4), (5, 6), (1, 3)]
+    view = season(tmp_path, 20, listed=weeks).view()
+    assert week(view, 30).blanks == ()
+    for chip in ("3xc", "bboost"):
+        assert [r.gw for r in window(view, chip).rows if not r.ordinary] == [30]
 
 
 def test_a_double_marks_the_weeks_it_helps_each_chip(tmp_path):
@@ -687,3 +734,38 @@ def test_an_undated_match_is_printed_and_changes_no_verdict_line(tmp_path):
     printed = [[x for x in chip_window_lines(d.view(), d.views()[0])] for d in (named, silent)]
     extra = [x for x in printed[0] if x not in printed[1]]
     assert len(extra) == 1 and "no gameweek yet, scored in no week" in extra[0]
+
+
+# ------------------------------------------- when the free hit may still fail
+
+
+def expiring_free_hit_table(gw, rows) -> ChipTable:
+    chip = Chip(name="freehit", start_event=20, stop_event=38)
+    found = tuple(ChipRow(w, *reading) for w, reading in rows.items())
+    return ChipTable(chip, found, expiry_verdict(chip, found, gw=gw, horizon_end=38))
+
+
+def test_a_free_hit_told_to_play_now_also_prints_the_verdicts_without_it(tmp_path):
+    data = season(tmp_path, 37)
+    view, blend = data.view(), data.views()[0]
+    table = expiring_free_hit_table(37, {37: (90.0, 50.0), 38: (1.0, 1.0)})
+    lines = list(chip_window_lines(view, blend, [table]))
+    label = "chip-window if the free hit fails its gate, "
+    without = window_verdicts(view, None)
+    assert [x for x in lines if x.startswith(label)] == [
+        f"{label}{v.chip}: {v.text}" for v in without]
+    assert sum(v.action == "play" for v in without) == 1
+    with_it = [x for x in lines if x.startswith(("chip-window 3xc:", "chip-window bboost:"))]
+    assert len(with_it) == 2 and not any("play now" in x for x in with_it)
+    document = chip_window_dict(view, blend, [table])
+    assert [(v["chip"], v["text"]) for v in document["verdicts_if_free_hit_fails"]] == [
+        (v.chip, v.text) for v in without]
+
+
+@pytest.mark.parametrize("rows", [None, {37: (1.0, 1.0), 38: (90.0, 50.0)}])
+def test_without_a_free_hit_to_play_now_there_is_one_set_of_verdicts(tmp_path, rows):
+    data = season(tmp_path, 37)
+    tables = [expiring_free_hit_table(37, rows)] if rows else []
+    view, blend = data.view(), data.views()[0]
+    assert not any("fails its gate" in x for x in chip_window_lines(view, blend, tables))
+    assert chip_window_dict(view, blend, tables)["verdicts_if_free_hit_fails"] == []
