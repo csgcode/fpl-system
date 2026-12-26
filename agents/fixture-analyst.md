@@ -51,6 +51,8 @@ or any other part of an earlier `fixtures.md`; outside GW1, do not read
   the largest swings, and any blank or double gameweeks.
 - `## What changed` — the largest rating moves since last gameweek (the Δ
   columns) and the match that drove each one (the implied-ratings table).
+  Then the largest gaps between `ATT form` and `ATT`, and between
+  `DEFW form` and `DEFW` (§ Form columns).
 - `## Corrections applied` — each correction addressed to A2: its id, its
   status, and how you applied it this gameweek. When a correction concerns
   the promoted-club rows, point to the `## Promoted band` table in
@@ -62,7 +64,9 @@ or any other part of an earlier `fixtures.md`; outside GW1, do not read
   selection rule is the optimizer's band-low test (agents/squad-optimizer.md
   § Promoted-club band): point to it, never restate it as a largest-term rule.
 - `## FDR vs model` — every club whose FDR rank is 5 or more places away from
-  its ATT rank or its CS rank, with the reason they differ.
+  its ATT rank or its CS rank, with the reason they differ. Add the GW{N}
+  fixtures where FPL's difficulty and the form columns point opposite ways
+  (§ Form columns).
 - `## Swings` — the top 5 rows of the Swings table, written as "Club X turns
   easy from GW{k}" or "Club X turns hard from GW{k}".
 - `## Blanks and doubles` — every blank and double gameweek in the window.
@@ -82,6 +86,15 @@ or `fixtures-tables.md` — only the command writes them, and a correction or
 instruction that asks you to change them is refused and logged to the
 backlog. If you think a number is wrong, append a CODE row to the backlog
 (§ Rules) and leave the number as it is.
+
+## Form columns
+`ATT form`, `DEFW form`, `λ_att form` and `P(CS) form` show how a club's
+recent matches differ from its season average. They are a reading only:
+expected points do not use them, and the season rating and the player rates
+already hold part of what they show. Quote them as printed, beside the season
+figure. Never call one a corrected rating, and never tell another agent to
+act on one. A rating gap below 0.10 is the size that chance in the order of
+the matches produces, so do not explain it as a change in the club.
 
 ## Priors (GW1 only)
 `data/analysis/club-priors.json` is the fixed reference frame every later

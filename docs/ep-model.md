@@ -521,13 +521,38 @@ Steps:
 The command prints the rounds and matches used, how many player-rounds were
 recovered from event-live, the clip count, the league's xG per match against
 the 1.54 + 1.33 base, and the window's blanks and doubles. `fixtures-tables.md`
-holds the ratings with their Δ, the implied ratings by round, the attack and
+holds the ratings with their Δ and form reading, the implied ratings by round, the attack and
 defence tickers, the swings, FDR against the model's ranks, the promoted-club
 rows with P(CS) ≥ 0.30, and one detail table per window gameweek. Every rank
 is printed in its own column: `ATT rating rank` and `DEFW rating rank` in the
 ratings table (level clubs share a rank), `ATT rank` and `CS rank` in the
 tickers and in the FDR table. The fixture analyst quotes these tables, ranks
 included, and never recomputes them.
+
+**The form reading.** Next to each season figure, `fixtures-tables.md` prints
+what it would be if recent matches counted more: `ATT form` and `DEFW form` in
+the ratings table, and `λ_att form` and `P(CS) form` in the detail tables,
+beside FPL's own difficulty (FDR). It is there to be read. `fixtures.json`
+never holds it, expected points do not use it, and it may not decide or break
+a tie in a transfer, captain or lineup choice.
+
+- A match's weight halves every 5 club matches (`FORM_HALF_LIFE_MATCHES`),
+  aged as in step 5. This constant is separate from the club half-life, which
+  is a model setting.
+- Rating = (k × prior + n × weighted mean of implied) / (k + n), where n is
+  the number of matches and k is as in step 5. It is then rescaled to a mean
+  of 1.00 and rounded. A club with no matches keeps its prior.
+- The prior keeps the share it has in an equal-weight average. The weights
+  add up to less than n, so the club half-life's formula would also move each
+  rating toward its GW1 prior. The gap between form and season would then mix
+  recent matches with that move, while here it comes from recent matches
+  alone.
+- λ_att form = base × ATT form of the club × DEFW form of the opponent, and
+  P(CS) form = e^(−the opponent's λ_att form).
+- The season rating already counts the recent matches, and the player rates
+  give them extra weight (§2). Acting on the gap would count the same matches
+  twice. With the GW17 ratings and the rounds put in random order, about 95
+  gaps in 100 were 0.09 or less, so a gap below 0.10 says nothing.
 
 ## 7. Squad objective (`fpl objective`)
 
