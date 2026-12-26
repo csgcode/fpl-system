@@ -88,7 +88,7 @@ def test_call_2_fits_inline(pos):
 
 # Rows of the committed GW6 inputs that give a gw6 start chance to a player
 # ruled out of gw6, which `ep` refuses; the measured run zeroes their gw6 value.
-GW6_RULED_OUT = {"MID": {158, 343, 557}}
+GW6_RULED_OUT = {"DEF": {34, 471}, "MID": {158, 246, 343, 557}}
 
 
 def gw6_inputs(pos: str, tmp_path: Path) -> Path:

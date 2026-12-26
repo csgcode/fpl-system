@@ -1180,6 +1180,11 @@ RULED_OUT_STATUSES = frozenset({
 })
 
 
+def _chance(player: Player) -> str:
+    chance = player.chance_of_playing_next_round
+    return "none" if chance is None else str(chance)
+
+
 def check_ruled_out_starts(
     bootstrap: Bootstrap,
     inputs: InputsDocument,
@@ -1189,7 +1194,7 @@ def check_ruled_out_starts(
     allow: frozenset[int] = frozenset(),
 ) -> list[str]:
     """Refuses a gameweek-N start probability above 0 for a player the gw N
-    bootstrap rules out of the next round (status i/s/u/n at 0% chance),
+    bootstrap rules out of the next round (status i/s/u/n, or a 0% chance),
     unless his `back_gw` reading is N or N* (back in time for a GW N
     kickoff) or unreadable, which the analyst judges by hand. Later
     gameweeks are not checked: the flag speaks about the next round only.
@@ -1201,8 +1206,8 @@ def check_ruled_out_starts(
         (entry, by_id[entry.id]) for entry in inputs.players
         if entry.id in by_id
         and entry.start_probabilities()[0] > 0
-        and by_id[entry.id].status in RULED_OUT_STATUSES
-        and by_id[entry.id].chance_of_playing_next_round == 0
+        and (by_id[entry.id].status in RULED_OUT_STATUSES
+             or by_id[entry.id].chance_of_playing_next_round == 0)
     ]
     if not suspects:
         return []
@@ -1220,7 +1225,7 @@ def check_ruled_out_starts(
         line = (
             f"id {entry.id} {player.web_name}: gw{gw} start probability "
             f"{entry.start_probabilities()[0]:.2f}, but the gw{gw} bootstrap has status "
-            f"{player.status.value}, chance 0, back_gw {reading or 'none'} "
+            f"{player.status.value}, chance {_chance(player)}, back_gw {reading or 'none'} "
             f"(news: {player.news!r})"
         )
         if entry.id in allow:

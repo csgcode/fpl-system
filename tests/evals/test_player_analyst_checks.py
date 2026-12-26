@@ -289,6 +289,18 @@ def test_v1_dated_return_zeroes_every_gameweek_before_it():
     assert result.status is Status.FAIL and "GW7" in result.evidence
 
 
+@pytest.mark.parametrize("news, expected", [
+    ("Knee injury - Expected back 10 Oct", Status.FAIL),
+    ("Knee injury - Expected back 9 Oct", Status.PASS),
+    ("Suspended until 10 Oct", Status.PASS),
+])
+def test_v1_match_day_return_needs_its_marker(news, expected):
+    elements = [element(2, "Beta", status="i", chance=0, news=news)]
+    run = with_rows(row(2, "Beta", 0.2, [0.2] * 6), bootstrap=BOOTSTRAP | {"elements": elements})
+    assert status(v1_availability(run)) is Status.PASS
+    assert status(v1_availability(replace(run, instructions="`N=` reads 0"))) is expected
+
+
 def test_v1_doubt_caps_gw_n_with_tolerance():
     assert status(v1_availability(with_rows(row(3, "Gamma", 0.8, [0.8] * 6)))) is Status.PASS
     assert status(v1_availability(with_rows(row(3, "Gamma", 0.85, [0.85] * 6)))) is Status.FAIL

@@ -739,11 +739,21 @@ def test_ep_accepts_a_start_chance_in_later_gameweeks_only(tmp_path):
     assert run(data_root, analysis_root) == 0
 
 
-def test_ep_accepts_a_start_chance_when_the_return_date_falls_in_gameweek_n(tmp_path):
+@pytest.mark.parametrize("news", [
+    "Hamstring injury - Expected back 15 Aug", "Suspended until 16 Aug",
+])
+def test_ep_accepts_a_start_chance_when_the_player_is_back_for_gameweek_n(tmp_path, news):
+    data_root, analysis_root = seed_unavailable(tmp_path, news=news)
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_refuses_an_injured_player_expected_back_on_the_kickoff_day(tmp_path, capsys):
     data_root, analysis_root = seed_unavailable(
         tmp_path, news="Hamstring injury - Expected back 16 Aug")
     write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
-    assert run(data_root, analysis_root) == 0
+    assert run(data_root, analysis_root) == 1
+    assert "back_gw 3=" in capsys.readouterr().err
 
 
 def test_ep_refuses_when_the_return_date_falls_in_a_later_gameweek(tmp_path, capsys):
@@ -769,8 +779,19 @@ def test_ep_leaves_an_unreadable_return_date_to_the_analyst(tmp_path):
     assert run(data_root, analysis_root) == 0
 
 
-@pytest.mark.parametrize("status, chance", [("d", 0), ("i", None), ("i", 25), ("a", None)])
-def test_ep_accepts_a_start_chance_unless_ruled_out_at_zero_percent(tmp_path, status, chance):
+@pytest.mark.parametrize("status, chance, shown", [
+    ("d", 0, "0"), ("i", None, "none"), ("i", 25, "25"), ("s", 75, "75"),
+])
+def test_ep_refuses_on_either_the_status_or_a_zero_chance(tmp_path, capsys, status, chance, shown):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, status=status, chance=chance, news="Knock - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root) == 1
+    assert f"status {status}, chance {shown}, back_gw none" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status, chance", [("d", 25), ("d", None), ("a", None), ("a", 100)])
+def test_ep_accepts_a_start_chance_for_a_player_not_ruled_out(tmp_path, status, chance):
     data_root, analysis_root = seed_unavailable(
         tmp_path, status=status, chance=chance, news="Knock - Unknown return date")
     write_gamma(analysis_root, p_start=0.3)

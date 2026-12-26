@@ -91,7 +91,7 @@ from fpl import (
 from fpl.season_store import History, default_store_path
 from fpl.sell_file import from_my_team as sell_from_my_team
 from fpl.sell_file import save_sell_file
-from fpl.kickoffs import back_reading, club_kickoffs
+from fpl.kickoffs import back_reading, club_kickoffs, rest_days
 from fpl.models import (
     POSITION_ALIASES,
     Bootstrap,
@@ -638,9 +638,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="append, from gw N's cached fixtures, the club's kickoff dates in GWs "
              "N..N+5 (filled only when the news has an 'Expected back' or 'Suspended "
              "until' date) and back_gw: the first of those GWs with a kickoff on or "
-             "after that date; '12*' = a double GW with a fixture before it, '>M' = "
+             "after that date; '12*' = a double GW with a fixture before it, 'N=' = "
+             "GW N, but 'Expected back' on the day of its last kickoff, '>M' = "
              "none in the window, '?' = the date cannot be read, 'stale' = the "
              "date is before the GW N deadline",
+    )
+    players.add_argument(
+        "--rest-days", action="store_true",
+        help="append, from gw N's cached fixtures, the days from the club's previous "
+             "league kickoff to each of its kickoffs in GWs N..N+5: '3+4' = a double "
+             "GW, '-' = a blank one, 'first' = the club's first match of the season; "
+             "cup and European matches are not in the fixture list",
     )
 
     corrections = add(
@@ -1024,7 +1032,8 @@ def run_command(
                                      args.minutes_last)
                    if args.minutes else None)
         kickoffs = _kickoffs_view(store, gw, rows) if args.kickoffs else None
-        print_players(rows, args.format, minutes, fields, kickoffs)
+        rest = _rest_view(store, gw, rows) if args.rest_days else None
+        print_players(rows, args.format, minutes, fields, kickoffs, rest)
     return EXIT_OK
 
 
@@ -1333,6 +1342,7 @@ def _minutes_by_round(
 
 BACK_GW_COLUMN = "back_gw"
 NO_KICKOFF = "-"
+FIRST_MATCH = "first"
 
 
 @dataclass(frozen=True)
@@ -1363,6 +1373,34 @@ class KickoffView:
     def back(self, player_id: int) -> str | None:
         entry = self.by_player[player_id]
         return None if entry is None else entry[1]
+
+
+@dataclass(frozen=True)
+class RestView:
+    """Per player: the days from his club's previous league kickoff to each of
+    its kickoffs in the window GWs (None before the club's first match)."""
+
+    window: range
+    by_player: dict[int, dict[int, tuple[int | None, ...]]]
+
+    @property
+    def label(self) -> str:
+        return f"rest_days_gw{self.window[0]}-gw{self.window[-1]}"
+
+    def joined(self, player_id: int) -> str:
+        return ",".join(
+            "+".join(FIRST_MATCH if days is None else str(days) for days in gaps) or NO_KICKOFF
+            for gaps in self.by_player[player_id].values())
+
+    def keyed(self, player_id: int) -> dict[str, list[int | None]]:
+        return {str(gw): list(gaps) for gw, gaps in self.by_player[player_id].items()}
+
+
+def _rest_view(store: SnapshotStore, gw: int, rows: list[PlayerRow]) -> RestView:
+    window = range(gw, min(gw + HORIZON, MAX_GW + 1))
+    season = club_kickoffs(_gw_kickoffs(store, gw)(), range(1, MAX_GW + 1))
+    clubs = {row.player.team: rest_days(season.get(row.player.team, {}), window) for row in rows}
+    return RestView(window, {row.player.id: clubs[row.player.team] for row in rows})
 
 
 def _gw_kickoffs(store: SnapshotStore, gw: int) -> Callable[[], list[Fixture]]:
@@ -2552,6 +2590,7 @@ def print_players(
     rows: list[PlayerRow], fmt: str, minutes: MinutesView | None = None,
     fields: tuple[str, ...] = PLAYERS_SLIM_COLUMNS,
     kickoffs: KickoffView | None = None,
+    rest: RestView | None = None,
 ) -> None:
     if fmt == "json":
         records = []
@@ -2563,6 +2602,8 @@ def print_players(
             if kickoffs is not None:
                 record["kickoffs"] = kickoffs.keyed(row.player.id)
                 record[BACK_GW_COLUMN] = kickoffs.back(row.player.id)
+            if rest is not None:
+                record["rest_days"] = rest.keyed(row.player.id)
             records.append(record)
         print(json.dumps(records, indent=1))
     elif fmt == "csv":
@@ -2572,6 +2613,8 @@ def print_players(
             header.append(minutes.label)
         if kickoffs is not None:
             header += [kickoffs.label, BACK_GW_COLUMN]
+        if rest is not None:
+            header.append(rest.label)
         writer.writerow(header)
         for row in rows:
             full = slim_record(row)
@@ -2580,11 +2623,15 @@ def print_players(
                 values.append(minutes.joined(row.player.id))
             if kickoffs is not None:
                 values += [kickoffs.joined(row.player.id), kickoffs.back(row.player.id) or ""]
+            if rest is not None:
+                values.append(rest.joined(row.player.id))
             writer.writerow(values)
     else:
         tail = f"  {minutes.label}" if minutes is not None else ""
         if kickoffs is not None:
             tail += f"  {BACK_GW_COLUMN}  {kickoffs.label}"
+        if rest is not None:
+            tail += f"  {rest.label}"
         print(f"{'id':>4}  {'name':<20} {'team':<4} {'pos':<3} {'price':>5} "
               f"{'st':<2} {'own%':>5} {'form':>5} {'pts':>4} {'pen':>3}{tail}")
         for row in rows:
@@ -2593,6 +2640,8 @@ def print_players(
             extra = f"  {minutes.joined(p.id)}" if minutes is not None else ""
             if kickoffs is not None:
                 extra += f"  {kickoffs.back(p.id) or '':<7}  {kickoffs.joined(p.id)}"
+            if rest is not None:
+                extra += f"  {rest.joined(p.id)}"
             print(f"{p.id:>4}  {p.web_name:<20.20} {row.team_short_name:<4} "
                   f"{p.element_type.name:<3} {p.price_m:>5.1f} {p.status.value:<2} "
                   f"{p.selected_by_percent:>5.1f} {p.form:>5.1f} {p.total_points:>4} {pen:>3}{extra}")

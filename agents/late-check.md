@@ -52,7 +52,7 @@ empty Published cell → tier C.
 | REST | one tier A | min(current, 0.3) |
 | OUT reported without a direct quote | two tier B from different outlets, and no tier A or B row saying he is fit or in a predicted XI | min(current, 0.25) |
 | OMIT | every predicted line-up read for his club omits him, at least two of them tier B from different outlets, and no injury class applies | min(current, 0.6) |
-| FIT | one tier A, and the fresh FPL flag does not contradict it (status `a`, or `d` with the cap below still applied) | "available": max(current, 0.6); "will start": max(current, 0.85). Exception: a player the weekly bootstrap (data/raw/gw{N}/bootstrap.json) has at status `i`, `s`, `u` or `n` with chance 0 is never raised — `ep` reads that bootstrap and refuses the row, which would end the whole pass in NO CHANGE. The claim changes nothing and goes under "Not acted on" |
+| FIT | one tier A, and the fresh FPL flag does not contradict it (status `a`, or `d` with the cap below still applied) | "available": max(current, 0.6); "will start": max(current, 0.85). Exception: a player the weekly bootstrap (data/raw/gw{N}/bootstrap.json) has at status `i`, `s`, `u` or `n`, or at chance 0, is never raised — `ep` reads that bootstrap and refuses the row, which would end the whole pass in NO CHANGE. The claim changes nothing and goes under "Not acted on" |
 
 - A roster player's `gate:` line is a change since the weekly decision
   (the prep diffs against data/raw/gwN/bootstrap.json). Class it by its new

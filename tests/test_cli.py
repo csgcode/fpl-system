@@ -1469,6 +1469,56 @@ def test_players_kickoffs_table_shows_back_gw(tmp_path, capsys):
     assert ">38" in next(line for line in out.splitlines() if "Gamma" in line)
 
 
+# --- players --rest-days ---------------------------------------------------
+
+
+def rest_rows(tmp_path, capsys, *argv):
+    seed_kickoffs(tmp_path)
+    store = SnapshotStore(tmp_path)
+    store.save(37, "fixtures", [
+        *store.load(37, "fixtures"),
+        fixture_payload(id=4, event=36, team_h=2, team_a=3, finished=True,
+                        kickoff_time="2027-05-05T19:00:00Z"),
+    ], "seed://test")
+    assert run(["players", "--gw", "37", "--rest-days", "--sort", "id", *argv],
+               tmp_path, FakeGateway({})) == 0
+    return capsys.readouterr().out
+
+
+def test_players_rest_days_gives_every_player_his_clubs_days_between_kickoffs(tmp_path, capsys):
+    rows = list(csv.reader(io.StringIO(rest_rows(
+        tmp_path, capsys, "--format", "csv", "--fields", "name"))))
+    assert rows[0] == ["name", "rest_days_gw37-gw38"]
+    assert rows[1] == ["Alpha", "first+4,10"]
+    assert rows[3] == ["Gamma", "4+4,10"]
+    assert len(rows) == 7 and all(row[1] for row in rows)
+
+
+def test_players_rest_days_marks_a_club_without_fixtures_as_blank(tmp_path, capsys):
+    seed_kickoffs(tmp_path)
+    SnapshotStore(tmp_path).save(37, "fixtures", [], "seed://test")
+    assert run(["players", "--gw", "37", "--rest-days", "--format", "csv", "--fields", "name"],
+               tmp_path, FakeGateway({})) == 0
+    assert '"-,-"' in capsys.readouterr().out
+
+
+def test_players_rest_days_json_keys_the_window(tmp_path, capsys):
+    records = json.loads(rest_rows(tmp_path, capsys, "--format", "json", "--fields", "name"))
+    assert records[0]["rest_days"] == {"37": [None, 4], "38": [10]}
+
+
+def test_players_rest_days_follow_the_kickoffs_columns(tmp_path, capsys):
+    header = next(csv.reader(io.StringIO(rest_rows(
+        tmp_path, capsys, "--kickoffs", "--format", "csv", "--fields", "name"))))
+    assert header == ["name", "kickoffs_gw37-gw38", "back_gw", "rest_days_gw37-gw38"]
+
+
+def test_players_rest_days_table_shows_the_column(tmp_path, capsys):
+    lines = rest_rows(tmp_path, capsys).splitlines()
+    assert lines[0].endswith("rest_days_gw37-gw38")
+    assert next(line for line in lines if "Gamma" in line).endswith("4+4,10")
+
+
 def test_players_kickoffs_without_a_fixtures_snapshot_names_the_fetch(tmp_path, capsys):
     seed_kickoffs(tmp_path)
     (tmp_path / "gw37" / "fixtures.json").unlink()

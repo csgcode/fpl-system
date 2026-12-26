@@ -39,7 +39,8 @@ The last two columns apply the dated availability rule (below). For a player
 whose news says "Expected back D" or "Suspended until D", `kickoffs_gwN-gwM`
 lists his club's kickoff dates in each window gameweek (`+` joins a double
 gameweek, `-` is a blank one) and `back_gw` is the first window gameweek with
-a kickoff on or after D. Both are empty for every other player.
+a kickoff on or after D (`N=`: he is expected back only on the day of the
+club's last GW N kickoff). Both are empty for every other player.
 
 **Call 2 — context, one Bash.**
 
@@ -47,6 +48,7 @@ a kickoff on or after D. Both are empty for every other player.
 uv run python -m fpl corrections --gw N --agent A3
 python3 -c "import json;d=json.load(open('data/analysis/gw{N}/fixtures.json'));print(' '.join(f\"{c}:{r['att']}/{r['defw']}\" for c,r in sorted(d['ratings'].items())))"
 python3 -c "import json;[print(r['id'],r['name'],r['p_start'],'/'.join(map(str,r.get('p_start_gw',[])))or'-',r['uncertainty'],','.join(r.get('overrides',{}))or'-',r.get('notes','')) for r in json.load(open('data/analysis/gw{N-1}/inputs-POS.json'))['players']]"
+uv run python -m fpl players --gw N --rest-days --fields team --format csv | sort -u
 find data/analysis/gwN -name 'research-*.md' | sort | while read -r f; do echo "== $f"; sed -n '1p;/^## Verdict/,/^## [^V]/p' "$f"; done
 ```
 
@@ -56,8 +58,10 @@ Line 2 is the fixture analyst's ATT/DEFW rating per club, from fixtures.json
 (for override decisions on promoted clubs and attack indices). Line 3 is last
 GW's judgment, one line per player — id, name, p_start, p_start_gw (`-` when
 flat), uncertainty, override keys (`-` when none), notes: update it, do not
-rebuild it. Skip line 3 at GW1. Line 4 prints the title and Verdict of each
-research file, if any.
+rebuild it. Skip line 3 at GW1. Line 4 prints one line per club: the days
+from its previous league kickoff to each kickoff in GW N to N+5 (`3+4` = a
+double gameweek, `-` = a blank one). Line 5 prints the title and Verdict of
+each research file, if any.
 
 **Call 3 — Write data/analysis/gwN/inputs-POS.json.** Contract in
 docs/ep-model.md §3. Every player of your position priced above £4.5m with
@@ -130,14 +134,21 @@ Say explicitly when a 0.6×-minutes premium loses to a nailed mid-price player.
   a player's competition for places — a teammate's suspension ending or an
   injured rival's expected return. A flat array is wrong when that date is
   known.
+- The days between kickoffs (Call 2) count league matches only: a club with a
+  cup or European match in between has had less rest than the line says. A
+  short gap alone is no reason to change a start probability: this season's
+  data does not yet support a size for it. Use it with evidence about the
+  player: his own minutes in earlier short-rest rounds, a return from injury,
+  a teammate competing for the place.
 - Minutes risk lives only in `p_start` / `p_start_gw`. Never raise
   `uncertainty` for it.
 
 Availability rules — the news line sets hard limits:
 - Status `i`, `s`, `u` or `n`, or chance 0 → `p_start_gw[0]` = 0, unless
-  `back_gw` is N or N* (the news gives a return date on or before one of the
-  club's GW N kickoffs). `ep` refuses a breach of this rule for status `i`,
-  `s`, `u` or `n` at chance 0 and names the row.
+  `back_gw` is N or N* (he is back before one of the club's GW N kickoffs).
+  `N=` → 0: an injured player expected back on the day of the match does not
+  start it. A suspension "until D" does not cover a match on D, so it never
+  reads `N=`. `ep` refuses a breach of this rule and names the row.
 - "Expected back D" or "Suspended until D" → 0 for every gameweek before
   `back_gw`; `>M` → 0 for the whole window. `K*` means GW K is a double
   with a fixture before D: he misses that fixture, so lower GW K's

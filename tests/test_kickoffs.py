@@ -4,7 +4,14 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from fpl.kickoffs import UNREADABLE, back_gw, club_kickoffs, return_date
+from fpl.kickoffs import (
+    UNREADABLE,
+    back_gw,
+    back_reading,
+    club_kickoffs,
+    rest_days,
+    return_date,
+)
 from fpl.models import Fixture
 from tests.factories import fixture_payload
 
@@ -147,3 +154,67 @@ def test_back_gw_names_the_clipped_window_end():
 def test_back_gw_marks_gameweek_n_when_its_double_is_partly_ruled_out():
     club = {11: (date(2026, 11, 21), date(2026, 11, 25))}
     assert back_gw(club, WINDOW, date(2026, 11, 24)) == "11*"
+
+
+# --- back_reading: gameweek N ----------------------------------------------
+
+DEADLINE = datetime(2026, 11, 21, 11, tzinfo=UTC)
+ADDED = datetime(2026, 11, 15, 9, tzinfo=UTC)
+
+
+def reading(news, club=CLUB):
+    return back_reading(news, ADDED, DEADLINE, club, WINDOW)
+
+
+def test_an_injury_return_on_the_day_of_the_only_gameweek_n_kickoff_is_marked():
+    assert reading("Knee injury - Expected back 21 Nov") == "11="
+
+
+def test_a_suspension_ending_on_the_gameweek_n_kickoff_day_is_back_in_time():
+    assert reading("Suspended until 21 Nov") == "11"
+
+
+def test_an_injury_return_before_a_gameweek_n_kickoff_is_back_in_time():
+    club = {11: (date(2026, 11, 23),)}
+    assert reading("Knee injury - Expected back 22 Nov", club) == "11"
+
+
+def test_an_injury_return_on_the_first_day_of_a_gameweek_n_double_leaves_the_second_fixture():
+    club = {11: (date(2026, 11, 21), date(2026, 11, 24))}
+    assert reading("Knee injury - Expected back 21 Nov", club) == "11*"
+
+
+def test_an_injury_return_on_the_last_day_of_a_gameweek_n_double_is_marked():
+    club = {11: (date(2026, 11, 21), date(2026, 11, 24))}
+    assert reading("Knee injury - Expected back 24 Nov", club) == "11="
+
+
+def test_an_injury_return_on_a_later_gameweeks_kickoff_day_is_not_marked():
+    assert reading("Knee injury - Expected back 28 Nov") == back_gw(CLUB, WINDOW, date(2026, 11, 28))
+
+
+# --- rest_days ---------------------------------------------------------------
+
+
+def test_rest_days_count_from_the_clubs_previous_kickoff():
+    season = {9: (date(2026, 12, 26),), 10: (date(2026, 12, 29),), 11: (date(2027, 1, 2),)}
+    assert rest_days(season, range(10, 12)) == {10: (3,), 11: (4,)}
+
+
+def test_rest_days_count_across_a_blank_gameweek():
+    season = {9: (date(2026, 12, 1),), 11: (date(2026, 12, 15),)}
+    assert rest_days(season, range(10, 12)) == {10: (), 11: (14,)}
+
+
+def test_rest_days_give_each_fixture_of_a_double_gameweek_its_own_count():
+    season = {9: (date(2026, 12, 1),), 10: (date(2026, 12, 5), date(2026, 12, 8))}
+    assert rest_days(season, range(10, 11)) == {10: (4, 3)}
+
+
+def test_rest_days_have_no_count_for_the_first_match_of_the_season():
+    assert rest_days({1: (date(2026, 8, 21),)}, range(1, 3)) == {1: (None,), 2: ()}
+
+
+def test_rest_days_follow_the_calendar_when_a_match_is_rescheduled():
+    season = {9: (date(2026, 12, 9),), 10: (date(2026, 12, 5),)}
+    assert rest_days(season, range(9, 11)) == {9: (4,), 10: (None,)}
