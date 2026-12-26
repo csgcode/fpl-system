@@ -259,6 +259,14 @@ def test_a_chip_that_loses_its_only_double_is_not_told_the_other_weeks_read_low(
     assert "(no other double passes the gate)" in found["bboost"].text
 
 
+def test_moving_to_a_double_that_reads_more_costs_nothing_and_gains_nothing():
+    # Both have a slightly better later double, so neither loses: a tie.
+    found = both(20, {"double": {20: (13.0, 12.0), 24: (13.9, 12.0)}},
+                 {"double": {20: (21.0, 18.0), 27: (21.5, 18.0)}})
+    assert (found["3xc"].week, found["bboost"].week) == (20, 27)
+    assert "moving costs it 0.0, this chip 0.0" in found["bboost"].text
+
+
 def test_the_cost_of_moving_is_counted_from_the_fallback_not_from_the_double_itself():
     # The shared double lies in the last six weeks, where the fallback is found.
     found = both(20, {"double": {35: (10.0, 12.0)}}, {"double": {35: (30.0, 28.0)}})
