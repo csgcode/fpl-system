@@ -826,3 +826,138 @@ def test_record_all_refuses_a_baseline_record_of_another_kind(world, capsys, tmp
     assert _run(world, "--manifest", str(manifest), "--record-all",
                 "--gates-root", str(gates_root)) == 1
     assert "kind persistence" in capsys.readouterr().err
+
+
+# --- fixtures rated again ----------------------------------------------------
+
+
+def _form_world(world):
+    """Adds what `fixtures-rate` reads for each round: the played fixtures,
+    each player's side in them, and the event-live snapshots of the rounds
+    before it. TST's xG fades, so a club half-life lowers its attack rating."""
+    _, raw, _ = world
+    for gw in ROUNDS:
+        store = SnapshotStore(raw, now=lambda gw=gw: _deadline(gw) - timedelta(hours=16))
+        store.save(gw, "fixtures", [
+            fixture_payload(id=r, event=r, finished=r < gw,
+                            kickoff_time=_deadline(r).isoformat())
+            for r in range(1, gw + 6)], "seed://test")
+        for pid, home, minutes in ((1, True, 90), (3, False, 70)):
+            store.save(gw, f"players/summary-{pid}", element_summary_payload(history=[
+                match_record_payload(fixture=r, round=r, minutes=minutes, was_home=home,
+                                     expected_goals=f"{3.0 - r if home else 1.0:.2f}")
+                for r in range(1, gw)]), "seed://test")
+    for r in (1, 2):
+        SnapshotStore(raw, now=lambda: _deadline(3) - timedelta(days=1)).save(
+            r + 1, f"event-live-e{r}", event_live_payload([]), "seed://test")
+    return world
+
+
+CLUB_ENTRY = ["--rerate-fixtures", "--set", "club_half_life_matches=1"]
+
+
+@pytest.mark.parametrize("variant", [("--set", "club_half_life_matches=5"),
+                                     ("--sweep", "club_half_life_matches=none,5", "--cv")])
+def test_a_club_half_life_needs_rerated_fixtures(world, capsys, variant):
+    assert _run(world, *variant) == 1
+    assert "add --rerate-fixtures" in capsys.readouterr().err
+
+
+def test_rerating_without_a_club_half_life_changes_nothing_between_the_sides(world, capsys):
+    _form_world(world)
+    assert _run(world, "--rerate-fixtures", "--set", "club_half_life_matches=none",
+                "--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["fixtures"] == "re-rated"
+    assert document["comparison"]["delta_mae"] == 0
+    assert set(document["comparison"]["round_deltas"].values()) == {0}
+
+
+def test_both_sides_are_rerated_each_at_its_own_half_life(world, capsys):
+    _form_world(world)
+    assert _run(world) == 0
+    saved = _rows(capsys.readouterr().out)
+    assert _run(world, *CLUB_ENTRY) == 0
+    out = capsys.readouterr().out
+    assert "rounds 3-4 · drift check: off · fixtures re-rated" in out
+    assert _rows(out)["baseline"] != saved["baseline"]
+    [delta] = [line for line in out.splitlines() if line.startswith("ΔMAE ")]
+    assert not delta.startswith("ΔMAE +0.0000 ")
+
+
+def test_record_names_the_rerated_fixtures(world, tmp_path):
+    _form_world(world)
+    gates_root = tmp_path / "gates"
+    assert _run(world, *CLUB_ENTRY, "--record", "club", "--gates-root", str(gates_root)) == 0
+    assert _run(world, "--set", "blend_k=300", "--record", "k", "--gates-root",
+                str(gates_root)) == 0
+    records = _records(gates_root, "club", "k")
+    assert records["club"]["argv"] == CLUB_ENTRY
+    assert records["club"]["ship_value"] == {"club_half_life_matches": 1.0}
+    assert records["club"]["data"]["fixtures"] == "re-rated"
+    assert records["k"]["data"]["fixtures"] == "saved"
+
+
+@pytest.mark.parametrize("ships", [True, False])
+def test_record_all_rerates_both_sides_of_every_comparison_that_needs_it(
+        world, capsys, tmp_path, monkeypatch, ships):
+    """The gate's verdict on the club half-life is forced, to follow its value
+    into the next entry and the combined record."""
+    from fpl import backtest
+
+    _form_world(world)
+    compared = []
+    real_compare, real_lines = backtest.compare, backtest._Scorer.lines
+
+    def lines(self, config, policy="keep", *, rerate=False):
+        result = real_lines(self, config, policy, rerate=rerate)
+        made[id(result)] = (config.club_half_life_matches, rerate)
+        return result
+
+    made: dict[int, tuple] = {}
+
+    def compare(baseline, variant, **kwargs):
+        sides = made[id(baseline)], made[id(variant)]
+        compared.append(sides)
+        return replace(real_compare(baseline, variant, **kwargs),
+                       beats=ships and sides[1][0] is not None, reasons=())
+
+    monkeypatch.setattr(backtest, "compare", compare)
+    monkeypatch.setattr(backtest._Scorer, "lines", lines)
+    gates_root = tmp_path / "gates"
+    manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []),
+                               ("before", "model", ["--set", "blend_k=300"]),
+                               ("club", "model", CLUB_ENTRY),
+                               ("after", "model", ["--set", "blend_k=450"]))
+    assert _run(world, "--manifest", str(manifest), "--record-all",
+                "--gates-root", str(gates_root)) == 0
+    capsys.readouterr()
+    saved, rerated, recent = (None, False), (None, True), (1.0, True)
+    records = _records(gates_root, "before", "after", "combined")
+    if ships:
+        assert compared == [(saved, saved), (rerated, recent), (recent, recent),
+                            (rerated, recent)]
+        assert records["combined"]["shipped_config"]["club_half_life_matches"] == 1.0
+    else:
+        assert compared == [(saved, saved), (rerated, recent), (saved, saved)]
+        assert records["combined"]["shipped_config"] == asdict(DEFAULT_CONFIG)
+    where = "re-rated" if ships else "saved"
+    assert records["before"]["data"]["fixtures"] == "saved"
+    assert records["after"]["data"]["fixtures"] == where
+    assert records["combined"]["data"]["fixtures"] == where
+
+
+def test_record_all_refuses_a_club_half_life_entry_without_the_flag(world, capsys, tmp_path):
+    manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []),
+                               ("club", "model", ["--set", "club_half_life_matches=5"]))
+    assert _run(world, "--manifest", str(manifest), "--record-all",
+                "--gates-root", str(tmp_path / "gates")) == 1
+    err = capsys.readouterr().err
+    assert "manifest entry club" in err and "--rerate-fixtures" in err
+
+
+def test_record_all_takes_the_rerating_from_the_manifest(world, capsys, tmp_path):
+    manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []))
+    assert _run(world, "--manifest", str(manifest), "--record-all", "--rerate-fixtures",
+                "--gates-root", str(tmp_path / "gates")) == 1
+    assert "drop --rerate-fixtures" in capsys.readouterr().err
