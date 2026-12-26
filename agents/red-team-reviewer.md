@@ -60,14 +60,24 @@ analysis files but must form independent judgments.
    one chip per gameweek? Rerun `objective` with the proposal's `--moves`,
    `--chip` and money flags, and check each `chip-window <name>:` line:
    - HIGH: `chip:` or `chip_plan` departs from the verdict (squad optimizer
-     § Chips); a Triple Captain or Bench Boost played on a single-match
+     § Chips), unless a wildcard or free hit won the week as below; a Triple Captain or Bench Boost played on a single-match
      reading while its verdict holds, above all one marked
      `far: advice only`; a chip played on `no verdict`; the same gameweek
      given to two chips.
    - MED: the verdict lines are missing or not quoted verbatim; a buy or sale
      justified by a week past GW N+5; a match with no gameweek given one.
    When `objective` prints a `chip freehit … verdict: expiring` line, the
-   proposal follows it unless a `chip-window wins over` line replaces it.
+   proposal follows it unless a `chip-window wins over` line replaces it. When
+   that free hit is told to play now but fails its gate, the proposal follows
+   the `chip-window if the free hit fails its gate, <name>:` lines.
+   When a wildcard, or a free hit that is not expiring, passes its 6.0 gate in
+   a week the run without a chip says `play now`, work out both losses from the
+   lines the squad optimizer names (§ Chips, "Same week as a wildcard"): the
+   larger loss takes the week, and a tie goes to the Triple Captain or Bench
+   Boost. HIGH when the other chip took it, or when the losses are missing.
+   When the clash is in a later week, the Triple Captain or Bench Boost keeps
+   the week its `chip-window` line names, a fallback included, and the wildcard
+   or free hit earmark moves. HIGH when both keep it.
    Selling the captain a dated double rests on, or the bench it needs, is a
    finding when the proposal does not say so.
 11. Price risk: any buy or hold at imminent price-fall risk? Any transfer

@@ -799,15 +799,34 @@ it is code.
     above decides, for both chips.
   - *One chip per gameweek.* When two chips want the same week, the one that
     would lose more blend EP by moving keeps it, and a tie goes to Triple
-    Captain. The other takes the next week its own rule allows. A
-    chip with no such week falls back on the best of its last six weeks, or
-    on nothing when it is expiring. An expiring Free Hit takes part with its
+    Captain. The other takes its next qualifying week while one is left. Only
+    when none is does it fall back on the best of its last six weeks, or on
+    nothing when it is expiring. An expiring Free Hit takes part with its
     `chip freehit` readings. With three chips the weeks are chosen to lose the
-    least in total. When this replaces the verdict of a `chip …` line above,
-    a `chip-window wins over` line says so and why.
-  - *Evidence.* The rule was replayed on GW3–GW17 with today's model. A far
+    least in total, and the line gives that total against the total with this
+    chip in the week it wanted. When this replaces the verdict of a `chip …`
+    line above, a `chip-window wins over` line says so and why.
+  - *When the free hit fails.* An expiring Free Hit told to play now must still
+    beat the greedy plan. The block therefore also prints both verdicts as they
+    stand without it, on lines that start
+    `chip-window if the free hit fails its gate,`.
+  - *Same week as a Wildcard, or a Free Hit that is not expiring.* The block
+    does not place these two. When one passes its 6.0 gate in a week the plan
+    without a chip reads `play now`, the squad optimizer gives the week to the
+    chip that loses more blend EP by moving; a tie goes to Triple Captain or
+    Bench Boost. Their loss is the GW N reading less the highest later one. A
+    Wildcard's is its GW N XI points less those of the plan without a chip,
+    net of hits, because waiting a week costs about one week of its gain. A
+    Free Hit's is its GW N figure less its highest other one. The gains
+    themselves are not compared: a Wildcard's covers six weeks and the others'
+    one. These losses are estimates, and a gap of under about 2 EP is noise.
+  - *Evidence.* This rule has not been replayed on past gameweeks. What was
+    replayed on GW3–GW17 with today's model, before the rule existed, is the
+    weekly readings and a simpler policy of holding a chip for a double. A far
     week agrees with the reading the same week gets later (rank correlation
-    within a player 0.37, 95% interval 0.31 to 0.42). Its agreement with
+    within a player 0.37, 95% interval 0.31 to 0.42). Part of that agreement is
+    built in, because both use the same fixture list and ratings that move
+    slowly: it shows the reading is stable, not that it is right. Its agreement with
     actual points cannot be told from zero (0.04, −0.04 to 0.12), so a far
     single-match week is advice and never decides. The measured shrink lies
     between 0.65 and 0.76. Set 1 had no double, no blank and no moved match,

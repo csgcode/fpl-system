@@ -161,8 +161,10 @@ wildcard or free hit; for a Bench Boost follow the `chip-window` verdict below:
 After the `chip …` lines, `objective` prints a `chip-window:` block: every
 gameweek of the open window, or of the next to open, with one
 `chip-window <name>:` verdict line for `3xc` and one for `bboost`. That line
-decides both chips. Never override it. A user who wants another week says so
-in data/suggestions.md, and you handle that row under `## Suggestions`.
+decides both chips. Never override it, except where a wildcard or free hit
+wins the week under "Same week as a wildcard" below. A user who wants another
+week says so in data/suggestions.md, and you handle that row under
+`## Suggestions`.
 
 | Verdict | Do |
 |---|---|
@@ -185,14 +187,49 @@ in data/suggestions.md, and you handle that row under `## Suggestions`.
 - One chip per gameweek. The block already gives the two chips different
   weeks, and an expiring free hit too. When it prints
   `chip-window wins over the …` line, follow the `chip-window` verdict,
-  the free hit's included. If a free hit told to play now then fails its gate
-  above, do not play it; play instead the chip whose line says
-  `GW<N> goes to freehit` (of two, the one with the larger `this chip` cost),
-  or no chip when no line says so.
-- The block does not cover a wildcard, or a free hit that is not expiring.
-  When one of those passes its 6.0 gate in the week the block says
-  `play now`, play the one with the larger blend gain and earmark the other
-  for its next-best week. No free hit in two consecutive gameweeks.
+  the free hit's included.
+- When the block tells an expiring free hit to play now, it also prints
+  `chip-window if the free hit fails its gate, <name>:` lines. If the free hit
+  then fails its gate above, do not play it. Those lines, from the run that
+  carries your final `--moves`, replace the `chip-window <name>:` lines: follow
+  them with the same table. If it passes, ignore them.
+- No free hit in two consecutive gameweeks.
+
+### Same week as a wildcard, or a free hit that is not expiring
+The block does not cover these two chips. The chip that loses more blend EP by
+moving takes the week.
+
+**Both could be played now.** This applies when the best plan without a chip
+(your final `--moves` for a week with no chip, run without `--chip`) prints
+`play now` for a Triple Captain or Bench Boost, and a wildcard or such a free
+hit passes its 6.0 gate this gameweek.
+1. Triple Captain or Bench Boost loss: its GW N reading minus its highest
+   later reading, both blend, from its column in the `chip-window` table (rows
+   start with the gameweek; 0 when no later row is left). For a far week take
+   the figure in square brackets. Read both from the run without a chip. When
+   the rival is a wildcard, read the later weeks from the wildcard's run
+   instead, because that is the squad you would then hold.
+2. Wildcard loss: the points on the `GW<N> XI <formation> <points>:` line of
+   its run, minus the same figure of the run without a chip after taking off
+   4 for each of the `hits` on that run's `plan:` line. The figure already
+   counts the captain twice.
+3. Free hit loss: its GW N blend figure on the `chip freehit` line minus the
+   highest other blend figure on that line (0 when there is none).
+4. The larger loss takes the week: set `chip:` to that chip. A tie goes to the
+   Triple Captain or Bench Boost.
+5. Earmark the other in `chip_plan`, `status: provisional`: a Triple Captain
+   or Bench Boost for the week of its highest later reading, a free hit for
+   the week of its highest other figure, a wildcard for GW N+1. If another
+   chip holds that week, take the next best one, or for a wildcard the next
+   free one.
+6. Write both losses and the lines they came from in the proposal.
+
+**A later week.** When the week a `chip-window` line gives a Triple Captain or
+Bench Boost is already earmarked for a wildcard or such a free hit, the
+Triple Captain or Bench Boost keeps it, whether the line names a dated double,
+an expiring chip's best week or only a fallback. Move the wildcard or free hit
+to its next-best week that no other chip holds, `status: provisional`. The
+steps above settle it again if both could be played when that week comes.
 
 ## Output → data/decisions/gw{N}/squad-proposal.md
 Squad table (player, price, EP6), XI + formation, captain + vice, bench
@@ -203,8 +240,9 @@ the rationale + rejected alternatives, plus:
   squad ids plus every transfer-in id, from bootstrap. The finalizer passes it
   verbatim to `fpl flags --ids`.
 
-- Chip verdicts — every `chip-window <name>:` and `chip-window wins over …`
-  line of the final `objective` run, quoted verbatim.
+- Chip verdicts — every `chip-window <name>:`, `chip-window if the free hit
+  fails its gate, <name>:` and `chip-window wins over …` line of the final
+  `objective` run, quoted verbatim.
 - Provisional chip plan — one line naming the GW each unplayed chip whose
   window is open or next to open is earmarked for, within the windows in
   bootstrap's `chips` array: Triple Captain and Bench Boost from their
