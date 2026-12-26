@@ -26,6 +26,7 @@ from fpl.chip_window import (
 from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
+    EQUAL_WEIGHTS,
     HIT_GATE,
     HORIZON,
     LINKED_TOP,
@@ -47,6 +48,7 @@ from fpl.objective import (
     dead_bench,
     evaluate_plan,
     gains_text,
+    horizon_weights,
     legal_singles,
     linked_pairs,
     load_band_low,
@@ -382,6 +384,21 @@ def _total_text(gain: tuple[float, float], drop: float) -> str:
             f"adj blend {gain[0]:+.3f} prior {gain[1]:+.3f}")
 
 
+def _uneven_weights(gw: int, squad: list[int], blend: dict[int, Row]) -> dict[int, float]:
+    """Gameweek → week weight, empty when every gameweek left counts the same."""
+    found = {gw + k: weight for k, weight in enumerate(horizon_weights(squad, blend)) if weight}
+    return {} if set(found.values()) <= set(EQUAL_WEIGHTS) else found
+
+
+def _weight_lines(gw: int, squad: list[int], blend: dict[int, Row]):
+    weights = _uneven_weights(gw, squad, blend)
+    if weights:
+        shown = ", ".join(f"GW{week} {weight:.3f}" for week, weight in weights.items())
+        yield (f"week weights: {shown} (sum {len(weights)}) — every gain, bar check, drop and "
+               f"bench charge over the horizon is weighed; the XI, captain, bench, free hit and "
+               f"chip readings of one gameweek are not")
+
+
 def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
            args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
            band: BandLow, plans: plan_search.PlanReading | None):
@@ -389,6 +406,7 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {base.squad_path}"
            f"{_state_note(base)}")
+    yield from _weight_lines(gw, squad, blend)
     yield money.basis_line
     yield from _bar_lines(bar, market.free_transfers)
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
@@ -671,8 +689,11 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
     market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
     plain, banded = _captains(list(report.squad_after), blend, band)
+    weights = _uneven_weights(gw, squad, blend)
     return {
         "gw": gw,
+        **({"week_weights": {str(week): round(weight, 6) for week, weight in weights.items()}}
+           if weights else {}),
         "squad_from": str(base.squad_path),
         "state_from": str(base.path),
         "sell_basis": market.sell_basis,

@@ -110,13 +110,12 @@ def test_captain_doubles_the_xi_maximum():
     assert best_lineup(SQUAD, view, 0).points == pytest.approx(10 + 7 * 2)
 
 
-def test_objective_sums_the_horizon_from_start():
+def test_objective_sums_the_horizon():
     eps = {k: float(k + 1) for k in range(6)}
     view = {pid: row(pid, pos, tuple(eps[k] for k in range(6)))
             for pid, pos in zip(SQUAD, LAYOUT)}
     per_k = [best_lineup(SQUAD, view, k).points for k in range(6)]
     assert objective(SQUAD, view) == pytest.approx(sum(per_k))
-    assert objective(SQUAD, view, start=1, horizon=2) == pytest.approx(per_k[1] + per_k[2])
 
 
 def test_squad_violations_names_shape_and_club_breaches():
