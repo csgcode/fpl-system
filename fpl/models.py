@@ -356,9 +356,21 @@ class Pick(_FrozenModel):
     is_vice_captain: bool = False
 
 
+class PicksHistory(_FrozenModel):
+    """The account's event totals beside its picks. `points` is before
+    `event_transfers_cost`; `bank` is what was left after the transfers."""
+
+    points: int | None = None
+    points_on_bench: int | None = None
+    event_transfers: int | None = None
+    event_transfers_cost: int | None = None
+    bank: int | None = None
+
+
 class EventPicks(_FrozenModel):
     active_chip: str | None = None
     picks: tuple[Pick, ...] = ()
+    entry_history: PicksHistory | None = None
 
 
 class MyTeamPick(_FrozenModel):

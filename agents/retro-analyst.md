@@ -30,7 +30,7 @@ Call 1 — one message holding two tool uses, sent together:
     uv run python -m fpl entry-history --gw N --team-id <id>
     uv run python -m fpl corrections --gw N --round M
     grep -n '^def \|^class \|^[A-Z][A-Z0-9_]* = ' fpl/ep.py
-    [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses| +[0-9]+ (XI|bench))'
+    [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro --no-transfers | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses| +[0-9]+ (XI|bench))'
     [ -f data/late/decisions/gwM/late.md ] && sed -n '1,6p;/^## Rows changed/,/^## Printouts/p;/^## Lineup/,$p' data/late/decisions/gwM/late.md; grep 'data/late/decisions/gwM/plan.json' data/executor/gwM/runs.jsonl | grep -c '"command": "set-lineup".*"outcome": "\(applied\|already-applied\)"'
 
 (b) Read data/decisions/gwM/final.md.
@@ -106,6 +106,20 @@ aggregate block, but never base an attribution or a correction on transfer
 counts. The `condition …` and `decision:` lines are the same: monitoring for
 the transfer-bar study (`fpl conditions`), never a basis for a correction.
 
+The `transfers (…)` block, up to its `verdict:` line, judges our transfers.
+For each gameweek it prints the moves made and, beside them, the moves the
+decision weighed and did not make: points bought less sold over six rounds
+(`k/6` while the window is open), what was predicted, and `worse`, the share
+of affordable random swaps for the same squad place that scored less. 50% is
+chance. The first figure draws from all players, so it flatters every regular;
+judge on the second, likely starters only. A few moves prove nothing: while the
+verdict says `NOT told apart from chance`, never write that a transfer, or our
+transfers, showed skill or were a mistake, and never raise a correction from
+this block. `[recorded]` moves come from the squad proposal's own list;
+`[recomputed]` ones were worked out again from the files of that decision.
+A warning about an earlier gameweek's missing file was reported when it was
+new; do not repeat it.
+
 The uncertainty tag changed meaning from GW7: before, minutes risk bound to
 `p_start`; from GW7, rate risk only. Tier aggregates that pool rounds from
 both sides of GW7 are not comparable — draw no tier conclusion from them, and
@@ -126,6 +140,13 @@ correction.
 decision commit` or `changed after predictions lock` warning means files on
 disk were changed after the decision; state it once in Findings and never
 attribute a miss to it.
+
+`squad XI … actual` and `bench stranded` follow FPL's rules: automatic
+substitutions, vice-captain, Triple Captain and Bench Boost. The `auto-subs:`
+line names what changed and compares both with FPL's own round points and
+bench; `DIFFERS` means the fielded team was not the one in the ledger, or a
+`gap:` when it was. FPL's round points leave out the cost of extra transfers,
+printed as `less <n> for transfers`.
 
 The squad section is built from final.md's `picks:` block. Compare it with
 the `picks` output (ids, captain, vice). If they differ, say so: the ledger's
@@ -204,10 +225,11 @@ Caps are hard limits. Sections in this exact order with these exact headers.
 | Section | Content | Cap |
 |---|---|---|
 | `# GWM Retro` | title | 1 line |
-| `## Squad` | calibrate's `squad XI`, `captain`, `squad rows` and `squad misses` lines pasted verbatim in one fence. Then at most 3 lines: rank move and team-value delta from entry-history, and whether `picks` matches the fielded record (the late final.md when its plan was applied, else final.md) (ids, captain, vice) | fence + 3 lines |
+| `## Squad` | calibrate's `squad XI`, `captain`, `squad rows`, `squad misses` and `auto-subs` lines pasted verbatim in one fence. Then at most 3 lines: rank move and team-value delta from entry-history, and whether `picks` matches the fielded record (the late final.md when its plan was applied, else final.md) (ids, captain, vice) | fence + 3 lines |
 | `## Late pass` | Only when late.md exists. Verdict; whether the late plan was applied (the runs.jsonl count); the two `squad XI` lines (weekly ledger = early lineup, late ledger = fielded) and their difference in actual points; one line per changed row: early → late p_start, class, tier, started Y/N, minutes; one line per squad player with `start N` at early p_start ≥ 0.85 and no claim ("missed"), with the club's Coverage row. Ends with the running tally: gameweeks run, changes made, points gained, claims held / not held, misses. A change to the class or tier table is a correction addressed to L3 or L2 | ≤ 12 lines |
 | `## Misses` | table: id, name, pred, act, err, class, cause (one clause). Every player on the `squad misses` line first, then at most 5 pool rows. Class is one of the six | squad misses + 5 rows |
 | `## Captain and bench` | hindsight delta, stranded points, bench-order verdict | 4 lines |
+| `## Transfers` | calibrate's transfers block, from `transfers (` through `verdict:`, pasted verbatim in one fence. Then at most 2 lines: the windows that closed this round, and what the verdict says. Nothing beyond the verdict | fence + 2 lines |
 | `## Findings` | anything that fits nowhere else; every `gap:` line | 20 lines |
 | `## Corrections` | status table for prior corrections (C#, agent, status, evidence), then new rules: `**C<n> — A<k> (<agent>): <imperative rule>.** <one evidence sentence>`. A correction to the EP arithmetic — a coefficient, anchor, blend constant or points value — targets the code instead: ``**C<n> — CODE (fpl/ep.py `<function>`): <rule>.** Premise: <one sentence stating what <function> does now>. <one evidence sentence>``; the orchestrator escalates it to the user, who ships it as a code change with tests (docs/ep-model.md §5) before the next cycle — until then it stays in `## Carried into GWN`. An earlier A3 correction that is arithmetic in substance is retired in the status table (`moved to C<new>`) and re-issued as a CODE correction. A3 is never asked to emulate arithmetic through inputs. Numbering continues from the last prior C | as needed |
 | `## Running calibration stats` | calibrate's aggregate block, from `group` through `cumulative` (contiguous), pasted verbatim in a fence; add team-value delta this GW and cumulative | verbatim + 2 lines |

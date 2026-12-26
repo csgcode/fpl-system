@@ -16,6 +16,7 @@ from tests.factories import (
     bootstrap_payload,
     event_live_payload,
     event_payload,
+    event_picks_payload,
     live_element_payload,
     player_payload,
 )
@@ -509,3 +510,55 @@ def test_calibrate_refuses_a_lock_id_missing_on_disk(tmp_path, capsys):
 
     err = capsys.readouterr().err
     assert "player id 1 " in err and "--predictions-from worktree" in err
+
+
+# --- the account's own record -----------------------------------------------
+
+
+def setup_account_round(tmp_path, *, points):
+    """Round 1 with a team id on record and the account's picks snapshot."""
+    data_root, gateway, argv = setup_round(tmp_path)
+    final = tmp_path / "decisions" / "gw1" / "final.md"
+    final.write_text(final.read_text(encoding="utf-8").replace("team_id: null", "team_id: 77"),
+                     encoding="utf-8")
+    payload = event_picks_payload()
+    payload["entry_history"] |= {"points": points, "points_on_bench": 9,
+                                 "event_transfers_cost": 4}
+    SnapshotStore(data_root).save(2, "picks-77-e1", payload, "seed://test")
+    return data_root, gateway, argv
+
+
+def account_line(out):
+    return next(line for line in out.splitlines() if line.startswith("auto-subs:"))
+
+
+def test_the_squad_total_is_checked_against_fpls_own(tmp_path, capsys):
+    data_root, gateway, argv = setup_account_round(tmp_path, points=22)
+    assert run(argv, data_root, gateway) == 0
+    assert account_line(capsys.readouterr().out) == (
+        "auto-subs: none; armband: P1; FPL: 22, bench 9, less 4 for transfers — matches")
+    assert ledger(tmp_path)["squad"]["account"] == {
+        "points": 22, "bench": 9, "transfer_cost": 4}
+
+
+def test_a_total_that_differs_from_fpls_is_said(tmp_path, capsys):
+    data_root, gateway, argv = setup_account_round(tmp_path, points=30)
+    assert run(argv, data_root, gateway) == 0
+    assert "FPL: 30, bench 9, less 4 for transfers — DIFFERS" in account_line(
+        capsys.readouterr().out)
+
+
+def test_the_transfers_block_is_printed_and_can_be_left_out(tmp_path, capsys):
+    data_root, gateway, argv = setup_account_round(tmp_path, points=22)
+    assert run(argv, data_root, gateway) == 0
+    assert "NOT told apart from chance" in capsys.readouterr().out
+    assert ledger(tmp_path)["transfers"]["round"] == 1
+    assert run([*argv, "--no-transfers"], data_root, gateway) == 0
+    assert "transfers (" not in capsys.readouterr().out
+    assert ledger(tmp_path)["transfers"] is None
+
+
+def test_without_a_team_id_there_is_no_block(tmp_path, capsys):
+    data_root, gateway, argv = setup_round(tmp_path)
+    assert run(argv, data_root, gateway) == 0
+    assert "transfers (" not in capsys.readouterr().out
