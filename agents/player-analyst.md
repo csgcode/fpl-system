@@ -159,6 +159,31 @@ Availability rules — the news line sets hard limits:
 - Unknown return date → 0 for GW N. Any later value is a guess: ramp it no
   faster than the dated returns you rated, and write "guess" in the notes. A
   research verdict replaces the guess.
+- Limits for injured and doubtful players, set from this season's start
+  rates. Apply them last, after every other rule, cap and correction. Use the
+  one row that fits the player's status and `back_gw` in this gameweek's
+  Call 1, whatever he was last gameweek; N is always this gameweek. Statuses
+  `a`, `s`, `u` and `n` have no limit here. When his status has changed, judge
+  the six values afresh: last gameweek's capped values are not evidence.
+
+  | Call 1 says | Gameweeks | Limit on `p_start_gw` |
+  |---|---|---|
+  | `i`, no date (`back_gw` empty or `stale`) | N+1 / N+2 / N+3 / N+4 / N+5 | at most 0.10 / 0.20 / 0.30 / 0.40 / 0.50 |
+  | `i`, dated (`back_gw` K, K* or `N=`, where K is N) | K / K+1 / K+2 | at most 0.40 / 0.50 / 0.65; no ceiling from K+3 |
+  | `d`, whatever the chance | all six | the value × 0.9 |
+
+  The rules above still hold: 0 for GW N where they say so (`N=` included)
+  and 0 before K. `back_gw` `?`: use the K you worked out from the news, or
+  the no-date row when you cannot. A ceiling is not a default: a player who
+  was not a regular before the injury goes well below it. Only a research
+  verdict that names the player lifts a ceiling or drops the × 0.9.
+- The × 0.9, step by step: set all six values as the other rules say (GW N at
+  most X/100), then multiply each once and round down to two decimals. GW N
+  ends at most 0.67 at 75%, 0.45 at 50% and 0.22 at 25%. Write the values
+  before the multiplier in the notes: `d x0.9 from 0.75/0.85/0.90/0.90/0.90/0.90`.
+  Whenever you revise such a row — next gameweek, on an `ep` rerun, in REOPEN
+  mode — start from those values, never from the multiplied ones. Once he is
+  no longer `d`, drop the × 0.9 and the note.
 
 Research files — `data/analysis/gwN/research-*.md` are optional evidence
 written for the user. Read only their title and Verdict (Call 2). When one
