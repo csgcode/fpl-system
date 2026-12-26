@@ -497,7 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
     objective = add(
         "objective",
         "score the squad and a transfer plan on the spec objective, blend and prior-only "
-        "(exit 1: --moves fails the transfer rule)",
+        "(exit 1: --moves fails the transfer rule and is not the plan of an open plan door)",
         cached=False,
     )
     objective_report.add_arguments(objective)
