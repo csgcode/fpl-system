@@ -166,6 +166,14 @@ def _load_rating_inputs(store: SnapshotStore, gw: int, priors_path: Path, analys
         raise ValueError(f"{exc}; {exc.hint}" if exc.hint else str(exc)) from None
 
 
+def _needs_rerating(saved: Sequence[FixturesDocument], *configs: ModelConfig) -> bool:
+    """Whether some saved fixtures.json was rated at another club half-life
+    than one of `configs`. A comparison then re-rates every round for both of
+    its sides, so that only the setting differs between them."""
+    return any(document.club_half_life_matches != config.club_half_life_matches
+               for document in saved for config in configs)
+
+
 def round_fixtures(data: RoundData, config: ModelConfig, *,
                    rerate: bool = False) -> FixturesDocument:
     """The fixtures.json the round is scored on: the saved one, or, with
@@ -951,8 +959,10 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         entries = gates.load_manifest(args.manifest)
         baseline = _recorded_baseline(args.gates_root)
         specs = [_entry_variant(entry, baseline) for entry in entries]
-        load_ratings = _rates_clubs(baseline) or any(spec.rerate for spec in specs)
-        rerate = _rates_clubs(baseline)
+        saved = [load_fixtures(args.analysis_root / f"gw{r}" / fixture_ratings.JSON_FILENAME)
+                 for r in rounds]
+        rerate = _needs_rerating(saved, baseline)
+        load_ratings = rerate or any(spec.rerate for spec in specs)
         if not args.force:
             _check_existing(args.gates_root, entries)
     else:
@@ -1169,14 +1179,6 @@ def _entry_variant(entry: ManifestEntry, config: ModelConfig) -> _EntryVariant:
                          parsed.rerate_fixtures)
 
 
-def _rates_clubs(*configs: ModelConfig) -> bool:
-    """Whether any of `configs` rates clubs in a way the saved fixtures.json
-    files do not hold. A comparison re-rates both of its sides when one side
-    needs it: against saved ratings on the other, the difference would mix
-    the setting with how rounds 3–5 were rated by hand."""
-    return any(config.club_half_life_matches is not None for config in configs)
-
-
 @dataclass(frozen=True)
 class _RecordContext:
     args: argparse.Namespace
@@ -1190,9 +1192,10 @@ def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], base: ModelCo
     """Each entry without a record, in manifest order, against `base`
     overlaid with the ship values of earlier passing model entries that the
     last combined record did not revert; then combined.json afresh. A
-    comparison re-rates the fixtures when its entry asks for it or either
-    config needs it (`_rates_clubs`)."""
+    comparison re-rates the fixtures when its entry asks for it or the
+    saved files were rated at another club half-life than either config's."""
     root, force = context.args.gates_root, context.args.force
+    saved = [d.fixtures for d in context.data]
     previous = gates.read_record(root, gates.COMBINED)
     reverted = set(previous.reverted or ()) if previous is not None else set()
     records: dict[str, GateRecord] = {}
@@ -1212,7 +1215,7 @@ def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], base: ModelCo
         spec = _entry_variant(entry, entry_base)
         report = _evaluate(scorer, entry_base, spec.fixed, spec.sweep, cv=spec.cv,
                            inputs_policy=spec.inputs_policy, gate_slice=spec.gate_slice,
-                           rerate=spec.rerate or _rates_clubs(entry_base))
+                           rerate=spec.rerate or _needs_rerating(saved, entry_base))
         document = _record(context, entry.name, entry.kind, entry.argv, report)
         gates.write_record(root, document, force=force)
         records[entry.name] = GateRecord.model_validate(document)
@@ -1222,13 +1225,12 @@ def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], base: ModelCo
     passes = [(entry.name, records[entry.name].ship_value or {}) for entry in entries
               if records[entry.name].kind == "model" and records[entry.name].verdict == "PASS"]
 
-
     def judge(config: ModelConfig) -> Comparison:
-        rerate = _rates_clubs(base, config)
+        rerate = _needs_rerating(saved, base, config)
         return compare(scorer.lines(base, rerate=rerate), scorer.lines(config, rerate=rerate))
 
     result = combine(base, passes, judge)
-    rerate = _rates_clubs(base, result.config)
+    rerate = _needs_rerating(saved, base, result.config)
     document = _combined_record(
         context, Scored("baseline", {}, base, scorer.lines(base, rerate=rerate)), result, rerate)
     gates.write_record(root, document, force=True, archive_unchanged=False)

@@ -952,6 +952,24 @@ def test_record_all_rerates_both_sides_of_every_comparison_that_needs_it(
     assert records["combined"]["data"]["fixtures"] == where
 
 
+def test_record_all_rerates_rounds_saved_at_another_half_life_than_the_baselines(
+        world, capsys, tmp_path):
+    """Once a half-life has shipped, later rounds are saved with it while the
+    recorded baseline still has none."""
+    _form_world(world)
+    path = world[2] / "gw4" / "fixtures.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "club_half_life_matches": 5}),
+                    encoding="utf-8")
+    gates_root = tmp_path / "gates"
+    manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []),
+                               ("k", "model", ["--set", "blend_k=300"]))
+    assert _run(world, "--manifest", str(manifest), "--record-all",
+                "--gates-root", str(gates_root)) == 0
+    assert "fixtures re-rated" in capsys.readouterr().out
+    for record in _records(gates_root, "baseline", "k", "combined").values():
+        assert record["data"]["fixtures"] == "re-rated"
+
+
 def test_record_all_refuses_a_club_half_life_entry_without_the_flag(world, capsys, tmp_path):
     manifest = _write_manifest(tmp_path / "manifest.toml", ("baseline", "model", []),
                                ("club", "model", ["--set", "club_half_life_matches=5"]))
