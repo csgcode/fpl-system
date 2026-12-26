@@ -67,7 +67,8 @@ analysis files but must form independent judgments.
    - MED: the verdict lines are missing or not quoted verbatim; a buy or sale
      justified by a week past GW N+5; a match with no gameweek given one.
    When `objective` prints a `chip freehit … verdict: expiring` line, the
-   proposal follows it unless a `chip-window wins over` line replaces it. When
+   proposal follows it unless a `chip-window wins over` line replaces it or a
+   wildcard wins the week as below. When
    that free hit is told to play now but fails its gate, the proposal follows
    the `chip-window if the free hit fails its gate, <name>:` lines.
    When a wildcard, or a free hit that is not expiring, passes its 6.0 gate in
