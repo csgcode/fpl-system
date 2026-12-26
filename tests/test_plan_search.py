@@ -752,8 +752,9 @@ def test_a_comparison_with_the_best_plan_names_the_longest_plan_searched():
             assert all(extent in line for line in told), told
     level = view_of(row(16, M, 5))
     lines = list(plan_lines(read_plans(SQUAD, [], market(), level, level), level))
-    assert lines[-2:] == [
+    assert lines[-3:] == [
         "recommended plan: none - no plan of up to 3 moves passes",
+        "plan door: CLOSED — no plan passes the plan rule",
         "plan rule: PASS — no transfer made, and no plan of up to 3 moves passes"]
 
 
@@ -762,3 +763,205 @@ def test_the_space_counts_every_same_shape_choice():
     # One move: 5×2 MID + 5×1 DEF. Two: C(5,2)×1 MID pairs + 10×5 mixed.
     assert search(view, free=1).space == 15
     assert search(view, free=2).space == 15 + 10 + 50
+
+
+# ------------------------------------------------------------- plan door
+
+
+def door_of(view, moves=None, *, free=2, **kw):
+    return read_plans(SQUAD, moves, market(free=free), view, view, **kw).door
+
+
+def door_line(view, moves=None, *, free=2, **kw):
+    lines = list(plan_lines(read_plans(SQUAD, moves, market(free=free), view, view, **kw), view))
+    found = [n for n, line in enumerate(lines) if line.startswith("plan door:")]
+    assert len(found) == 1
+    assert any(line.startswith("recommended plan:") for line in lines[:found[0]])
+    assert not any(line.startswith("plan rule:") for line in lines[:found[0]])
+    return lines[found[0]]
+
+
+FUNDED = [Move(8, 16), Move(15, 17)]
+
+
+def test_the_door_opens_for_a_robust_plan_only_the_per_move_verdict_refuses():
+    door = door_of(funding_view(9))
+    assert door.state == "OPEN"
+    assert door.plan.moves == tuple(FUNDED)
+    # MID 5 → 9 and the armband 6 → 9, then both buys at 90%.
+    assert door.plan.net == pytest.approx(6 * (4 + 3) - 3)
+    assert door.cut.net == pytest.approx(6 * (3.1 + 2.1) - 3, abs=0.05)
+    assert door.default.moves == () and door.default.net == 0
+    line = door_line(funding_view(9))
+    assert line.startswith("plan door: OPEN — --moves 8:16,15:17; ")
+    assert "FT next 1" in line and "doing nothing" in line and "FT next 3" in line
+
+
+def test_the_door_reads_the_same_whatever_moves_are_given():
+    view = funding_view(9)
+    bare = door_of(view)
+    for moves, same in ((FUNDED, True), ([Move(15, 17), Move(8, 16)], True), ([], False),
+                        ([Move(9, 16), Move(15, 17)], False), (None, None)):
+        found = door_of(view, moves)
+        assert found.given_is_plan is same
+        assert replace(found, given_is_plan=None) == bare
+        assert found.admits_given is (same is True)
+    assert "the moves given are this plan" in door_line(view, FUNDED)
+    assert "the moves given are NOT this plan" in door_line(view, [])
+
+
+def test_a_chain_or_a_longer_plan_to_the_same_squad_is_not_the_doors_plan():
+    view = {**funding_view(9), 18: row(18, M, 1, price=50)}
+    chain = [Move(8, 18), Move(18, 16), Move(15, 17)]
+    assert door_of(view, chain, free=3).given_is_plan is False
+
+
+def test_the_door_is_not_needed_when_the_plan_passes_todays_verdict():
+    view = view_of(row(16, M, 9))
+    assert door_line(view) == ("plan door: not needed — the recommended plan passes today's "
+                               "verdict")
+    assert not door_of(view, [Move(8, 16)]).admits_given
+
+
+def test_the_door_is_closed_when_no_plan_passes_or_the_search_stopped():
+    assert door_line(view_of(row(16, M, 5))) \
+        == "plan door: CLOSED — no plan passes the plan rule"
+    assert door_line(funding_view(9), free=0) \
+        == "plan door: CLOSED — no plan passes the plan rule"
+    assert door_line(funding_view(9), FUNDED, max_nodes=1) \
+        == "plan door: CLOSED — the search stopped before it was complete"
+
+
+def test_a_new_dead_bench_slot_closes_the_door():
+    view = view_of(row(16, M, 9, price=70), row(17, F, 1, price=30, p=0.2))
+    door = door_of(view)
+    assert door.state == "CLOSED" and door.reason == "it creates a dead bench slot (0 → 1)"
+    line = door_line(view)
+    assert "net +" in line and "under the cut" in line and "default doing nothing" in line
+
+
+def test_the_door_needs_the_margin_over_the_best_plan_todays_verdict_allows():
+    """The single P8 → P18 passes the verdict; the funded plan is 0.9 better."""
+    def view(ep):
+        return {**funding_view(9), 18: row(18, M, ep)}
+    door = door_of(view(8.8))
+    assert door.state == "CLOSED" and door.default.moves == (Move(8, 18),)
+    assert door.reason == "net +39.000 is less than 1.5 above the default's +38.100"
+    assert door_of(view(8.7)).state == "OPEN"
+
+
+def test_the_door_needs_the_plan_to_pass_its_own_parts_under_the_cut():
+    door = door_of(funding_view(6))
+    assert door.plan.net == pytest.approx(3.0)
+    assert door.state == "CLOSED"
+    assert door.reason.startswith("with bought EP cut 10% it fails the plan rule: gains +2.")
+
+
+def test_the_door_needs_the_margin_under_the_cut_too():
+    """At 90% the star is worth 5.6: the plan passes its bars by about 0.6."""
+    door = door_of(funding_view(5.6 / 0.9))
+    assert door.plan.net > 1.5 and 0 < door.cut.net < 1.5
+    assert door.state == "CLOSED"
+    assert "under the cut" in door.reason and "less than 1.5 above" in door.reason
+
+
+def test_the_door_needs_the_plan_near_the_best_one_under_the_cut():
+    """P13 → P16, paid for by P15 → P17, is 1.6 better than P12 → P19, but
+    rests on more bought EP: at 90% the single is ahead by over 0.5."""
+    view = view_of(row(16, F, 11.26, price=70), row(17, F, 1, price=30), row(19, M, 9),
+                   eps=[5, 1, 4, 4, 4, 4, 4, 5, 5, 5, 5, 0, 8, 5, 1])
+    sell = {**dict.fromkeys(SQUAD, 50), 14: 30}
+    door = read_plans(SQUAD, None, market(free=2, sell=sell), view, view).door
+    assert sides(door.plan) == ({13, 15}, {16, 17})
+    assert door.default.moves == (Move(12, 19),)
+    assert door.plan.net - door.default.net >= 1.5
+    assert door.state == "CLOSED" and "more than 0.5 below" in door.reason
+
+
+def test_a_search_that_stops_under_the_cut_closes_the_door(monkeypatch):
+    real, calls = search_plans, []
+
+    def second_stops(*args, **kw):
+        calls.append(args)
+        found = real(*args, **kw)
+        return replace(found, truncated=True, recommended=None) if len(calls) > 1 else found
+    monkeypatch.setattr(plan_search, "search_plans", second_stops)
+    door = door_of(funding_view(9))
+    assert len(calls) == 2
+    assert door.state == "CLOSED" and "search under the cut stopped" in door.reason
+
+
+def test_the_cut_takes_a_tenth_off_every_player_not_owned_and_nothing_else():
+    view = funding_view(9)
+    cut = plan_search.cut_view(view, SQUAD)
+    assert all(cut[pid] is view[pid] for pid in SQUAD)
+    assert cut[16].ep_gw == pytest.approx((8.1,) * 6)
+    assert replace(cut[16], ep_gw=view[16].ep_gw) == view[16]
+
+
+@pytest.mark.parametrize("seed", range(2000, 2040))
+def test_an_open_door_meets_every_condition_as_the_definition_reads(seed):
+    from fpl.objective import evaluate_plan, greedy_reference
+
+    blend, prior, owned, bar, band = random_case(seed)
+    kw = {"bar": bar, "band_low": band}
+    door = read_plans(SQUAD, None, owned, blend, prior, **kw).door
+    chosen = search_plans(SQUAD, owned, blend, prior, **kw).recommended
+    if chosen is None:
+        assert door.state == "CLOSED"
+        return
+    allowed = not evaluate_plan(SQUAD, chosen.moves, owned, blend, prior, **kw).verdict_reasons
+    assert (door.state == "not needed") == allowed
+    if allowed:
+        return
+    cuts = [plan_search.cut_view(view, SQUAD) for view in (blend, prior)]
+    before = Brute(SQUAD, owned, blend, prior, bar, band)
+    after = Brute(SQUAD, owned, *cuts, bar, band)
+
+    def net(brute, plan):
+        gain, _, bars = brute.score(plan)
+        return gain - bars
+    plans = [sides(p) for p in search_plans(SQUAD, owned, blend, prior, **kw).best.values()
+             if not evaluate_plan(SQUAD, p.moves, owned, blend, prior, **kw).verdict_reasons]
+    for tie_break in (True, False):
+        squad = set(SQUAD)
+        for step in greedy_reference(SQUAD, owned, blend, prior, tie_break=tie_break,
+                                     **kw)[:owned.free_transfers]:
+            squad = (squad - {step.move.out}) | {step.move.into}
+        plans.append((frozenset(set(SQUAD) - squad), frozenset(squad - set(SQUAD))))
+    mine = sides(chosen)
+    best, _ = after.run(tuple(range(1, min(3, owned.free_transfers) + 1)))
+    default, default_cut = (max([0.0] + [net(b, p) for p in plans]) for b in (before, after))
+    assert door.default.net == pytest.approx(default)
+    assert door.best_cut.net == pytest.approx(default_cut)
+    opens = (chosen.dead_after <= chosen.dead_before
+             and net(before, mine) >= default + 1.5 - 1e-9
+             and after.passes(mine)
+             and net(after, mine) >= max(net(after, p) for p in best.values()) - 0.5 - 1e-9
+             and net(after, mine) >= default_cut + 1.5 - 1e-9)
+    assert (door.state == "OPEN") == opens
+
+
+def test_switching_the_door_off_or_the_rule_on_prints_no_door(monkeypatch):
+    for name, value in (("PLAN_DOOR", False), ("PLAN_RULE_BINDING", True)):
+        with monkeypatch.context() as patch:
+            patch.setattr(plan_search, name, value)
+            reading = read_plans(SQUAD, FUNDED, market(free=2), funding_view(9), funding_view(9))
+            assert reading.door is None
+            assert not any("plan door" in line for line in plan_lines(reading, funding_view(9)))
+            assert plan_document(reading, funding_view(9))["door"] is None
+
+
+def test_the_document_carries_the_doors_figures():
+    view = funding_view(9)
+    door = plan_document(read_plans(SQUAD, FUNDED, market(free=2), view, view), view)["door"]
+    assert door["state"] == "OPEN" and door["given_is_plan"] is True
+    assert door["moves_arg"] == "8:16,15:17" and door["ft_next"] == 1
+    assert door["net"] == 39.0 and door["cut_net"] == pytest.approx(28.2, abs=0.05)
+    assert door["default"] == {"moves": [], "moves_arg": "none", "net": 0.0, "cut_net": 0.0,
+                               "ft_next": 3}
+    assert door["best_cut"] == {"moves_arg": "none", "net": 0.0}
+    closed = plan_document(read_plans(SQUAD, None, market(), view_of(), view_of()), view_of())
+    assert closed["door"] == {"state": "CLOSED", "reason": "no plan passes the plan rule",
+                              "given_is_plan": None, "moves_arg": None, "net": None,
+                              "cut_net": None, "ft_next": None, "default": None, "best_cut": None}

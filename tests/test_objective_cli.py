@@ -822,13 +822,12 @@ def test_the_plan_search_prints_one_line_per_number_of_transfers_and_a_plan(repo
         assert cell in lines[1], cell
     assert lines[2].startswith("  2 transfers: ")
     assert re.match(r"recommended plan: .* → P16 .* of up to 2 moves; --moves \d+:16$", lines[3])
-    assert len(lines) == 4
+    assert lines[4] == "plan door: not needed — the recommended plan passes today's verdict"
+    assert len(lines) == 5
 
 
 def test_the_recommended_moves_string_passes_the_plan_rule(repo, capsys):
-    run()
-    line = plan_lines_of(capsys.readouterr().out)[-1]
-    run("--moves", line.rpartition("--moves ")[2])
+    run("--moves", recommended_moves(capsys))
     assert plan_lines_of(capsys.readouterr().out)[-1].startswith("plan rule: PASS")
 
 
@@ -857,6 +856,7 @@ def test_no_free_transfer_recommends_nothing_and_a_hit_is_not_judged(repo, capsy
     lines = plan_lines_of(capsys.readouterr().out)
     assert lines == ["plan search: no free transfer held",
                      "recommended plan: none - no free transfer held",
+                     "plan door: CLOSED — no plan passes the plan rule",
                      "plan rule: not judged — the plan takes 1 hit, and the plan rule judges "
                      "free moves only"]
 
@@ -893,7 +893,57 @@ def test_json_carries_the_plan_search(repo, capsys):
 
 def recommended_moves(capsys, *extra) -> str:
     run(*extra)
-    return plan_lines_of(capsys.readouterr().out)[-1].rpartition("--moves ")[2]
+    line = next(line for line in plan_lines_of(capsys.readouterr().out)
+                if line.startswith("recommended plan:"))
+    return line.rpartition("--moves ")[2]
+
+
+FUNDED = ("--bank", "0", "--free-transfers", "2")
+
+
+@pytest.fixture
+def star(cheap):
+    """P16 is worth 9 a week, and only a forward's sale for P19 pays for him."""
+    path = cheap / "data" / "analysis" / f"gw{GW}" / "players-MID.json"
+    rows = json.loads(path.read_text())
+    for player in rows:
+        if player["id"] == 16:
+            player["ep_gw"] = [9.0] * 6
+    path.write_text(json.dumps(rows))
+    return cheap
+
+
+def test_the_open_door_turns_the_exit_code_not_the_verdict(star, capsys, monkeypatch):
+    moves = recommended_moves(capsys, *FUNDED)
+    assert run(*FUNDED, "--moves", moves) == 0
+    out = capsys.readouterr().out
+    lines = plan_lines_of(out)
+    door = next(line for line in lines if line.startswith("plan door:"))
+    assert door.startswith(f"plan door: OPEN — --moves {moves}; ")
+    assert door.endswith("; the moves given are this plan")
+    assert lines[-1].startswith("plan rule: PASS")
+    verdict = lines_of(out)["verdict"]
+    assert verdict.startswith("verdict: FAIL: ")
+    swapped = ",".join(reversed(moves.split(",")))
+    assert run(*FUNDED, "--moves", swapped) == 0
+    capsys.readouterr()
+    assert run(*FUNDED, "--moves", moves, "--format", "json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert document["verdict"] == "FAIL"
+    assert document["plan_search"]["door"]["state"] == "OPEN"
+    monkeypatch.setattr(plan_search, "PLAN_DOOR", False)
+    assert run(*FUNDED, "--moves", moves) == 1
+    shut = capsys.readouterr().out
+    assert "plan door" not in shut and lines_of(shut)["verdict"] == verdict
+
+
+def test_the_open_door_admits_no_other_plan(star, capsys):
+    moves = recommended_moves(capsys, *FUNDED)
+    sold = next(pair for pair in moves.split(",") if pair.endswith(":16"))
+    other = moves.replace(sold, "10:16" if sold != "10:16" else "9:16")
+    assert run(*FUNDED, "--moves", other) == 1
+    out = capsys.readouterr().out
+    assert "plan door: OPEN" in out and "the moves given are NOT this plan" in out
 
 
 def test_when_binding_the_plan_rule_is_the_verdict(repo, capsys, monkeypatch):
@@ -933,6 +983,7 @@ def test_when_binding_a_stopped_search_leaves_the_verdict_unless_a_part_beats_th
 @pytest.mark.parametrize("extra", [("--moves", "11:16", "--free-transfers", "0"),
                                    ("--moves", "11:16", "--chip", "wildcard")])
 def test_binding_leaves_hits_and_chips_to_their_own_gates(repo, capsys, monkeypatch, extra):
+    monkeypatch.setattr(plan_search, "PLAN_DOOR", False)
     code = run(*extra)
     before = capsys.readouterr().out
     monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)

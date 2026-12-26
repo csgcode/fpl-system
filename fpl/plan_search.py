@@ -33,7 +33,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 from fpl.models import Position
@@ -53,13 +53,22 @@ from fpl.objective import (
     apply_moves,
     best_lineup,
     dead_bench,
+    evaluate_plan,
     ft_next,
+    greedy_reference,
     pool,
 )
 from fpl.transfer_bar import FREE_COMBINED_FLOOR, TransferBar, _num
 
 # True makes the plan rule the verdict of a plan without a chip or a hit.
 PLAN_RULE_BINDING = False
+# True lets the recommended plan be made although the per-move verdict fails
+# it, when it meets every condition of `read_door`.
+PLAN_DOOR = True
+# Share taken off the EP of every player not owned, on both views.
+DOOR_CUT = 0.10
+# Least lead in net over the default, before and after the cut: one base bar.
+DOOR_MARGIN = 1.5
 RANK_BAND = 0.5
 MAX_MOVES = 3
 # Chance that a starter in week k of the horizon plays 0 minutes. Measured on
@@ -855,6 +864,159 @@ def _reason(best: Mapping[int, Plan], chosen: Plan | None, sizes: Sequence[int])
     return f"{gap} and the higher prior-only gain ({chosen.prior:+.3f} v {top.prior:+.3f})"
 
 
+# ------------------------------------------------------------- plan door
+
+OPEN = "OPEN"
+CLOSED = "CLOSED"
+NOT_NEEDED = "not needed"
+
+
+@dataclass(frozen=True)
+class Door:
+    """Whether the recommended plan may be made although the per-move verdict
+    fails it. `plan` is that plan and `cut` the same moves with bought EP
+    cut; `default` and `default_cut` are the best plan the verdict allows,
+    likewise; `best_cut` is the best of the default's candidates once their
+    EP is cut. All five are None when there is nothing to compare.
+    `given_is_plan`: the moves on the command line are `plan` (None: no moves
+    given, or no plan)."""
+
+    state: str
+    reason: str
+    plan: Plan | None = None
+    cut: Plan | None = None
+    default: Plan | None = None
+    default_cut: Plan | None = None
+    best_cut: Plan | None = None
+    given_is_plan: bool | None = None
+
+    @property
+    def admits_given(self) -> bool:
+        return self.state == OPEN and self.given_is_plan is True
+
+
+def cut_view(view: View, squad: Iterable[int]) -> dict[int, Row]:
+    """`view` with DOOR_CUT off the EP of every player not in `squad`."""
+    owned = set(squad)
+    return {pid: row if pid in owned else
+            replace(row, ep_gw=tuple(ep * (1 - DOOR_CUT) for ep in row.ep_gw))
+            for pid, row in view.items()}
+
+
+def _sides(squad: Iterable[int], after: Iterable[int]) -> tuple[_Outs, _Ins]:
+    before, now = set(squad), set(after)
+    return tuple(sorted(before - now)), tuple(sorted(now - before))
+
+
+def read_door(search: PlanSearch, squad: Sequence[int], moves: Sequence[Move] | None,
+              market: Market, blend: View, prior: View, *, bar: TransferBar | None = None,
+              band_low: BandLow = NO_BAND, max_nodes: int | None = None) -> Door:
+    """OPEN when the recommended plan of a complete search fails the per-move
+    verdict and
+    - creates no dead bench slot;
+    - has a net at least DOOR_MARGIN above the default's;
+    - with DOOR_CUT off every bought player's EP, still passes the plan rule,
+      within RANK_BAND of the best plan of a complete search on those EPs;
+    - and there has a net at least DOOR_MARGIN above the default's best.
+
+    The default is the best net among doing nothing, the free moves of the
+    two greedy references, and the plans of the search the verdict passes.
+    No search covers every plan the verdict allows, so it is a lower bound on
+    the best of them."""
+    if search.truncated:
+        return Door(CLOSED, "the search stopped before it was complete")
+    chosen = search.recommended
+    if chosen is None:
+        return Door(CLOSED, "no plan passes the plan rule")
+
+    def allowed(plan: Plan) -> bool:
+        return not evaluate_plan(squad, plan.moves, market, blend, prior, bar=bar,
+                                 band_low=band_low).verdict_reasons
+
+    if allowed(chosen):
+        return Door(NOT_NEEDED, "the recommended plan passes today's verdict")
+    candidates: list[tuple[_Outs, _Ins]] = [((), ())]
+    for tie_break in (True, False):
+        free = greedy_reference(squad, market, blend, prior, bar=bar, tie_break=tie_break,
+                                band_low=band_low)[:market.free_transfers]
+        after, _ = apply_moves(squad, [s.move for s in free], market, blend,
+                               buyable=pool(blend, prior))
+        candidates.append(_sides(squad, after))
+    candidates += [_sides(squad, plan.squad_after) for plan in search.best.values()
+                   if plan.moves != chosen.moves and allowed(plan)]
+    mine = _sides(squad, chosen.squad_after)
+    ids = {pid for _, ins in (*candidates, mine) for pid in ins}
+    cut_blend, cut_prior = cut_view(blend, squad), cut_view(prior, squad)
+    scorer, cut_scorer = (_Scorer(squad, market, *views, bar or TransferBar(), band_low, ids)
+                          for views in ((blend, prior), (cut_blend, cut_prior)))
+    default = max(candidates, key=lambda sides: scorer.score(*sides).net)
+    best_cut = cut_scorer.plan(*max(candidates, key=lambda sides: cut_scorer.score(*sides).net))
+    door = Door(CLOSED, "", chosen, cut_scorer.plan(*mine), scorer.plan(*default),
+                cut_scorer.plan(*default), best_cut,
+                None if moves is None else len(moves) == chosen.size
+                and (tuple(sorted(m.out for m in moves)),
+                     tuple(sorted(m.into for m in moves))) == mine)
+
+    def failing() -> str | None:
+        """The first condition that fails; the search under the cut runs only
+        when everything before it holds."""
+        plan, cut = door.plan, door.cut
+        if plan.dead_created:
+            return f"it creates a dead bench slot ({plan.dead_before} → {plan.dead_after})"
+        if plan.net < door.default.net + DOOR_MARGIN - _EPS:
+            return (f"net {plan.net:+.3f} is less than {DOOR_MARGIN} above the default's "
+                    f"{door.default.net:+.3f}")
+        grade = grade_plan(squad, chosen.moves, market, cut_blend, cut_prior, bar=bar,
+                           band_low=band_low)
+        if grade.passed:
+            search_cut = search_plans(squad, market, cut_blend, cut_prior, bar=bar,
+                                      band_low=band_low, max_nodes=max_nodes)
+            if search_cut.truncated:
+                return "the search under the cut stopped before it was complete"
+        else:
+            search_cut = replace(search, best={}, recommended=None)
+        broken = next(_rule_reasons(search_cut, grade, blend), None)
+        if broken:
+            return f"with bought EP cut {DOOR_CUT:.0%} it fails the plan rule: {broken}"
+        if cut.net < best_cut.net + DOOR_MARGIN - _EPS:
+            return (f"under the cut, net {cut.net:+.3f} is less than {DOOR_MARGIN} above the "
+                    f"{best_cut.net:+.3f} of the default's best")
+        return None
+
+    reason = failing()
+    return replace(door, state=CLOSED if reason else OPEN,
+                   reason=reason or "it meets every condition")
+
+
+def _door_line(door: Door, view: View) -> str:
+    if door.plan is None:
+        return f"plan door: {door.state} — {door.reason}"
+    head = f"--moves {door.plan.moves_arg}" if door.state == OPEN else door.reason
+    given = "" if door.state != OPEN or door.given_is_plan is None else (
+        f"; the moves given are {'' if door.given_is_plan else 'NOT '}this plan")
+    return (f"plan door: {door.state} — {head}; recommended plan net {door.plan.net:+.3f}, "
+            f"{door.cut.net:+.3f} under the cut (bought EP −{DOOR_CUT:.0%}), FT next "
+            f"{door.plan.ft_next}; default {_moves_text(door.default, view)} net "
+            f"{door.default.net:+.3f}, {door.default_cut.net:+.3f} under the cut (best there: "
+            f"{_moves_text(door.best_cut, view)} {door.best_cut.net:+.3f}), FT next "
+            f"{door.default.ft_next}{given}")
+
+
+def _door_dict(door: Door | None, view: View) -> dict | None:
+    if door is None:
+        return None
+    plan, default, best = door.plan, door.default, door.best_cut
+    return {
+        "state": door.state, "reason": door.reason, "given_is_plan": door.given_is_plan,
+        "moves_arg": plan and plan.moves_arg, "net": plan and round(plan.net, 3),
+        "cut_net": plan and round(door.cut.net, 3), "ft_next": plan and plan.ft_next,
+        "default": default and {
+            "moves": [_move_dict(m, view) for m in default.moves],
+            "moves_arg": default.moves_arg, "net": round(default.net, 3),
+            "cut_net": round(door.default_cut.net, 3), "ft_next": default.ft_next},
+        "best_cut": best and {"moves_arg": best.moves_arg, "net": round(best.net, 3)}}
+
+
 # --------------------------------------------------------------- report
 
 
@@ -870,6 +1032,7 @@ class PlanReading:
     grade: PlanGrade | None = None
     reasons: tuple[str, ...] | None = None
     hits: int = 0
+    door: Door | None = None
 
     @property
     def verdict(self) -> str | None:
@@ -883,22 +1046,25 @@ def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Marke
     plan passes when it passes `grade_plan` and its net is within RANK_BAND
     of the best passing plan's; making no transfer passes only when no plan
     does. A stopped search knows neither, so it can only fail a plan that
-    one of its own parts beats. A plan that uses a player twice fails."""
+    one of its own parts beats. A plan that uses a player twice fails.
+    `door` is None when PLAN_DOOR is off or the plan rule is the verdict."""
     search = search_plans(squad, market, blend, prior, bar=bar, band_low=band_low,
                           max_nodes=max_nodes)
     free = market.free_transfers
+    door = (read_door(search, squad, moves, market, blend, prior, bar=bar, band_low=band_low,
+                      max_nodes=max_nodes) if PLAN_DOOR and not PLAN_RULE_BINDING else None)
     if moves is None:
-        return PlanReading(search, free)
+        return PlanReading(search, free, door=door)
     hits = max(0, len(moves) - free)
     if hits:
-        return PlanReading(search, free, hits=hits)
+        return PlanReading(search, free, hits=hits, door=door)
     reused = reused_player(moves, blend)
     if reused:
-        return PlanReading(search, free, reasons=(reused,))
+        return PlanReading(search, free, reasons=(reused,), door=door)
     grade = grade_plan(squad, moves, market, blend, prior, bar=bar, band_low=band_low)
     reasons = tuple(_rule_reasons(search, grade, blend))
     return PlanReading(search, free, grade,
-                       None if search.truncated and not reasons else reasons)
+                       None if search.truncated and not reasons else reasons, door=door)
 
 
 def _rule_reasons(search: PlanSearch, grade: PlanGrade, view: View) -> Iterator[str]:
@@ -957,6 +1123,8 @@ def plan_lines(reading: PlanReading, view: View) -> Iterator[str]:
                f"--moves {chosen.moves_arg}")
         if chosen.moves != search.best[chosen.size].moves:
             yield f"  {_count(chosen.size, 'transfer')}: {_plan_text(chosen, view)}"
+    if reading.door is not None:
+        yield _door_line(reading.door, view)
     if reading.hits:
         yield (f"plan rule: not judged — the plan takes {reading.hits} hit"
                f"{'' if reading.hits == 1 else 's'}, and the plan rule judges free moves only")
@@ -992,7 +1160,7 @@ def plan_document(reading: PlanReading, view: View) -> dict:
         "best": [_plan_dict(plan, view) for _, plan in sorted(search.best.items())],
         "recommended": (None if search.recommended is None
                         else _plan_dict(search.recommended, view)),
-        "reason": search.reason,
+        "reason": search.reason, "door": _door_dict(reading.door, view),
         "graded": None if not judged else {
             "verdict": reading.verdict, "hits": reading.hits,
             "reasons": list(reading.reasons or ()),

@@ -97,7 +97,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
                         help="free transfers this deadline (default: the STATE's banked count)")
     parser.add_argument("--moves", type=_move_list,
                         help="the plan as OUT:IN id pairs, comma-separated, or 'none'; "
-                             "grades it (exit 1 on FAIL)")
+                             "grades it (exit 1 on FAIL, unless the plan door is open for it)")
     parser.add_argument("--chip", choices=TRANSFER_CHIPS)
     parser.add_argument("--top", type=int, default=10, help="single moves listed")
     parser.add_argument("--retro-root", type=Path, default=RETRO_ROOT,
@@ -158,6 +158,8 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
     if args.moves is None:
+        return 0
+    if plans is not None and plans.door is not None and plans.door.admits_given:
         return 0
     return 1 if report.verdict_reasons else 0
 
