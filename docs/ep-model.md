@@ -1720,6 +1720,10 @@ Two cautions when reading the measurement:
 - `objective`'s prior-only reading builds predictions at prior weight 1, so
   a form term would be 0 there by construction.
 
+No setting for player form is ready for the first look of the gate (§8), and
+none is entered. What exists is one printed reading for the player analyst.
+The rest of this section holds plans that have no code.
+
 ### The `role` reading
 
 `fpl players --role` prints two columns for the player analyst (`fpl/role.py`).
@@ -1773,11 +1777,15 @@ written here first, so that they are fixed before any test.
 
 It may enter the gate under these conditions:
 
-1. The code, switched off, and the manifest entry are committed together,
+1. No version of it has ever been scored on the results of any round. That is
+   what the basis `prior` requires (§8). At the time of writing the
+   repository holds no gate record, review or ledger that compares threat
+   with results. If one is made, this candidate cannot be `prior`.
+2. The code, switched off, and the manifest entry are committed together,
    after the first look has closed and between two gameweek cycles.
-2. The entry has `basis = "prior"`, `scored_from = 3` and `fresh_from = 19`,
+3. The entry has `basis = "prior"`, `scored_from = 3` and `fresh_from = 19`,
    so its first verdict comes at the second look, at the 5% level.
-3. Nobody compares it with results before that look, by hand included, and
+4. Nobody compares it with results before that look, by hand included, and
    its code does not change afterwards. A changed formula or value is a new
    candidate with `basis = "developed"`.
 
