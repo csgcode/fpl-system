@@ -1,0 +1,148 @@
+"""Which rounds the backtest may score a changed model on, and what each look
+judges.
+
+Rounds up to the last look are spent: anyone may use their results. Later
+ones are released to a changed model only by the next look, whose date is
+fixed. This module decides from the manifest and the records alone; it reads
+no results.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from fpl import gate_rules, gates
+from fpl.gates import ManifestEntry
+
+_FROZEN = ("kind", "argv", "basis", "scored_from", "fresh_from")
+
+
+@dataclass(frozen=True)
+class Terms:
+    """What a verdict is given on: see gate_rules.judge."""
+
+    kind: str
+    level: float
+    scored_rounds: tuple[int, ...]
+    fresh_rounds: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Due:
+    """A candidate to judge at this look: its `attempt`-th verdict."""
+
+    entry: ManifestEntry
+    terms: Terms
+    attempt: int
+
+
+def snapshot(entries: Sequence[ManifestEntry]) -> dict[str, dict[str, Any]]:
+    """The candidates of a look as its combined record keeps them, so the
+    next look can tell an entry that was already there from one added after
+    the rounds were seen."""
+    return {entry.name: _frozen(entry) for entry in entries if entry.is_candidate}
+
+
+def _frozen(entry: ManifestEntry) -> dict[str, Any]:
+    return entry.model_dump(mode="json", include=set(_FROZEN))
+
+
+def look_for(rounds: Sequence[int], last_look: int | None) -> int:
+    """The look a verdict run over `rounds` takes. Refuses any rounds but the
+    next look's: a verdict run when the numbers look good is not a test."""
+    look = gate_rules.next_look(last_look)
+    if look is None:
+        raise ValueError(f"the last look (after round {last_look}) is taken; "
+                         f"{gate_rules.RULES.version} gives no more verdicts this season")
+    expected = _span(gate_rules.RULES.first_round, look)
+    if list(rounds) != list(expected):
+        taken = "" if last_look is None else f"the look after round {last_look} is taken; "
+        raise ValueError(f"{taken}the next verdict run is the look after round {look}, over "
+                         f"--rounds {expected[0]}-{look}")
+    return look
+
+
+def unspent(rounds: Sequence[int], last_look: int | None) -> list[int]:
+    return [r for r in rounds if r > gate_rules.spent_through(last_look)]
+
+
+def due(entries: Sequence[ManifestEntry], root: Path,
+        look: int) -> tuple[list[Due], list[str]]:
+    """The candidates judged at `look`, in manifest order, and a line for
+    each one that is not. Refuses an entry changed since an earlier look, one
+    whose `fresh_from` claims rounds that were seen before it was added, and
+    more candidates than a look may judge."""
+    combined = gates.read_record(root, gates.COMBINED)
+    last = gates.last_look(root)
+    before = (combined.entries or {}) if last is not None else {}
+    reverted = set(combined.reverted or ()) if last is not None else set()
+    judged: list[Due] = []
+    notes: list[str] = []
+    for entry in entries:
+        if not entry.is_candidate:
+            continue
+        name = entry.name
+        if name in before and before[name] != _frozen(entry):
+            raise ValueError(f"manifest entry {name} changed since the look after round {last}; "
+                             "a changed value is a new candidate and needs a new name")
+        if name not in before and entry.fresh_from <= gate_rules.spent_through(last):
+            raise ValueError(f"manifest entry {name} was added after round {last}'s look, so "
+                             f"its fresh_from must be {last + 1}, not {entry.fresh_from}")
+        if entry.fresh_from > look:
+            notes.append(f"{name}: waits for a later look (fresh from round {entry.fresh_from})")
+            continue
+        verdicts = [(earlier, record) for earlier in gate_rules.RULES.looks if earlier < look
+                    if (record := gates.read_record(root, gates.look_name(name, earlier)))]
+        if name not in reverted and any(r.verdict == gate_rules.PASS for _, r in verdicts):
+            notes.append(f"{name}: passed at an earlier look — part of the baseline")
+            continue
+        attempt = len(verdicts) + 1
+        level = gate_rules.level_at(entry.basis, attempt)
+        if level is None:
+            notes.append(f"{name}: no verdict left this season")
+            continue
+        scored = _span(entry.scored_from, look)
+        fresh = _span(verdicts[-1][0] + 1 if verdicts else entry.fresh_from, look)
+        if (entry.basis == "developed"
+                and len(scored) < gate_rules.RULES.min_developed_rounds):
+            notes.append(f"{name}: waits for {gate_rules.RULES.min_developed_rounds} scored "
+                         f"rounds, has {len(scored)}")
+            continue
+        judged.append(Due(entry, Terms(entry.kind, level, scored, fresh), attempt))
+    most = gate_rules.RULES.max_candidates
+    if len(judged) > most:
+        raise ValueError(f"{len(judged)} candidates are due at the look after round {look} "
+                         f"({', '.join(d.entry.name for d in judged)}); a look judges at most "
+                         f"{most}")
+    return judged, notes
+
+
+def combined_terms(passes: Collection[Due]) -> Terms:
+    """The terms the passing candidates are judged together on: the rounds
+    every one of them was scored on, at the ordinary level."""
+    look = next(iter(passes)).terms.scored_rounds[-1]
+    kinds = {d.terms.kind for d in passes}
+    return Terms("level" if "level" in kinds else "model", gate_rules.RULES.level,
+                 _span(max(d.terms.scored_rounds[0] for d in passes), look),
+                 _span(max(min(d.terms.fresh_rounds[0] for d in passes),
+                           max(d.terms.scored_rounds[0] for d in passes)), look))
+
+
+def blind_settings(entries: Sequence[ManifestEntry], root: Path,
+                   settings: Mapping[str, Collection[str]]) -> dict[str, str]:
+    """The settings no one may score before their candidate's first verdict,
+    with the candidate's name. `settings` gives each entry's settings. A
+    developed candidate is exempt: it is judged only on rounds after its
+    commit, so its past results spoil nothing."""
+    return {setting: entry.name for entry in entries
+            if entry.is_candidate and entry.basis != "developed"
+            and not any(gates.record_path(root, gates.look_name(entry.name, look)).exists()
+                        for look in gate_rules.RULES.looks)
+            for setting in settings[entry.name]}
+
+
+def _span(first: int, last: int) -> tuple[int, ...]:
+    return tuple(range(first, last + 1))

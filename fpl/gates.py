@@ -26,10 +26,13 @@ from pydantic import (
     model_validator,
 )
 
+from fpl import gate_rules
 from fpl.ep import ModelConfig, digest_off_values
 from fpl.store import ARCHIVE_STAMP_FORMAT
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+# Records written before the rules had a name: judged on absolute error.
+OLD_RULES = "mae-5"
 GATES_ROOT = Path("data/model/gates")
 EP_MODEL_DOC = Path("docs/ep-model.md")
 MANIFEST = "manifest.toml"
@@ -42,8 +45,9 @@ BLOCK_END = "<!-- gates:end -->"
 NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
 RESERVED_NAMES = frozenset({COMBINED, "manifest"})
 
-Kind = Literal["model", "policy", "calibration", "persistence", "combined"]
-EntryKind = Literal["model", "policy", "calibration", "persistence"]
+Kind = Literal["model", "level", "info", "policy", "calibration", "persistence", "combined"]
+EntryKind = Literal["model", "level", "info", "policy", "calibration"]
+Basis = Literal[gate_rules.BASES]  # type: ignore[valid-type]
 
 
 def signed(value: float, digits: int) -> str:
@@ -66,7 +70,7 @@ def overrides_text(overrides: Mapping[str, Any]) -> str:
 class GateRecord(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    schema_version: Literal[1, 2]
+    schema_version: Literal[1, 2, 3]
     name: str = Field(pattern=NAME_PATTERN)
     kind: Kind
     argv: tuple[str, ...]
@@ -79,7 +83,7 @@ class GateRecord(BaseModel):
     picks: dict[str, dict[str, Any]] | None
     ship_value: dict[str, Any] | None
     comparison: dict[str, Any] | None
-    verdict: Literal["PASS", "FAIL"] | None
+    verdict: Literal["PASS", "NOT SHOWN", "FAIL"] | None
     reasons: tuple[str, ...]
     recorded_at: str
     baseline: dict[str, Any] | None = None
@@ -90,6 +94,40 @@ class GateRecord(BaseModel):
     reverted: tuple[str, ...] | None = None
     significant: bool | None = None
     predictions_commits: dict[str, str | None] | None = None
+    rules: dict[str, str] | None = None
+    entry: str | None = None
+    look: int | None = None
+    level: float | None = None
+    attempt: int | None = None
+    basis: Basis | None = None
+    scored_rounds: tuple[int, ...] | None = None
+    fresh_rounds: tuple[int, ...] | None = None
+    entries: dict[str, dict[str, Any]] | None = None
+
+    @property
+    def rules_version(self) -> str:
+        return OLD_RULES if self.rules is None else self.rules["version"]
+
+    @model_validator(mode="after")
+    def _names_its_rules(self) -> GateRecord:
+        """From version 3 a record names the rules and the look it was made
+        under; an earlier one never does, which is how it is known to be old."""
+        if self.schema_version < 3:
+            if self.rules is not None:
+                raise ValueError("a record before version 3 carries no rules")
+            return self
+        if self.kind == "persistence":
+            return self
+        if self.rules is None or set(self.rules) != {"version", "digest"}:
+            raise ValueError("a version 3 record needs rules {version, digest}")
+        if self.look is None:
+            raise ValueError("a version 3 record needs the look it was made at")
+        if self.kind in gate_rules.KINDS and self.verdict is not None:
+            missing = [name for name in ("entry", "level", "attempt", "basis", "scored_rounds",
+                                         "fresh_rounds") if getattr(self, name) is None]
+            if missing:
+                raise ValueError(f"a verdict needs {', '.join(missing)}")
+        return self
 
     @model_validator(mode="after")
     def _fields_match_kind(self) -> GateRecord:
@@ -121,11 +159,58 @@ class GateRecord(BaseModel):
 
 
 class ManifestEntry(BaseModel):
+    """One line of the manifest. A `model` or `level` entry is a candidate:
+    one setting at a fixed value, how that value was chosen (`basis`), the
+    first round it is scored on and the first whose outcomes nobody had used
+    when it was committed. A `retired` entry gives the reason it is no longer
+    run; its old records stay."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(pattern=NAME_PATTERN)
     kind: EntryKind
     argv: tuple[str, ...]
+    basis: Basis | None = None
+    scored_from: int | None = None
+    fresh_from: int | None = None
+    label: str | None = None
+    retired: str | None = None
+
+    @property
+    def is_candidate(self) -> bool:
+        return (self.retired is None and self.name != BASELINE
+                and self.kind in gate_rules.KINDS)
+
+    @model_validator(mode="after")
+    def _fits_the_rules(self) -> ManifestEntry:
+        if self.retired is not None:
+            if not self.retired.strip():
+                raise ValueError(f"{self.name}: a retired entry needs a reason")
+            return self
+        plan = (self.basis, self.scored_from, self.fresh_from)
+        if not self.is_candidate:
+            if self.kind == "policy":
+                raise ValueError(f"{self.name}: the rules give no verdict to a policy test; "
+                                 "mark it retired")
+            if plan != (None, None, None):
+                raise ValueError(f"{self.name}: only a candidate takes basis, scored_from and "
+                                 "fresh_from")
+            return self
+        if None in plan:
+            raise ValueError(f"{self.name}: a candidate needs basis, scored_from and fresh_from")
+        rules = gate_rules.RULES
+        starts = [last + 1 for last in (rules.spent_before_first_look, *rules.looks[:-1])]
+        if self.fresh_from not in starts:
+            raise ValueError(f"{self.name}: fresh_from {self.fresh_from} is not the first round "
+                             f"after a look; expected one of {', '.join(map(str, starts))}")
+        if self.kind == "level" and self.basis != "developed":
+            raise ValueError(f"{self.name}: a level correction's size comes from past outcomes, "
+                             "so its basis is developed")
+        expected = self.fresh_from if self.basis == "developed" else rules.first_round
+        if self.scored_from != expected:
+            raise ValueError(f"{self.name}: a {self.basis} candidate is scored from round "
+                             f"{expected}, not {self.scored_from}")
+        return self
 
 
 class _Manifest(BaseModel):
@@ -140,6 +225,18 @@ def check_name(name: str) -> str:
     if name in RESERVED_NAMES:
         raise ValueError(f"gate name {name!r} is reserved")
     return name
+
+
+def look_name(entry: str, look: int) -> str:
+    """A record's name: each look writes its own file, so none is replaced."""
+    return f"{entry}-gw{look}"
+
+
+def last_look(root: Path) -> int | None:
+    """The last look taken under named rules. `combined` is written last, so a
+    run that stopped halfway has not used the look up."""
+    record = read_record(root, COMBINED)
+    return None if record is None or record.rules is None else record.look
 
 
 def record_path(root: Path, name: str) -> Path:
@@ -163,7 +260,7 @@ def load_records(root: Path) -> list[GateRecord]:
     order = ({entry.name: i for i, entry in enumerate(load_manifest(manifest))}
              if manifest.is_file() else {})
     return sorted(records, key=lambda record: (record.kind == "combined",
-                                               order.get(record.name, len(order)),
+                                               order.get(record.entry or record.name, len(order)),
                                                record.recorded_at, record.name))
 
 
@@ -326,6 +423,9 @@ def production_config(combined: GateRecord, overrides: Sequence[Override]) -> Mo
     of a setting the gates now ship at another value — the gate result and
     the override disagree, and only the user can say which stands."""
     ship = combined.ship_value or {}
+    if ship and combined.rules is None:
+        raise ValueError(f"combined.json ships {overrides_text(ship)} on a verdict under the old "
+                         f"rules ({OLD_RULES}), which switches nothing on")
     for o in overrides:
         if o.field in ship and ship[o.field] != o.config_value:
             raise ValueError(
@@ -403,7 +503,38 @@ def _ship_cell(record: GateRecord) -> str:
     return ship or "—"
 
 
+def reading_text(c: Mapping[str, Any]) -> str:
+    """The squared-error figures of a comparison under named rules."""
+    reading = c["reading"]
+    fresh = c.get("fresh")
+    text = (f"ΔMSE {_stat_text(reading['all_players'], reading['level'])}, "
+            f"top {gate_rules.RULES.top_n} {_optional_signed(reading['top']['mean'], 4)}")
+    if fresh is not None:
+        text += f", fresh rounds {_optional_signed(fresh['mean'], 4)}"
+    return (f"{text}, level control {_stat_text(reading['control'], reading['level'])}, "
+            f"level part {signed(reading['level_part'], 4)}")
+
+
+def _stat_text(stat: Mapping[str, Any], level: float) -> str:
+    if stat["upper"] is None:
+        return f"{signed(stat['mean'], 4)} [no interval]"
+    return f"{signed(stat['mean'], 4)} [upper {signed(stat['upper'], 4)} at {100 * level:g}%]"
+
+
+def _new_headline(record: GateRecord) -> str:
+    c = record.comparison
+    setting = overrides_text(record.ship_value or {}) or "baseline"
+    result = record.verdict or "information"
+    if record.verdict == gate_rules.PASS and record.kind == "level":
+        result = "PASS (level correction)"
+    wins, rounds = c["round_wins"]
+    return (f"{record.name}: {result} {setting} — {reading_text(c)}; ΔMAE "
+            f"{signed(c['delta_mae'], 4)}, wins {wins}/{rounds} (absolute error, not judged)")
+
+
 def _headline(record: GateRecord) -> str:
+    if record.rules is not None and "reading" in (record.comparison or {}):
+        return _new_headline(record)
     c = _gate_comparison(record)
     if record.kind == "calibration":
         return f"{record.name}: calibration — {_p4_text(record)}"
@@ -430,6 +561,19 @@ def _headline(record: GateRecord) -> str:
 
 
 def _status(record: GateRecord, reverted: set[str]) -> str:
+    if record.rules is None and record.verdict is not None:
+        if record.verdict == gate_rules.PASS:
+            return f"old rules ({OLD_RULES}): passed, which switches nothing on"
+        return f"old rules ({OLD_RULES}): {_old_status(record, reverted)}"
+    if record.kind == "info":
+        return ": ".join(["for information, no verdict", *record.reasons])
+    if record.verdict == gate_rules.NOT_SHOWN:
+        return ("not switched on, not proved on these rounds: "
+                + "; ".join(_reason_text(reason) for reason in record.reasons))
+    return _old_status(record, reverted)
+
+
+def _old_status(record: GateRecord, reverted: set[str]) -> str:
     if record.kind == "combined":
         shipped = overrides_text(record.ship_value or {}) or "baseline"
         return f"shipped_config {shipped}; reverted {', '.join(record.reverted or ()) or 'none'}"
@@ -445,7 +589,7 @@ def _status(record: GateRecord, reverted: set[str]) -> str:
         return "rejected: " + "; ".join(_reason_text(reason) for reason in record.reasons)
     if record.kind == "policy":
         return "passed (a policy never ships)"
-    if record.name in reverted:
+    if (record.entry or record.name) in reverted:
         return "reverted: dropped from combined"
     return "shipped"
 
@@ -537,28 +681,71 @@ def _plain(value: float, digits: int) -> str:
 
 RENDER_HEADER = ("Gate", "Kind", "Rounds", "Grid", "Ship value", "ΔMAE", "CI", "Bias", "Wins",
                  "Verdict", "Reasons")
+NEW_HEADER = ("Gate", "Kind", "Basis", "Rounds", "Fresh", "Setting", "ΔMSE", "Top 50",
+              "Fresh rounds", "Level control", "ΔMAE", "Verdict", "Reasons")
+OVERRIDE_HEADER = ("Setting", "Date", "Reason")
 
 
 def render(records: Sequence[GateRecord], overrides: Sequence[Override] = ()) -> str:
-    """The markdown table kept between the gate markers, one row per record,
-    then one per user override."""
-    if not records and not overrides:
-        return ""
-    rows = [RENDER_HEADER, tuple("---" for _ in RENDER_HEADER)]
-    rows += [_render_row(record) for record in records]
-    rows += [_override_row(o) for o in overrides]
-    return "\n".join("| " + " | ".join(row) + " |" for row in rows)
+    """What stands between the gate markers: the records judged under the
+    named rules, the older ones under a heading that says so, and the
+    settings the user switched on. A part with no rows is left out."""
+    old = [r for r in records if r.rules is None]
+    new = [r for r in records if r.rules is not None]
+    parts = []
+    if new:
+        versions = ", ".join(dict.fromkeys(r.rules_version for r in new))
+        parts.append(f"Judged under the present rules (`{versions}`):\n\n"
+                     + _markdown(NEW_HEADER, map(_new_row, new)))
+    if old:
+        parts.append("Not judged under the present rules. A verdict here was given under the old "
+                     f"rules (`{OLD_RULES}`, absolute error) and switches no setting on:\n\n"
+                     + _markdown(RENDER_HEADER, map(_render_row, old)))
+    if overrides:
+        parts.append("Switched on by the user, not by a gate:\n\n" + _markdown(
+            OVERRIDE_HEADER,
+            ((_override_text(o), o.date.isoformat(), o.reason) for o in overrides)))
+    return "\n\n".join(parts)
 
 
-def _override_row(override: Override) -> tuple[str, ...]:
-    return ("user override", "override", "—", "—", _override_text(override), "—", "—", "—", "—",
-            f"user override {override.date.isoformat()}", override.reason)
+def _markdown(header: tuple[str, ...], rows: Iterable[tuple[str, ...]]) -> str:
+    table = [header, tuple("---" for _ in header), *rows]
+    return "\n".join("| " + " | ".join(row) + " |" for row in table)
+
+
+def _span(rounds: Sequence[int] | None) -> str:
+    if not rounds:
+        return "—"
+    return str(rounds[0]) if len(rounds) == 1 else f"{rounds[0]}-{rounds[-1]}"
+
+
+def _new_row(record: GateRecord) -> tuple[str, ...]:
+    c = record.comparison or {}
+    head = (record.name, record.kind, record.basis or "—",
+            _span(record.scored_rounds or record.rounds), _span(record.fresh_rounds))
+    setting = overrides_text(record.ship_value or {}) or "—"
+    if record.kind == "combined":
+        setting = _ship_cell(record)
+    reasons = [_reason_text(reason) for reason in record.reasons]
+    if record.kind == "combined" and record.reverted:
+        reasons.append("reverted: " + ", ".join(record.reverted))
+    if "reading" not in c:
+        if record.kind == "calibration":
+            reasons.append(_p4_skills(record))
+        elif record.kind != "combined":
+            reasons.append(f"reference: {_aggregate_text(record)}")
+        return (*head, setting, "—", "—", "—", "—", "—", record.verdict or "—",
+                "; ".join(reasons) or "—")
+    reading, fresh = c["reading"], c.get("fresh") or {"mean": None}
+    return (*head, setting, _stat_text(reading["all_players"], reading["level"]),
+            _optional_signed(reading["top"]["mean"], 4), _optional_signed(fresh["mean"], 4),
+            _stat_text(reading["control"], reading["level"]), signed(c["delta_mae"], 4),
+            record.verdict or "no verdict", "; ".join([*reasons, *c.get("notes", ())]) or "—")
 
 
 def _render_row(record: GateRecord) -> tuple[str, ...]:
     c = _gate_comparison(record)
-    rounds = record.rounds
-    span = str(rounds[0]) if len(rounds) == 1 else f"{rounds[0]}-{rounds[-1]}"
+    span = _span(record.rounds)
     grid = "; ".join(f"{key}=" + ",".join(value_text(v) for v in values)
                      for key, values in (record.grid or {}).items()) or "—"
     ship = _ship_cell(record)

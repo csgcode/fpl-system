@@ -79,9 +79,8 @@ Trafford's prior from Burnley, applied at Leeds, is that case.
 The normalisation is off (`SAVES_CLUB_NORMALISE = False`). The `saves-club`
 gate (data/model/gates/saves-club.json) found it made goalkeeper predictions
 slightly better, but the gain over all players was too small and too
-uncertain to ship. Only goalkeeper lines change, about one line in twelve, so
-the whole-model gain could reach the gate's −0.01 only if the goalkeepers'
-own error fell by about 0.12 points. The numbers are in the gate table in §8.
+uncertain to ship under the rules of the time (§8). The numbers are in the
+gate table in §8.
 While it is off, the `model` digest leaves the setting out, so players files
 keep the digest they had before the setting existed.
 
@@ -123,8 +122,8 @@ the league mean rather than from 90.
    DefCon, saves and yellow cards. Bonus per start, minutes per start and
    the minutes that set the blend weight (step 3) stay unweighted. No match
    is adjusted for its opponent.
-   - The half-life is a user override, not a gate pass: it failed its gate
-     on effect size only (§8, `data/model/gates/overrides.toml`).
+   - The half-life is a user override, not a gate pass: under the
+     old rules it failed its gate on effect size only (§8, `data/model/gates/overrides.toml`).
    - `recency` also tried dividing each match's xG and xA by how hard its
      opponent was to score against; that did not beat the plain rate.
    - `saves-adjust` tried the same opponent adjustment for a goalkeeper's
@@ -134,7 +133,7 @@ the league mean rather than from 90.
      ran with no half-life, so every match weighed 1, the weighted minutes
      equalled the raw minutes and the variant predicted exactly what the
      baseline did (ΔMAE 0 on every line). Now that a half-life ships it can
-     be tested, but it needs a fresh gate run.
+     be tested, and the first look of the gate judges it (§8).
    - The opponent ratings used to adjust a past match are round N's, from
      `fixtures.json`. By GW7 they already include that match at a weight of
      about 1/10: the match influences its own adjustment a little, but no
@@ -156,7 +155,7 @@ the league mean rather than from 90.
    from step 1. A player with no history gets `K_low`; a player with one full
    season (3420 minutes) gets about 540 when `K_low` is 100. The floor still
    applies. It cannot be set together with `blend_k_no_history`, which also
-   sets K for a player with no history. Its gate is due around GW19 (§8).
+   sets K for a player with no history. The first look of the gate judges it at 300 (§8).
 4. **League mean** — pooled from the past seasons of the position's players
    whose history `ep` reads, counting those with ≥ 900 prior minutes (≥ 8
    players needed). From the season store those players are the ones
@@ -456,8 +455,9 @@ predictions lock, or else the files in the commit that first added that round's
 final.md, and warns when the working tree differs.
 
 A model change is judged with `fpl backtest` (§8) and recorded under
-data/model/gates/; a decided round is never regenerated to judge it. A change
-the user switches on although its gate failed is recorded in
+data/model/gates/; a decided round is never regenerated to judge it. It gets
+its verdict only at one of the season's fixed looks, and only `PASS` switches
+it on. A change the user switches on without a `PASS` is recorded in
 data/model/gates/overrides.toml (§8).
 
 ## 6. Fixture ratings
@@ -1110,10 +1110,188 @@ decides which plan to propose.
 compares it with the current model on the same player-rounds. It reads only
 files already on disk: no network, no credentials.
 
-### What the gates found
+A change is judged by the gate: fixed rules (`fpl/gate_rules.py`, version
+`mse-1`) applied on fixed dates (`fpl/gate_protocol.py`). A change to a rule,
+a threshold or a formula needs a new version name; a test pins the version
+and a digest of the code.
 
-Every change tested so far failed its gate, so `combined.json` ships the
-constants the model ran before the backtest existed.
+### The rules
+
+Expected points are a mean, and the lowest squared error belongs to a
+forecast of the mean. The lowest absolute error belongs to a forecast of the
+median. Points are skewed, so their median is below their mean, and a test on
+absolute error rewards any change that simply predicts less. The gate
+therefore judges on squared error.
+
+For one player in one round, a is his points, b the current model's
+prediction and v the variant's. Then d = (a − v)² − (a − b)². Below 0 the
+variant is better. ΔMSE is the mean of d.
+
+| Rule | Condition | Applies to |
+|---|---|---|
+| all players | the upper bound of ΔMSE over all scored rounds is below 0 | every candidate |
+| top 50 | ΔMSE over each round's 50 highest predictions of the current model is not above 0 (equal predictions: the lower id) | every candidate |
+| fresh rounds | ΔMSE over the rounds nobody had used is not above 0; at least 3 such rounds | every candidate |
+| level control | the variant also beats the current model moved to the variant's own average and spread, with the upper bound of that difference below 0 | kind `model`; for kind `level` it is only printed |
+
+- The upper bound is one-sided: mean + t × standard error. The standard error
+  allows for luck shared within a round and for luck a club carries all
+  season. With M rounds and C clubs, and V summed over each group of lines,
+  V = V_round × M/(M−1) + V_club × C/(C−1) − V_(round and club), and never
+  less than the round part alone. t has min(M, C) − 1 degrees of freedom.
+- "Moved to the variant's own average and spread" is the straight line in b
+  that fits v best. It stops a change that only predicts higher, or only
+  spreads its predictions differently, from passing as new knowledge.
+- "Below 0" means below −1e-9 and "not above 0" means at most 1e-12, so
+  rounding error decides nothing. The unchanged model fails.
+
+| Verdict | Meaning |
+|---|---|
+| `PASS` | every rule holds; the setting is switched on |
+| `NOT SHOWN` | every estimate favours the change, but an upper bound does not clear 0: not proved on these rounds, which is not the same as no good |
+| `FAIL` | at least one estimate goes against the change |
+
+Printed but never judged: ΔMAE and the rounds won on it, ΔMSE by position and
+by round, the bias of both sides (with a note when it moves away from 0 by
+more than 0.02), and how much of ΔMSE a change of average and spread alone
+gives (`level part`). A `PASS` with a gain under 0.005, 0.1% of the squared
+error, says `small`.
+
+### When a verdict is given
+
+There are three looks: after rounds 18, 26 and 34 are data-checked. A look is
+one run of `--record-all`. It judges the candidates in the manifest over
+rounds 3 up to the look's round and writes each record once. It cannot be run
+earlier, on other rounds, or twice.
+
+Rounds up to the last look are spent: anyone may use their results to develop
+a change. Before the first look, rounds up to 15 are spent. Later rounds are
+closed to every changed model until their look. On a closed round,
+`fpl backtest` with a change does not open the results. It prints how many
+predictions change, and by how much. `--set`, `--sweep`, `--inputs-policy`,
+`--rerate-fixtures` and `--no-drift-check` all count as changes. The same
+holds, on every round, for the setting of a `prior` or `grid` candidate that
+waits for its first verdict, so that its value cannot be adjusted to what was
+seen. The current model itself may be scored on any round. `fpl calibrate`,
+`conditions` and `persistence` read its recorded predictions and are not
+affected.
+
+A candidate is a manifest entry: settings at fixed values, usually one
+setting. Its `basis` says how the value was chosen:
+
+| Basis | When | Scored rounds | First level |
+|---|---|---|---|
+| `prior` | the value was fixed without scoring any value of the setting | 3 to the look | 5% |
+| `grid` | the value was picked from at most five, on spent rounds | 3 to the look | 2.5% |
+| `developed` | the change was shaped on spent rounds in any other way | from `fresh_from` to the look, at least 8 | 5% |
+
+- `fresh_from` is the first closed round when the entry was committed: 16
+  before the first look, 19 between the first and the second.
+- A candidate that did not pass may be judged again at the next look, at half
+  its last level, with the rounds since its last verdict as the fresh ones.
+  Below 1.25% it gets no more verdicts this season.
+- A look judges at most four candidates.
+- An entry must not change after a look has judged it, and an entry added
+  after a look cannot claim the rounds that look released. The run refuses
+  both. A new value is a new candidate with a new name.
+- A sweep gets no verdict. The value it suggests can enter as `grid`.
+
+The run cannot check whether the stated `basis` is true. The person who adds
+the entry answers for that.
+
+### What the gate cannot do
+
+- **It recognises only large gains.** With 16 rounds, a gain that differs from
+  player to player passes about half the time when it is worth 0.022 of
+  squared error. That is more than a quarter of everything the opponent and
+  the venue are worth in the model (0.081). A real gain of 0.01 passes
+  about 1 time in 4 when it differs by player, and 1 time in 10 when it
+  differs by club. `NOT SHOWN` is the likely answer for a small improvement.
+- **A useless change passes sometimes.** An equally wrong change passes the
+  all-players rule at most about as often as its level says. With three
+  useless candidates in a look, the chance that one passes is about 1 in 10.
+- **A real gain can carry a wrong change through.** On rounds 3–15, adding 0.2
+  points to players with a start chance between 0.05 and 0.6 is a real
+  improvement. Together with cutting the DefCon chance to 0.6 of its value for
+  everyone outside the top 50, which fails alone, it still passes. No rule on
+  squared error can see this. The protection is one setting per candidate,
+  with its value fixed before the look.
+- **The level control is blunt.** Adding 0.4 instead of 0.2 to those same
+  players lowers the squared error more, but fails the level control. When a
+  candidate fails on that rule alone, both figures go to the user.
+- **It covers only this command.** A changed model whose predictions are
+  written with `ep --out` and scored by hand, or by `calibrate` on another
+  analysis folder, is not stopped. Doing that on closed rounds spoils them.
+
+The tests hold the evidence. `tests/test_gate_placebos.py` applies
+deliberately wrong changes to the predictions of rounds 3–15 and expects each
+to fail. `uv run pytest -m slow tests/test_gate_false_pass.py -s` measures how
+often an equally wrong change passes the interval, in about half a minute.
+
+### Running a look
+
+Do this once the look's last round is data-checked and the collector has saved
+its event-live snapshot. For the first look:
+
+```
+uv run python -m fpl backtest --gw 19 --rounds 3-18 \
+  --manifest data/model/gates/manifest.toml --record-all
+uv run python -m fpl gates --gw 19 --summary
+uv run python -m fpl gates --gw 19 --render
+```
+
+For the second, `--gw 27 --rounds 3-26`; for the third, `--gw 35 --rounds
+3-34`. Then:
+
+1. If `combined.json` ships a setting, change its constant in `fpl/ep.py`. A
+   test fails until `DEFAULT_CONFIG` equals `combined.json`'s
+   `shipped_config` with the user overrides applied. If `overrides.toml` sets
+   the same field to another value, the user removes one of the two.
+2. If the positions with a starter skill above 0 have changed, change
+   `objective.P4_CALIBRATED` and §9.
+3. Commit the records, the rendered table and the constants together, between
+   two gameweek cycles.
+
+A run that stops halfway goes on from the records it wrote when it is started
+again. `combined.json` is written last and closes the look.
+
+### Candidates for the first look
+
+| Entry | Setting | Basis | Why this value |
+|---|---|---|---|
+| `club-half-life` | `club_half_life_matches=5`, fixtures rated again | `grid` | 5 was chosen after rounds 3–15 had been examined |
+| `history-k` | `blend_k_history_low=300` | `prior` | the mildest cut considered: half the present K for a player with no history. A few matches of xG are noisy, and a lower K for everyone made the squared error worse |
+| `effective-minutes` | `blend_on_effective_minutes=true` | `prior` | on or off, so there is no value to choose |
+
+`half-life-override` is printed for information: the user's half-life of 3
+against none. It gets no verdict.
+
+One place is free. Another change, for example one for player form, may take
+it on one of two conditions, both met by a commit made before the first look
+runs:
+
+- **Blind** (`basis = "prior"`, `scored_from = 3`, `fresh_from = 16`): one
+  setting at one value, chosen by reasoning and from facts already published.
+  No version of it has been scored on the results of any round. The code, off
+  by default, and the entry are both committed. It is judged at the first
+  look.
+- **Developed** (`basis = "developed"`, `scored_from` and `fresh_from` both
+  16): versions of it were tried on rounds up to 15. It is judged at the
+  second look, on rounds 16–26. If it is committed after the first look, both
+  fields are 19 and the rounds are 19–26.
+
+A change that only corrects the average level of the predictions (kind
+`level`) does not have to meet the level control. None is entered, because
+the user has not agreed to that way in.
+
+### What earlier tests found
+
+Every test before `mse-1` was judged on absolute error, under rules that the
+table at the end of this section calls `mae-5`. Those rules passed changes
+that make the model worse, such as every prediction cut by 2.5%. The records
+stay as they were written, and none of their verdicts switches a setting on.
+Every change they judged failed, so `combined.json` ships the constants the
+model ran before the backtest existed.
 
 Production differs from those constants in one setting, which the user
 switched on on 2 December 2026 although it failed its gate: recent matches
@@ -1121,23 +1299,12 @@ weigh more, with a half-life of 3 played matches (`HALF_LIFE_MATCHES = 3`,
 §2). The user wants recent form to count more than older form, and the
 evidence neither supports nor contradicts that. On rounds 3–12 (4,492
 player-rounds) it was neutral to slightly better, ΔMAE −0.0007, and neutral
-for started midfielders and forwards priced £6.5m or more. It failed only
-the effect rule. Players files up to GW14 carry model `64ad9c9c`, which
-weighs every match equally; later ones carry `818bf3ed`. The override is
-written in `data/model/gates/overrides.toml`, with its date and reason;
-`gates --summary` and the table at the end of this section list it after
-the records. A test keeps `DEFAULT_CONFIG` equal to `combined.json`'s
-`shipped_config` with the overrides applied.
-
-Because a half-life now ships, `effective-minutes` (blend weight from the
-recency-weighted minutes) can be tested for the first time. Its records ran
-with every match weighing 1, so they say nothing about it; it needs a fresh
-gate run.
+for started midfielders and forwards priced £6.5m or more. Players files up
+to GW14 carry model `64ad9c9c`, which weighs every match equally; later ones
+carry `818bf3ed`.
 
 The code for each other tested change is kept, switched off. Each is a
-`ModelConfig` field whose default is a constant in `fpl/ep.py`. The last
-column names the gate records behind each verdict and the rounds each one
-scores:
+`ModelConfig` field whose default is a constant in `fpl/ep.py`:
 
 | Change | Setting (production value) | Gate records (rounds) |
 |---|---|---|
@@ -1146,28 +1313,16 @@ scores:
 | weighting recent matches more | `HALF_LIFE_MATCHES` (3, user override) | `recency` (3–7), `recency-gw11` and `recency-halflife-gw11` (3–11) |
 | adjusting xG and xA for the opponent | `OPPONENT_ADJUST` (False) | `recency` (3–7), `recency-gw11` (3–11) |
 | adjusting saves for the opponent | `OPPONENT_ADJUST_SAVES` (False) | `saves-adjust` (3–7), `saves-adjust-gw11` (3–11) |
-| blend weight from recency-weighted minutes (testable now, needs a fresh run: §2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11), both run without a half-life |
+| blend weight from recency-weighted minutes (§2) | `BLEND_ON_EFFECTIVE_MINUTES` (False) | `effective-minutes` (3–7), `effective-minutes-gw11` (3–11), both run without a half-life; to be judged at the first look |
 | finishing multiplier | `FINISHING_K` (None) | `finishing` (3–7), `finishing-gw11` (3–11) |
 | dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` (3–7 only) |
-| a blend K that grows with the player's prior minutes (§2) | `BLEND_K_HISTORY_LOW` (None) | none yet: manifest entry `history-k`, due about GW19 on rounds 3–18 |
-| weighting a club's recent matches more in its ratings (§6) | `CLUB_HALF_LIFE_MATCHES` (None) | none yet: manifest entry `club-half-life`, due about GW19 on rounds 3–18 |
+| a blend K that grows with the player's prior minutes (§2) | `BLEND_K_HISTORY_LOW` (None) | none yet: to be judged at the first look, at 300 |
+| weighting a club's recent matches more in its ratings (§6) | `CLUB_HALF_LIFE_MATCHES` (None) | none yet: to be judged at the first look, at 5 |
 
-Each gate was first recorded on rounds 3–7. A backtest record whose name
-ends in `-gw11` runs the same test again on rounds 3–11, which scores 4008
-player-rounds against 2127. Every one of them fails, so the longer run
-confirms each rejection. `recency-halflife-gw11` is an extra test: it weights
-recent matches without the opponent adjustment, and its grid goes down to a
-half-life of 1 match, the strongest weighting the setting allows. With the
-extra rounds the recency sweeps do pick a half-life (2 matches in every
-held-out round of `recency-gw11`), but the gain, ΔMAE −0.0016, is about a
-sixth of the smallest effect the gate accepts.
-
-The closest miss is a smaller blend K. In `prior-weight-gw11` the sweep
-picks `blend_k` 300, half the current 600, in every held-out round. ΔMAE is
-−0.0040 with CI [−0.006, −0.002], and it wins 8 of 9 rounds. It meets every
-rule except the effect rule (ΔMAE ≤ −0.01): the gain is consistent, but less
-than half the size the gate asks for before a change ships. On rounds 3–7 it
-failed the same way.
+Each test was first recorded on rounds 3–7. A record whose name ends in
+`-gw11` runs the same test on rounds 3–11. `recency-halflife-gw11` is an extra
+test: recent matches weighted without the opponent adjustment, down to a
+half-life of 1 match.
 
 A replay of rounds 3–15 tried a club half-life of 5 matches (§6), with both
 sides rated again. The mean squared error of the player predictions fell by
@@ -1178,18 +1333,12 @@ trials in which each club's matches were put in a random order (93.5% with
 round 15 left out), so the order of the matches does seem to matter. The gain
 does not come from the extra weight the setting gives the prior: that weight
 without the recency gave no gain. The same rounds had been examined before,
-when the value 5 was chosen, so this is a reason to run the gate and not
-proof. Under the present rules the setting would fail on these rounds: ΔMAE
-is −0.001 where the effect rule asks for −0.01. Rounds 16 and 17 have not
-been scored with it.
+when the value 5 was chosen, so this is a reason to test it and not proof.
 
-The policy gates asked whether the analysts should stop discounting players
-at promoted clubs (`drop-promoted`) and players with no PL history
-(`drop-no-history`). Neither result supported a change, so the analyst
-instructions stay as they are (§2). On rounds 3–11 the case against a change
-is stronger: removing either discount makes that group's own predictions
-worse, with the whole interval above 0 (promoted clubs: ΔMAE +0.0135, CI
-[+0.003, +0.024]; no PL history: ΔMAE +0.0103, CI [+0.003, +0.018]).
+Two tests asked whether the analysts should stop discounting players at
+promoted clubs (`drop-promoted`) and players with no PL history
+(`drop-no-history`). Neither supported a change, so the analyst instructions
+stay as they are (§2).
 
 `fpl persistence` found no evidence that a player's recent prediction errors
 carry over to his next round, so no form term was built (§10). The
@@ -1197,103 +1346,54 @@ carry over to his next round, so no form term was built (§10). The
 agrees. The test could not rule out a small carry-over either: the interval
 includes 0 (window 3: slope +0.036, CI [−0.047, +0.119]).
 
-Three records deliberately stay on rounds 3–7: `baseline`, `p4` and
-`combined.json`. The `-gw11` records are made one at a time with
-`--record`, outside the manifest, so they do not feed `combined.json`; as all
-of them fail, it would ship the same constants anyway. Each `-gw11` record
-holds its own rounds 3–11 reference for the current model: n 4008, bias
-+0.195, MAE 1.577.
-
-The one change the work made: `p4_gw` breaks near ties in `objective` only
-for the positions where it beats a plain base rate among likely starters.
-The `p4` calibration that decides those positions stays on rounds 3–7, so
-`objective.P4_CALIBRATED` stays GKP and FWD (§9).
+`p4_gw` breaks near ties in `objective` only for the positions where it beats
+a plain base rate among likely starters. The `p4` calibration in
+`combined.json` decides those positions (§9).
 
 ### Where the records live
 
-- `data/model/gates/<name>.json`: one gate record per test, written once.
-- `data/model/gates/manifest.toml`: the tests in the order they run, each with
-  its name, kind and arguments.
-- `data/model/gates/combined.json`: every passing model change together, and
+- `data/model/gates/<name>.json`: one record per test, written once. The
+  record of a look is named after its entry and the look, such as
+  `history-k-gw18`. It holds the rules' version and digest, the level, and
+  the scored and fresh rounds.
+- `data/model/gates/manifest.toml`: the entries in the order they run. An
+  entry marked `retired`, with a reason, is never run.
+- `data/model/gates/combined.json`: every passing candidate together, and
   `shipped_config`, the full set of constants that must ship.
 - `data/model/gates/overrides.toml`: settings the user switched on without a
   passing gate, one `[[override]]` each with `field`, `value` (`"none"` for
-  None), `date` and `reason`. Production runs `combined.json`'s
-  `shipped_config` with these applied. The file is written by hand, and the
-  loader refuses an unknown field, a value of the wrong type or one the model
+  None), `date` and `reason`. The file is written by hand, and the loader
+  refuses an unknown field, a value of the wrong type or one the model
   rejects, a field named twice, and an empty reason.
-- `data/model/gates/archive/`: records replaced with `--force`.
+- `data/model/gates/archive/`: records that were replaced, such as the
+  `combined.json` of the look before.
 
 The records are derived from files on disk, but they are committed: they are
 the evidence for each model decision.
 
-### Running the gates again
+`fpl persistence --gw 8 --window 3 --min-starts 2 --record persistence` writes
+a record of its own; `--force` archives the old one. It exits 3 when the
+result is not significant.
 
-From the repo root, once the latest round's event-live snapshot is final:
+### Trying a change on spent rounds
 
-```
-uv run python -m fpl backtest --gw 8 --rounds 3-7 \
-  --manifest data/model/gates/manifest.toml --record-all
-uv run python -m fpl persistence --gw 8 --window 3 --min-starts 2 --record persistence
-uv run python -m fpl gates --gw 8 --summary
-uv run python -m fpl gates --gw 8 --render
-```
+`uv run python -m fpl backtest --gw 16 --rounds 3-15 --set blend_floor=0.3`
+prints the gate's figures without a verdict and writes nothing.
 
-- `--record-all` runs each manifest entry that has no record yet, in order,
-  then writes `combined.json` again. `--force` archives the existing records
-  and runs every entry again. `combined.json` is archived only when its
-  content changes; the code version, the recording time and the file paths
-  of the inputs do not count as changes.
-- `persistence --record persistence` refuses when the record exists. To
-  record it again, add `--force`, which archives the old one. The command
-  exits 3 when the result is not significant, which is the expected outcome
-  today; the record is still written.
-- An entry runs on top of the earlier passing entries, but an existing record
-  is skipped. So when an entry starts to pass (for example `recency`), re-run
-  with `--force`, or the later entries (such as `effective-minutes`) keep
-  records judged without it.
-- `--record <name>` with `--set` or `--sweep` records a single test outside
-  the manifest, against the current model's constants. That is how a gate
-  is tested on more rounds without replacing its manifest record: the
-  `-gw11` backtest records use `--gw 12 --rounds 3-11`, each with the
-  arguments of its manifest entry (`recency-halflife-gw11` has none), for
-  example
-  `--sweep blend_k=600,300,450,900,1200 --cv --record prior-weight-gw11`.
-  `gates --render` lists such records after the manifest's, and
-  `combined.json` never includes them.
-- `--record-all` runs each entry against the `baseline` record's config with
-  the overrides in `overrides.toml` applied, so every gate is judged against
-  the model production runs. A forced re-run after an override is added
-  therefore records new results. It refuses when the `baseline` record's
-  config lacks a `ModelConfig` setting. The exception is a
-  setting the `model` digest leaves out while off, such as
-  `saves_club_normalise`: a baseline recorded before it existed was judged
-  with it off, so it is read as off.
+- `--sweep key=v1,v2,… --cv` tries several values, the current one first. For
+  each round it picks the value with the lowest squared error on the other
+  rounds and scores the held-out round with it. It then names the value
+  picked most often, ties to the earlier one.
+- `--inputs-policy` changes the analysts' inputs rather than the code, for
+  example removing their `attack_mult` from players at promoted clubs.
+- `--detail` adds the groups of players at promoted clubs and with no PL
+  history; `--format json` and `--out` give the full document.
+- `--analysis-root`, `--decisions-root` and `--retro-root` move the inputs.
+  `--max-ledger-n-gap N` exits 1 when a round's line count differs from its
+  calibration ledger's by more than N.
 - The match history comes from the season store beside `--data-root`
   (`data/store/`), synced first when it is behind the raw tree; `--store`
-  names another file. Each record says which source it read, under
-  `data.history_from`.
-- `gates --summary` prints each record's result and what happened to it;
-  `gates --render` rewrites the table at the end of this section.
-- Without `--record` or `--record-all` the command writes nothing, so trying a
-  variant is free: `--set blend_k=450`, or `--sweep blend_k=300,450 --cv`.
-- The `history-k` and `club-half-life` entries have no record yet. Their
-  gates are due around GW19, on rounds 3–18:
-  `uv run python -m fpl backtest --gw 19 --rounds 3-18 --manifest data/model/gates/manifest.toml --record-all`.
-  Every other entry already has a record, so that run records those two
-  only, then writes `combined.json` again on rounds 3–18. Add `--force` to
-  run every entry again on those rounds. To record the club half-life alone,
-  outside the manifest:
-  `uv run python -m fpl backtest --gw 19 --rounds 3-18 --rerate-fixtures --set club_half_life_matches=5 --record club-half-life-gw18`.
-- If a gate later ships a value for a setting `overrides.toml` also sets, the
-  test that ties `DEFAULT_CONFIG` to the records fails until the user removes
-  one of the two.
-
-Other options: `--analysis-root`, `--decisions-root` and `--retro-root` move
-the inputs; `--inputs-policy` and `--gate-slice` run a policy test; `--detail`
-adds per-position and slice tables; `--format json` and `--out` give the full
-document; `--max-ledger-n-gap N` exits 1 when a round's line count differs
-from its calibration ledger's by more than N.
+  names another file.
 
 ### Which rounds, and what is read
 
@@ -1371,100 +1471,40 @@ line then ends in `fixtures re-rated`.
   its arguments. A comparison also re-rates both sides whenever the saved
   `fixtures.json` of any of its rounds was rated at another club half-life
   than either of its configs. That happens to the later entries and to
-  `combined.json` once a half-life passes, and to rounds saved with a
-  half-life while the `baseline` record still has none. The two sides of a comparison are
+  `combined.json` once a half-life passes. The two sides of a comparison are
   therefore always rated in the same way. Each record says which way under
   `data.fixtures`: `saved` or `re-rated`.
 
-### The gate
+### How a look judges several candidates
 
-Lines are paired by (round, id). Per line, d = |e_variant| − |e_baseline|,
-computed from the line errors, never from rounded aggregates.
+Each candidate is judged against the model production runs, plus the
+candidates that passed before it in the same look, so it must add something
+to them. `combined.json` then judges all the passing ones together, by the
+same rules at 5%, on the rounds they were all scored on. If that fails, the
+last one is dropped and the rest judged again, until they pass or none is
+left; dropped names go in `reverted`. This step can only take a pass away. A
+setting that ships is part of the model later looks compare with. A
+`calibration` entry (`p4`) records the `p4_gw` scores and has no verdict.
 
-- ΔMAE = mean d.
-- SE clustered by (round, club), CR0: SE = √(Σ_g (Σ_{i∈g} (dᵢ − ΔMAE))²) / n.
-- CI = ΔMAE ± 1.96·SE.
-- Per-round ΔMAE_r = mean d over round r; a round is a win when ΔMAE_r < 0.
-
-A variant beats the baseline iff all five hold:
-
-| Rule | Key in `reasons` | Condition | Constant |
-|---|---|---|---|
-| 1 | `ci` | CI upper bound < 0 | `GATE_Z = 1.96` |
-| 2 | `bias` | \|bias_variant\| ≤ \|bias_baseline\| + 0.05 | `GATE_BIAS_SLACK = 0.05` |
-| 3 | `position <POS>` | every position: ΔMAE_pos ≤ +0.02 | `GATE_POSITION_SLACK = 0.02` |
-| 4 | `effect` | ΔMAE ≤ −0.01 | `GATE_MIN_EFFECT = -0.01` |
-| 5 | `rounds` | round wins ≥ M − 1 of M rounds | — |
-
-For a sweep, the variant's lines are its leave-one-round-out (LORO) predictions.
-The output always prints the per-round ΔMAE.
-
-After the verdict, the output prints the change in squared error, mean
-(e_variant² − e_baseline²), with an interval clustered in the same way. The
-lowest absolute error belongs to a forecast of the median, and the lowest
-squared error to a forecast of the mean, which is what expected points are.
-Points are skewed, so the two can disagree. The squared error is information
-only: no rule reads it and it never changes the verdict. New records hold it
-under `comparison.squared`, and `gates --summary` prints it for them; older
-records do not have it.
-
-### Sweeps: leave-one-round-out and the ship value
-
-A sweep (`--sweep key=v1,v2,… --cv`) tries several values of a setting, with
-the current value always first. For each round, it picks the value with the
-lowest MAE on the other rounds and scores the held-out round with it; the
-gate judges those held-out predictions. This measures how well the choosing
-works, not one fixed value. A fold may learn from rounds after the one it
-holds out, which is acceptable for a setting like this.
-
-The ship value is the value picked most often across the rounds, ties going
-to the earlier value in the grid. It ships only when the gate passes.
-
-### Policy tests and slices
-
-A policy test (`--inputs-policy`) changes the analysts' inputs rather than the
-code, for example removing their `attack_mult` from players at promoted
-clubs. A policy never ships a constant. `--gate-slice` applies the same five
-rules to the lines of one group of players (promoted clubs, or no PL
-history); with fewer than 40 lines the slice verdict is n/a, and rule 3 is
-pooled across positions when a position has fewer than 30 lines.
-
-A policy's hypothesis is `supported` when the baseline under-rates the group
-(its bias is above 0), the variant brings that bias closer to 0, the slice
-gate passes, and the overall ΔMAE is not above 0. The overall gate need not
-pass, since a change confined to a small group barely moves it. For a model
-test on a slice, the overall gate must pass and the slice gate must not fail.
-
-### The manifest and `combined.json`
-
-Each manifest entry runs against the `baseline` record's config with the user
-overrides applied, plus the ship values of earlier passing model entries,
-unless the last combined record reverted them. So a run after gate-shipped
-constants have changed reproduces the same records. A user override is the
-exception: it changes the baseline every entry is judged against.
-`combined.json` then tests every passing
-ship value together against the baseline. If that fails, the last pass is
-dropped and the rest tested again, until it passes or none is left; dropped
-names go in `reverted`. A `calibration` entry (`p4`) records the `p4_gw`
-scores and has no verdict.
-
-Gate records live under `data/model/gates/`. The table between the markers
-below is generated from them by `fpl gates --render`; do not edit it by hand.
+The tables between the markers below are generated from the records by
+`fpl gates --render`; do not edit them by hand.
 
 <!-- gates:begin -->
+Not judged under the present rules. A verdict here was given under the old rules (`mae-5`, absolute error) and switches no setting on:
+
 | Gate | Kind | Rounds | Grid | Ship value | ΔMAE | CI | Bias | Wins | Verdict | Reasons |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | baseline | model | 3-7 | — | — | — | — | — | — | — | reference: n 2127, bias +0.183, MAE 1.643 |
+| effective-minutes | model | 3-7 | — | — | +0.0000 | [+0.000, +0.000] | +0.183→+0.183 | 0/5 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 5, need 4 |
+| p4 | calibration | 3-7 | — | — | — | — | — | — | — | p4 skill GKP +0.160 (starters +0.0201), DEF +0.095 (starters −0.0001), MID +0.094 (starters −0.0027), FWD +0.156 (starters +0.0147) |
 | prior-weight | model | 3-7 | blend_k=600,300,450,900,1200 | — | −0.0043 | [−0.008, −0.001] | +0.183→+0.192 | 5/5 | FAIL | effect: ΔMAE −0.0043 > −0.01 |
 | drop-promoted | policy | 3-7 | — | — | +0.0021 | [−0.001, +0.005] | +0.183→+0.174 | 1/5 | FAIL · slice promoted FAIL: n 319, ΔMAE +0.0140 [CI −0.003, +0.031], bias +0.137→+0.077 · hypothesis not supported | ci: upper +0.005 ≥ 0; effect: ΔMAE +0.0021 > −0.01; rounds: won 1 of 5, need 4 |
 | drop-no-history | policy | 3-7 | — | — | +0.0017 | [−0.001, +0.004] | +0.183→+0.173 | 1/5 | FAIL · slice no_history FAIL: n 462, ΔMAE +0.0080 [CI −0.004, +0.020], bias +0.345→+0.298 · hypothesis not supported | ci: upper +0.004 ≥ 0; effect: ΔMAE +0.0017 > −0.01; rounds: won 1 of 5, need 4 |
 | no-history-k | model | 3-7 | blend_k_no_history=none,150,300 | — | +0.0002 | [−0.002, +0.003] | +0.183→+0.183 | 2/5 | FAIL · slice no_history FAIL: n 462, ΔMAE +0.0011 [CI −0.010, +0.012], bias +0.345→+0.343 · hypothesis not supported | ci: upper +0.003 ≥ 0; effect: ΔMAE +0.0002 > −0.01; rounds: won 2 of 5, need 4 |
 | recency | model | 3-7 | half_life_matches=none,2,3,4,6; opponent_adjust=false,true | — | +0.0007 | [−0.001, +0.002] | +0.183→+0.185 | 3/5 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE +0.0007 > −0.01; rounds: won 3 of 5, need 4 |
 | saves-adjust | model | 3-7 | — | — | +0.0001 | [−0.000, +0.000] | +0.183→+0.183 | 1/5 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0001 > −0.01; rounds: won 1 of 5, need 4 |
-| effective-minutes | model | 3-7 | — | — | +0.0000 | [+0.000, +0.000] | +0.183→+0.183 | 0/5 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 5, need 4 |
 | finishing | model | 3-7 | finishing_k=none,20,10,5,2,1 | — | −0.0026 | [−0.008, +0.002] | +0.183→+0.192 | 4/5 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0026 > −0.01 |
 | saves-club | model | 3-7 | — | — | −0.0003 | [−0.001, +0.001] | +0.183→+0.184 | 4/5 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0003 > −0.01 |
-| p4 | calibration | 3-7 | — | — | — | — | — | — | — | p4 skill GKP +0.160 (starters +0.0201), DEF +0.095 (starters −0.0001), MID +0.094 (starters −0.0027), FWD +0.156 (starters +0.0147) |
 | persistence | persistence | 1-7 | — | — | — | — | — | — | not significant | window 3: n 711, slope +0.034 [−0.095, +0.162], r +0.020; window 1: n 1098, slope +0.007 [−0.046, +0.060], r +0.007; window 2: n 805, slope +0.018 [−0.083, +0.119], r +0.013 |
 | persistence-gw11 | persistence | 1-11 | — | — | — | — | — | — | not significant | window 3: n 1390, slope +0.036 [−0.047, +0.119], r +0.022; window 1: n 1817, slope +0.026 [−0.015, +0.066], r +0.026; window 2: n 1417, slope +0.017 [−0.051, +0.085], r +0.012 |
 | recency-gw11 | model | 3-11 | half_life_matches=none,2,3,4,6; opponent_adjust=false,true | — | −0.0016 | [−0.004, +0.001] | +0.195→+0.199 | 6/9 | FAIL | ci: upper +0.001 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
@@ -1477,7 +1517,12 @@ below is generated from them by `fpl gates --render`; do not edit it by hand.
 | effective-minutes-gw11 | model | 3-11 | — | — | +0.0000 | [+0.000, +0.000] | +0.195→+0.195 | 0/9 | FAIL | ci: upper +0.000 ≥ 0; effect: ΔMAE +0.0000 > −0.01; rounds: won 0 of 9, need 8 |
 | finishing-gw11 | model | 3-11 | finishing_k=none,20,10,5,2,1 | — | −0.0016 | [−0.005, +0.002] | +0.195→+0.203 | 6/9 | FAIL | ci: upper +0.002 ≥ 0; effect: ΔMAE −0.0016 > −0.01; rounds: won 6 of 9, need 8 |
 | combined | combined | 3-7 | — | ships baseline (no passing entries) | — | — | — | — | — | — |
-| user override | override | — | — | half_life_matches=3 | — | — | — | — | user override 2026-12-02 | user override: recent form should count more (last 3 > last 5 > season > last season); the evidence is neutral — fails the gate on effect size only, rounds 3–12 ΔMAE −0.0007, neutral on started MID/FWD £6.5m+ |
+
+Switched on by the user, not by a gate:
+
+| Setting | Date | Reason |
+| --- | --- | --- |
+| half_life_matches=3 | 2026-12-02 | user override: recent form should count more (last 3 > last 5 > season > last season); the evidence is neutral — fails the gate on effect size only, rounds 3–12 ΔMAE −0.0007, neutral on started MID/FWD £6.5m+ |
 <!-- gates:end -->
 
 ## 9. Consistency columns

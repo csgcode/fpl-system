@@ -180,13 +180,6 @@ def test_record_is_written_once(strong, tmp_path, capsys):
     assert len(list((gates_root / "archive").glob("persistence.*.json"))) == 1
 
 
-def test_persistence_shares_the_gate_critical_value():
-    from fpl import backtest, persistence
-
-    assert persistence.GATE_Z is backtest.GATE_Z
-    assert not hasattr(persistence, "Z")
-
-
 def test_record_refuses_the_baseline_name(strong, tmp_path, capsys):
     gates_root = tmp_path / "gates"
     with pytest.raises(SystemExit):

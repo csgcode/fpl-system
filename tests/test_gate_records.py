@@ -56,14 +56,35 @@ def test_manifest_starts_with_the_baseline_entry():
     assert entries[0] == gates.ManifestEntry(name="baseline", kind="model", argv=())
 
 
-def test_every_manifest_entry_parses_against_the_recorded_baseline():
-    """--record-all parses every entry before it scores any, so one that
-    does not parse stops the whole run."""
-    from fpl.backtest import _entry_variant, _recorded_baseline
+def test_every_live_manifest_entry_parses_against_the_production_model():
+    """A verdict run parses every live entry before it scores any, so one
+    that does not parse stops the whole run."""
+    from fpl.backtest import _entry_variant, _look_baseline
 
-    baseline = _recorded_baseline(GATES_ROOT)
+    baseline = _look_baseline(GATES_ROOT)
     for entry in gates.load_manifest(GATES_ROOT / gates.MANIFEST):
-        _entry_variant(entry, baseline)
+        if entry.retired is None:
+            _entry_variant(entry, baseline)
+
+
+def test_the_next_look_can_judge_the_committed_manifest():
+    """Decided from the entries and the records alone; no result is read."""
+    from fpl import gate_protocol, gate_rules
+
+    look = gate_rules.next_look(gates.last_look(GATES_ROOT))
+    if look is None:
+        return
+    judged, _ = gate_protocol.due(gates.load_manifest(GATES_ROOT / gates.MANIFEST),
+                                  GATES_ROOT, look)
+    assert len(judged) <= gate_rules.RULES.max_candidates
+
+
+def test_committed_old_records_are_labelled_with_the_old_rules():
+    """A record without named rules is judged under the old ones, and stays
+    as the old code wrote it."""
+    old = [r for r in gates.load_records(GATES_ROOT) if r.rules is None]
+    assert old and {r.rules_version for r in old} == {gates.OLD_RULES}
+    assert all(r.schema_version < 3 for r in old if r.kind != "persistence")
 
 
 def test_p4_calibrated_positions_match_record():

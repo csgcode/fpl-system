@@ -9,8 +9,15 @@ round's decision commit. A loaded round is then scored under a model
 variant, one line per (player, round), exactly as the calibration ledger
 scores what `fpl ep` would have written. Its club ratings are the saved
 fixtures.json, or, on request, rated afresh from what the round knew, so a
-change to the ratings themselves can be judged. A gated run can be written once
-as a gate record (fpl/gates.py), singly or in manifest order.
+change to the ratings themselves can be judged.
+
+Which rounds a changed model may be scored on is limited, because a round
+looked at while a change was being shaped can no longer test it. Rounds up to
+the last look are spent and free to develop on. Later ones are read for a
+changed model only by the verdict run of the next look (`--record-all`),
+which judges the manifest's candidates by fpl/gate_rules.py and writes each
+record once (fpl/gates.py); any other run on them compares predictions alone.
+The unchanged model may be scored on any round.
 """
 
 from __future__ import annotations
@@ -30,7 +37,7 @@ from pathlib import Path
 from types import NoneType
 from typing import Any, TypeVar, get_args, get_type_hints
 
-from fpl import calibrate, ep, fixture_ratings, gates
+from fpl import calibrate, ep, fixture_ratings, gate_protocol, gate_rules, gates
 from fpl.calibrate import Aggregate, PlayerLine, PlayerPrediction
 from fpl.consistency import RETURN_POINTS
 from fpl.decision_record import decision_commit, drifted, record_predictions, repo_root
@@ -40,7 +47,6 @@ from fpl.ep import (
     InputsDocument,
     ModelConfig,
     build_predictions,
-    digest_off_values,
     load_fixtures,
     load_inputs,
     prior_minutes,
@@ -56,18 +62,14 @@ from fpl.models import (
 from fpl.season_store import History, add_history_arguments
 from fpl.service import load_cached_bootstrap
 from fpl.state import MAX_GW, MIN_GW
+from fpl.gate_protocol import Due, Terms
+from fpl.gate_rules import Panel, Reading
 from fpl.gates import GateRecord, ManifestEntry, signed, value_text
 from fpl.store import SnapshotStore, live_final
 
 POSITIONS = (Position.GKP, Position.DEF, Position.MID, Position.FWD)
 INPUTS_POLICIES = ("keep", "drop_promoted", "drop_no_history")
 
-GATE_Z = 1.96
-GATE_BIAS_SLACK = 0.05
-GATE_POSITION_SLACK = 0.02
-GATE_MIN_EFFECT = -0.01
-GATE_SLICE_MIN_LINES = 40
-SLICE_MIN_POSITION_N = 30
 P4_BINS = 5
 P4_BASE_RATE = "leave-one-round-out"
 P4_STARTER_P_START = 0.5
@@ -76,7 +78,7 @@ ANALYSIS_ROOT = Path("data/analysis")
 DECISIONS_ROOT = Path("data/decisions")
 RETRO_ROOT = Path("data/retro")
 MAX_SWEEP_KEYS = 2
-MAE_TOLERANCE = 1e-9
+ERROR_TOLERANCE = 1e-9
 CLUB_HALF_LIFE = "club_half_life_matches"
 
 GridValue = TypeVar("GridValue", bound=Hashable)
@@ -91,9 +93,9 @@ class RoundData:
     summaries: dict[int, ElementSummary]
     fixtures: FixturesDocument
     inputs: dict[Position, InputsDocument]
-    live: EventLive
+    live: EventLive | None
     promoted: frozenset[str]
-    final_basis: str
+    final_basis: str | None
     history_from: HistorySource
     warnings: tuple[str, ...] = ()
     rating_inputs: fixture_ratings.RatingInputs | None = None
@@ -109,6 +111,7 @@ def load_round(
     drift_check: bool = True,
     history: History | None = None,
     rerate: bool = False,
+    outcomes: bool = True,
 ) -> RoundData:
     """Round `gw` as production saw it before its deadline, with its final
     actuals. Raises ValueError naming the file on any leak, missing or
@@ -118,7 +121,9 @@ def load_round(
     From the season store, the summaries are what `fpl ep` reads: the gw
     `gw` shortlist plus the round's inputs ids, with match rows of rounds
     before `gw` only. With `rerate`, the round also carries what
-    `fixtures-rate` read for it, so its fixtures can be rated again."""
+    `fixtures-rate` read for it, so its fixtures can be rated again. Without
+    `outcomes` the round's results are neither read nor required, and it can
+    be predicted but not scored."""
     history = history or History("summaries", data_root)
     store = SnapshotStore(data_root)
     bootstrap = load_cached_bootstrap(store, gw)
@@ -142,7 +147,7 @@ def load_round(
     _check_fetched_before(store, gw, names, deadline)
     rating_inputs = (_load_rating_inputs(store, gw, priors_path, analysis_root, history)
                      if rerate else None)
-    live, final_basis = _load_final_actuals(actuals_root, gw)
+    live, final_basis = _load_final_actuals(actuals_root, gw) if outcomes else (None, None)
 
     warnings: list[str] = []
     commit = None
@@ -223,11 +228,20 @@ def strip_attack_mult(inputs: InputsDocument, ids: Set[int]) -> InputsDocument:
     return inputs.model_copy(update={"players": players})
 
 
-def score_round(data: RoundData, config: ModelConfig = DEFAULT_CONFIG, *,
-                inputs_policy: str = "keep", rerate: bool = False) -> RoundScore:
-    """Every judged player of the round scored under `config`. An a/d player
-    above the coverage floor with no inputs row is left unscored and named in
-    the warnings rather than refused: the round's inputs are fixed history.
+@dataclass(frozen=True)
+class RoundPredictions:
+    predictions: tuple[PlayerPrediction, ...]
+    no_history: dict[int, bool]
+    p4: dict[int, float]
+    warnings: tuple[str, ...]
+
+
+def predict_round(data: RoundData, config: ModelConfig = DEFAULT_CONFIG, *,
+                  inputs_policy: str = "keep", rerate: bool = False) -> RoundPredictions:
+    """Every judged player of the round predicted under `config`, with no
+    result read. An a/d player above the coverage floor with no inputs row is
+    left out and named in the warnings rather than refused: the round's
+    inputs are fixed history.
 
     `inputs_policy` edits the analyst's inputs before scoring: `keep` leaves
     them; `drop_promoted` strips `attack_mult` from players of promoted clubs
@@ -257,15 +271,25 @@ def score_round(data: RoundData, config: ModelConfig = DEFAULT_CONFIG, *,
             p4[doc["id"]] = doc["p4_gw"][0]
     if not predictions:
         raise ValueError(f"gw{data.gw} has no inputs rows to score")
-    report = calibrate.build_report(tuple(predictions), data.live, match_round=data.gw)
+    return RoundPredictions(tuple(predictions), no_history, p4, tuple(warnings))
+
+
+def score_round(data: RoundData, config: ModelConfig = DEFAULT_CONFIG, *,
+                inputs_policy: str = "keep", rerate: bool = False) -> RoundScore:
+    """The round's predictions (`predict_round`) against its final points."""
+    if data.live is None:
+        raise ValueError(f"gw{data.gw} was loaded without its results and cannot be scored")
+    made = predict_round(data, config, inputs_policy=inputs_policy, rerate=rerate)
+    warnings = list(made.warnings)
+    report = calibrate.build_report(made.predictions, data.live, match_round=data.gw)
     if report.unmatched_prediction_ids:
         warnings.append(f"gw{data.gw}: no actuals row for id(s) "
                         + ", ".join(map(str, report.unmatched_prediction_ids))
                         + " — not scored")
     lines = tuple(
         BacktestLine(**line.model_dump(), round=data.gw, club=line.team,
-                     promoted=line.team in data.promoted, no_history=no_history[line.id],
-                     p4=p4[line.id])
+                     promoted=line.team in data.promoted, no_history=made.no_history[line.id],
+                     p4=made.p4[line.id])
         for line in report.players
     )
     return RoundScore(lines=lines, warnings=tuple(warnings))
@@ -277,59 +301,32 @@ class GroupComparison:
     baseline: Aggregate
     variant: Aggregate
     delta_mae: float
-
-
-@dataclass(frozen=True)
-class SliceGate:
-    """The five rules applied to one slice's lines. `verdict` is `n/a` below
-    GATE_SLICE_MIN_LINES lines; rule 3 is pooled across positions when a
-    position holds fewer than SLICE_MIN_POSITION_N of them. The statistics
-    are None only for an empty slice."""
-
-    name: str
-    n: int
-    verdict: str
-    reasons: tuple[str, ...]
-    pooled_positions: bool
-    delta_mae: float | None
-    ci: tuple[float, float] | None
-    round_wins: tuple[int, int] | None
-    baseline_bias: float | None
-    variant_bias: float | None
-
-
-@dataclass(frozen=True)
-class SquaredError:
-    """Mean e_variant² − e_baseline² with its clustered interval. Reported
-    beside the verdict; no gate rule reads it."""
-
-    delta: float
-    se: float
-    ci: tuple[float, float]
+    delta_mse: float
 
 
 @dataclass(frozen=True)
 class Comparison:
-    """A variant against the baseline on the same (round, id) lines.
-    `delta_mae`, `se`, `ci`, `round_deltas` and `squared` come from the
-    unrounded per-line differences; the aggregates are rounded and for
-    display only. A slice with no lines is None."""
+    """A variant against the baseline on the same (round, id) lines. The
+    rules read `reading` only; the absolute-error figures, positions and
+    slices are for information. The deltas come from the unrounded per-line
+    differences, the aggregates are rounded for display. A slice with no
+    lines is None. `judgment` is set only at a look."""
 
     n: int
     baseline: Aggregate
     variant: Aggregate
     delta_mae: float
-    se: float
-    ci: tuple[float, float]
     round_deltas: dict[int, float]
     round_wins: tuple[int, int]
     by_position: dict[str, GroupComparison]
     slices: dict[str, GroupComparison | None]
-    beats: bool
-    reasons: tuple[str, ...]
-    squared: SquaredError
-    slice_gate: SliceGate | None = None
+    reading: Reading
+    judgment: gate_rules.Judgment | None = None
     p4: dict[str, P4Calibration] = field(default_factory=dict)
+
+    @property
+    def beats(self) -> bool:
+        return self.judgment is not None and self.judgment.verdict == gate_rules.PASS
 
 
 @dataclass(frozen=True)
@@ -423,32 +420,16 @@ SLICES: dict[str, Callable[[BacktestLine], bool]] = {
 Pair = tuple[BacktestLine, BacktestLine]
 
 
-@dataclass(frozen=True)
-class _Rules:
-    delta: float
-    se: float
-    ci: tuple[float, float]
-    round_deltas: dict[int, float]
-    wins: int
-    rounds: int
-    by_position: dict[str, GroupComparison]
-    bias_base: float
-    bias_variant: float
-    reasons: tuple[str, ...]
-
-
 def compare(baseline: Sequence[BacktestLine], variant: Sequence[BacktestLine], *,
-            gate_slice: str | None = None) -> Comparison:
-    """Pairs the two sides on (round, id), d = |e_variant| − |e_baseline|
-    per line, and applies the gate: the CI of mean d, clustered by
-    (round, club), lies below zero; the variant's bias is no worse than the
-    baseline's plus a slack; no position worsens by more than a slack; the
-    mean improvement reaches the minimum effect; and the variant wins all
-    rounds but at most one. With `gate_slice`, the same rules are also
-    applied to that slice's lines (SliceGate). Raises ValueError on
-    unpaired or duplicate lines."""
-    if gate_slice is not None and gate_slice not in SLICES:
-        raise ValueError(f"unknown slice {gate_slice!r}; expected one of {', '.join(SLICES)}")
+            terms: Terms | None = None) -> Comparison:
+    """Pairs the two sides on (round, id) and reads the squared-error
+    statistics. With `terms`, only the scored rounds count and the
+    comparison carries a verdict; without, the figures are at the ordinary
+    level and there is none. Raises ValueError on unpaired or duplicate
+    lines."""
+    if terms is not None:
+        baseline, variant = ([line for line in side if line.round in terms.scored_rounds]
+                             for side in (baseline, variant))
     base_by_key = _keyed(baseline, "baseline")
     variant_by_key = _keyed(variant, "variant")
     if base_by_key.keys() != variant_by_key.keys():
@@ -458,120 +439,33 @@ def compare(baseline: Sequence[BacktestLine], variant: Sequence[BacktestLine], *
                          f"{only_base or 'none'}, variant only {only_variant or 'none'}")
     if not base_by_key:
         raise ValueError("no lines to compare")
-    keys = sorted(base_by_key)
-    pairs = [(base_by_key[k], variant_by_key[k]) for k in keys]
-    d = [abs(v.error) - abs(b.error) for b, v in pairs]
-    rules = _rules(pairs, d, pooled=False)
-    slices = {name: _group(pairs, d, member) for name, member in SLICES.items()}
+    pairs = [(base_by_key[k], variant_by_key[k]) for k in sorted(base_by_key)]
+    panel = Panel([b.round for b, _ in pairs], [b.id for b, _ in pairs],
+                  [b.club for b, _ in pairs], [b.actual for b, _ in pairs],
+                  [b.predicted for b, _ in pairs])
+    predicted = [v.predicted for _, v in pairs]
+    judgment = None if terms is None else gate_rules.judge(
+        panel, predicted, kind=terms.kind, level=terms.level,
+        scored_rounds=terms.scored_rounds, fresh_rounds=terms.fresh_rounds)
+    everyone = _group(pairs, lambda line: True)
+    round_deltas = {r: _group(pairs, lambda line, r=r: line.round == r).delta_mae
+                    for r in sorted({b.round for b, _ in pairs})}
     return Comparison(
-        n=len(d),
-        baseline=calibrate.aggregate([b for b, _ in pairs]),
-        variant=calibrate.aggregate([v for _, v in pairs]),
-        delta_mae=rules.delta,
-        se=rules.se,
-        ci=rules.ci,
-        round_deltas=rules.round_deltas,
-        round_wins=(rules.wins, rules.rounds),
-        by_position=rules.by_position,
-        slices=slices,
-        beats=not rules.reasons,
-        reasons=rules.reasons,
-        squared=SquaredError(*_clustered(
-            pairs, [v.error ** 2 - b.error ** 2 for b, v in pairs])),
-        slice_gate=None if gate_slice is None else _slice_gate(gate_slice, pairs, d),
+        n=len(pairs),
+        baseline=everyone.baseline,
+        variant=everyone.variant,
+        delta_mae=everyone.delta_mae,
+        round_deltas=round_deltas,
+        round_wins=(sum(value < 0 for value in round_deltas.values()), len(round_deltas)),
+        by_position={
+            position: _group(pairs, lambda line, position=position: line.position == position)
+            for position in _positions(b.position for b, _ in pairs)},
+        slices={name: _group(pairs, member) for name, member in SLICES.items()},
+        reading=(panel.read(predicted, gate_rules.RULES.level) if judgment is None
+                 else judgment.reading),
+        judgment=judgment,
         p4=p4_calibration([v for _, v in pairs]),
     )
-
-
-def hypothesis(c: Comparison, *, policy: bool) -> str:
-    """`supported` iff the baseline under-rates the slice (bias > 0) and the
-    variant shrinks the slice's |bias|, plus, for a policy, a slice gate
-    PASS and an overall ΔMAE no worse than zero — the slice decides and the
-    overall gate need not pass; for a model, the overall gate passes and the
-    slice gate does not fail. Else `not supported`."""
-    gate = c.slice_gate
-    if gate is None:
-        raise ValueError("no slice gate to judge a hypothesis on")
-    if gate.n == 0 or not (gate.baseline_bias > 0
-                           and abs(gate.variant_bias) < abs(gate.baseline_bias)):
-        return "not supported"
-    if policy:
-        supported = gate.verdict == "PASS" and c.delta_mae <= 0
-    else:
-        supported = c.beats and gate.verdict != "FAIL"
-    return "supported" if supported else "not supported"
-
-
-def _slice_gate(name: str, pairs: list[Pair], d: list[float]) -> SliceGate:
-    member = SLICES[name]
-    chosen = [(pair, di) for pair, di in zip(pairs, d) if member(pair[0])]
-    if not chosen:
-        return SliceGate(name, 0, "n/a", (), False, None, None, None, None, None)
-    slice_pairs = [pair for pair, _ in chosen]
-    counts: dict[str, int] = {}
-    for b, _ in slice_pairs:
-        counts[b.position] = counts.get(b.position, 0) + 1
-    pooled = min(counts.values()) < SLICE_MIN_POSITION_N
-    rules = _rules(slice_pairs, [di for _, di in chosen], pooled=pooled)
-    if len(chosen) < GATE_SLICE_MIN_LINES:
-        verdict, reasons = "n/a", ()
-    else:
-        verdict, reasons = ("FAIL" if rules.reasons else "PASS"), rules.reasons
-    return SliceGate(name=name, n=len(chosen), verdict=verdict, reasons=reasons,
-                     pooled_positions=pooled, delta_mae=rules.delta, ci=rules.ci,
-                     round_wins=(rules.wins, rules.rounds), baseline_bias=rules.bias_base,
-                     variant_bias=rules.bias_variant)
-
-
-def _clustered(pairs: list[Pair],
-               d: Sequence[float]) -> tuple[float, float, tuple[float, float]]:
-    """The mean of `d`, its standard error clustered by (round, club), and
-    the interval of ±GATE_Z standard errors."""
-    n = len(d)
-    delta = sum(d) / n
-    clusters: dict[tuple[int, str], float] = {}
-    for (b, _), di in zip(pairs, d):
-        key = (b.round, b.club)
-        clusters[key] = clusters.get(key, 0.0) + (di - delta)
-    se = math.sqrt(sum(total ** 2 for total in clusters.values())) / n
-    return delta, se, (delta - GATE_Z * se, delta + GATE_Z * se)
-
-
-def _rules(pairs: list[Pair], d: list[float], *, pooled: bool) -> _Rules:
-    delta, se, ci = _clustered(pairs, d)
-
-    by_round: dict[int, list[float]] = {}
-    for (b, _), di in zip(pairs, d):
-        by_round.setdefault(b.round, []).append(di)
-    round_deltas = {r: sum(values) / len(values) for r, values in sorted(by_round.items())}
-    wins = sum(1 for value in round_deltas.values() if value < 0)
-    rounds = len(round_deltas)
-
-    by_position = {
-        position: _group(pairs, d, lambda line, position=position: line.position == position)
-        for position in _positions(b.position for b, _ in pairs)
-    }
-    position_deltas = {"pooled": delta} if pooled else {
-        position: group.delta_mae for position, group in by_position.items()}
-
-    bias_base = _mean_error(b for b, _ in pairs)
-    bias_variant = _mean_error(v for _, v in pairs)
-    reasons: list[str] = []
-    if ci[1] >= 0:
-        reasons.append(f"ci: upper {signed(ci[1], 3)} ≥ 0")
-    if abs(bias_variant) > abs(bias_base) + GATE_BIAS_SLACK:
-        reasons.append(f"bias: |b_v| {abs(bias_variant):.3f} > |b_b| {abs(bias_base):.3f} "
-                       f"+ {GATE_BIAS_SLACK}")
-    for position, value in position_deltas.items():
-        if value > GATE_POSITION_SLACK:
-            reasons.append(f"position {position}: ΔMAE {signed(value, 3)} "
-                           f"> {signed(GATE_POSITION_SLACK, 2)}")
-    if delta > GATE_MIN_EFFECT:
-        reasons.append(f"effect: ΔMAE {signed(delta, 4)} > {signed(GATE_MIN_EFFECT, 2)}")
-    if wins < rounds - 1:
-        reasons.append(f"rounds: won {wins} of {rounds}, need {rounds - 1}")
-    return _Rules(delta, se, ci, round_deltas, wins, rounds, by_position, bias_base,
-                  bias_variant, tuple(reasons))
 
 
 def cross_validate(
@@ -579,7 +473,7 @@ def cross_validate(
 ) -> tuple[list[BacktestLine], dict[int, GridValue]]:
     """Leave-one-round-out selection over a grid, in grid order (the
     mapping's order). For each held-out round, the value with the lowest
-    pooled MAE over the other rounds is picked, ties (within MAE_TOLERANCE,
+    mean squared error over the other rounds is picked, ties (within ERROR_TOLERANCE,
     so float noise never decides) to the earlier grid entry, and its lines
     for the held-out round become that round's CV lines. Returns the CV
     lines and the pick per round.
@@ -601,20 +495,20 @@ def cross_validate(
     cv_lines: list[BacktestLine] = []
     picks: dict[int, GridValue] = {}
     for held_out in rounds:
-        best, best_mae = None, math.inf
+        best, least = None, math.inf
         for value, per_round in by_value.items():
             training = [line for r in rounds if r != held_out for line in per_round[r]]
-            mae = sum(abs(line.error) for line in training) / len(training)
-            if mae < best_mae - MAE_TOLERANCE:
-                best, best_mae = value, mae
+            error = sum(line.error ** 2 for line in training) / len(training)
+            if error < least - ERROR_TOLERANCE:
+                best, least = value, error
         picks[held_out] = best
         cv_lines += by_value[best][held_out]
     return cv_lines, picks
 
 
 def ship_value(picks: Mapping[int, GridValue], grid: Sequence[GridValue]) -> GridValue:
-    """The value to ship after a sweep: the most frequent LORO pick, ties
-    to the earlier grid entry."""
+    """The value a sweep suggests: the most frequent LORO pick, ties to the
+    earlier grid entry."""
     if not picks:
         raise ValueError("no picks to choose a ship value from")
     outside = [value for value in picks.values() if value not in grid]
@@ -649,22 +543,19 @@ def _positions(seen) -> list[str]:
     return ordered + sorted(present - set(ordered))
 
 
-def _group(pairs: list[Pair], d: list[float],
+def _group(pairs: list[Pair],
            member: Callable[[BacktestLine], bool]) -> GroupComparison | None:
-    chosen = [(pair, di) for pair, di in zip(pairs, d) if member(pair[0])]
+    chosen = [(b, v) for b, v in pairs if member(b)]
     if not chosen:
         return None
+    n = len(chosen)
     return GroupComparison(
-        n=len(chosen),
-        baseline=calibrate.aggregate([b for (b, _), _ in chosen]),
-        variant=calibrate.aggregate([v for (_, v), _ in chosen]),
-        delta_mae=sum(di for _, di in chosen) / len(chosen),
+        n=n,
+        baseline=calibrate.aggregate([b for b, _ in chosen]),
+        variant=calibrate.aggregate([v for _, v in chosen]),
+        delta_mae=sum(abs(v.error) - abs(b.error) for b, v in chosen) / n,
+        delta_mse=sum(v.error ** 2 - b.error ** 2 for b, v in chosen) / n,
     )
-
-
-def _mean_error(lines) -> float:
-    errors = [line.error for line in lines]
-    return sum(errors) / len(errors)
 
 
 def _policy_ids(data: RoundData, policy: str) -> frozenset[int]:
@@ -922,7 +813,7 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
                    help=f"grid over a ModelConfig field, production value first "
                         f"(repeatable, up to {MAX_SWEEP_KEYS} keys, cartesian)")
     p.add_argument("--cv", action="store_true",
-                   help="pick the sweep value leave-one-round-out and gate the held-out lines")
+                   help="pick the sweep value leave-one-round-out and compare the held-out lines")
     p.add_argument("--inputs-policy", choices=INPUTS_POLICIES, default="keep",
                    help="variant: edit the analyst inputs before scoring (the baseline keeps "
                         "them)")
@@ -930,8 +821,6 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
                    help="rate each round's fixtures again from what was known before it, for "
                         "the baseline and the variant alike, each at its own club half-life "
                         "(default: the saved fixtures.json); needed by club_half_life_matches")
-    p.add_argument("--gate-slice", choices=tuple(SLICES),
-                   help="also apply the gate to this slice's lines and judge the hypothesis")
     p.add_argument("--detail", action="store_true",
                    help="add the baseline tables to a sweep and per-position and slice deltas")
     p.add_argument("--format", choices=("table", "json"), default="table")
@@ -939,14 +828,10 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
     p.add_argument("--max-ledger-n-gap", type=int, metavar="N",
                    help="exit 1 when a round's n differs from its calibration ledger's by more "
                         "than N")
-    p.add_argument("--record", metavar="NAME",
-                   help="write this run's gate record to <gates-root>/NAME.json (once)")
     p.add_argument("--manifest", type=Path, help="gate manifest run by --record-all")
     p.add_argument("--record-all", action="store_true",
-                   help="record every manifest entry that has no record, in order, then "
-                        "rewrite combined.json")
-    p.add_argument("--force", action="store_true",
-                   help="archive existing records and record them again")
+                   help="the verdict run of the next look: judge the manifest's candidates, "
+                        "write each record once, then combined.json")
     p.add_argument("--gates-root", type=Path, default=gates.GATES_ROOT,
                    help="where gate records live")
     add_history_arguments(p)
@@ -955,26 +840,28 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
 def run(data_root: Path, args: argparse.Namespace) -> int:
     rounds = parse_rounds(args.rounds, args.gw)
     _check_record_args(args)
+    last_look = gates.last_look(args.gates_root)
     if args.record_all:
+        look = gate_protocol.look_for(rounds, last_look)
         entries = gates.load_manifest(args.manifest)
-        baseline = _recorded_baseline(args.gates_root)
-        specs = [_entry_variant(entry, baseline) for entry in entries]
+        judged, notes = gate_protocol.due(entries, args.gates_root, look)
+        baseline = _look_baseline(args.gates_root)
+        specs = [_entry_variant(entry, baseline) for entry in entries
+                 if entry.retired is None]
         saved = [load_fixtures(args.analysis_root / f"gw{r}" / fixture_ratings.JSON_FILENAME)
                  for r in rounds]
         rerate = _needs_rerating(saved, baseline)
         load_ratings = rerate or any(spec.rerate for spec in specs)
-        if not args.force:
-            _check_existing(args.gates_root, entries)
+        _check_existing(args.gates_root, entries, look)
     else:
         baseline = DEFAULT_CONFIG
         load_ratings = rerate = args.rerate_fixtures
         fixed = _parse_sets(args.set, baseline)
         sweep = parse_sweep(args.sweep, baseline)
-        _check_variant(fixed, sweep, args.cv, recording=args.record is not None,
-                       inputs_policy=args.inputs_policy, gate_slice=args.gate_slice,
-                       rerate=rerate)
-        if args.record is not None and not args.force:
-            _refuse_existing(args.gates_root, args.record)
+        _check_variant(fixed, sweep, args.cv, inputs_policy=args.inputs_policy, rerate=rerate)
+        withheld = _withheld(args, rounds, last_look, fixed.keys() | sweep.keys(), baseline)
+        if withheld is not None:
+            return _run_unscored(data_root, args, rounds, fixed, sweep, withheld)
 
     drift_check = not args.no_drift_check
     history = History.from_args(data_root, args)
@@ -995,39 +882,115 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
             print(line)
         _print_warnings(scorer.warnings)
         check_ledger_gap(checks, args.max_ledger_n_gap)
-        return _record_all(scorer, entries, baseline, context)
+        for note in notes:
+            print(note)
+        return _record_all(scorer, entries, judged, baseline, look, context)
 
     report = _evaluate(scorer, baseline, fixed, sweep, cv=args.cv,
-                       inputs_policy=args.inputs_policy, gate_slice=args.gate_slice,
-                       rerate=rerate)
+                       inputs_policy=args.inputs_policy, rerate=rerate)
     document = _document(args.gw, rounds, drift_check, data, report, checks)
-    if args.format == "json":
-        print(json.dumps(document, indent=1, ensure_ascii=False))
-    else:
-        for line in _table(rounds, drift_check, report, checks, detail=args.detail):
-            print(line)
-    if args.out is not None:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(document, indent=1, ensure_ascii=False) + "\n",
-                            encoding="utf-8")
-        if args.format == "table":
-            print(f"wrote {args.out}")
+    _emit(args, document, _table(rounds, drift_check, report, checks, detail=args.detail))
     _print_warnings(report.warnings)
     check_ledger_gap(checks, args.max_ledger_n_gap)
-    if args.record is not None:
-        argv = ((["--rerate-fixtures"] if rerate else [])
-                + [a for text in args.set for a in ("--set", text)]
-                + [a for text in args.sweep for a in ("--sweep", text)]
-                + (["--cv"] if args.cv else [])
-                + (["--inputs-policy", args.inputs_policy]
-                   if args.inputs_policy != "keep" else [])
-                + (["--gate-slice", args.gate_slice] if args.gate_slice else []))
-        kind = "model" if args.inputs_policy == "keep" else "policy"
-        record = _record(context, args.record, kind, argv, report)
-        path = gates.write_record(args.gates_root, record, force=args.force)
-        if args.format == "table":
-            print(f"wrote {path}")
     return 0
+
+
+def _emit(args: argparse.Namespace, document: Mapping[str, Any], table: Sequence[str]) -> None:
+    text = json.dumps(document, indent=1, ensure_ascii=False)
+    print(text if args.format == "json" else "\n".join(table))
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text + "\n", encoding="utf-8")
+        if args.format == "table":
+            print(f"wrote {args.out}")
+
+
+def _withheld(args: argparse.Namespace, rounds: Sequence[int], last_look: int | None,
+              settings: Set[str], baseline: ModelConfig) -> str | None:
+    """Why this run may not see results, or None when it may. The unchanged
+    model may always: that is the weekly calibration. Fixtures rated again
+    and files that differ from the decided ones count as changes, since both
+    change what is scored."""
+    if not (settings or args.inputs_policy != "keep" or args.rerate_fixtures
+            or args.no_drift_check):
+        return None
+    if closed := gate_protocol.unspent(rounds, last_look):
+        look = gate_rules.next_look(last_look)
+        until = f"until the look after round {look}" if look else "this season"
+        return f"round(s) {', '.join(map(str, closed))} are not released {until}"
+    manifest = args.gates_root / gates.MANIFEST
+    if not settings or not manifest.is_file():
+        return None
+    entries = gates.load_manifest(manifest)
+    own = {entry.name: _entry_variant(entry, baseline).fixed.keys() for entry in entries
+           if entry.is_candidate}
+    blind = gate_protocol.blind_settings(entries, args.gates_root, own)
+    waiting = sorted(f"{setting} (candidate {blind[setting]})"
+                     for setting in settings & blind.keys())
+    return f"{', '.join(waiting)} awaits its first verdict" if waiting else None
+
+
+def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
+                  fixed: dict[str, ConfigValue], sweep: dict[str, list[ConfigValue]],
+                  why: str) -> int:
+    """The check allowed at any time: that the variant runs, and how much it
+    changes the predictions. The rounds' results are never loaded."""
+    if args.cv:
+        raise ValueError(f"--cv picks a value by results, but {why}")
+    if args.max_ledger_n_gap is not None:
+        raise ValueError(f"--max-ledger-n-gap compares scored lines, but {why}")
+    rerate = args.rerate_fixtures
+    history = History.from_args(data_root, args)
+    data = [load_round(data_root=data_root, analysis_root=args.analysis_root,
+                       actuals_root=data_root, gw=r, decisions_root=args.decisions_root,
+                       drift_check=not args.no_drift_check, history=history, rerate=rerate,
+                       outcomes=False)
+            for r in rounds]
+    warnings: list[str] = []
+
+    def predicted(config: ModelConfig, policy: str = "keep") -> dict[tuple[int, int], float]:
+        out = {}
+        for d in data:
+            made = predict_round(d, config, inputs_policy=policy, rerate=rerate)
+            warnings.extend(w for w in made.warnings if w not in warnings)
+            out.update({(d.gw, p.id): p.predicted for p in made.predictions})
+        return out
+
+    base = predicted(DEFAULT_CONFIG)
+    top = _top_keys(base)
+    combos = ([dict(zip(sweep, combo)) for combo in product(*sweep.values())] if sweep else [{}])
+    changes = []
+    for combo in combos:
+        overrides = {**fixed, **combo}
+        variant = predicted(replace(DEFAULT_CONFIG, **overrides), args.inputs_policy)
+        moved = {key: variant[key] - base[key] for key in base}
+        changed = {key for key, by in moved.items() if abs(by) > ERROR_TOLERANCE}
+        changes.append({
+            "label": _variant_label(overrides, args.inputs_policy),
+            "lines": len(base),
+            "lines_changed": len(changed),
+            "top_lines": len(top),
+            "top_lines_changed": len(changed & top),
+            "mean_change": sum(moved.values()) / len(moved),
+            "mean_absolute_change": sum(map(abs, moved.values())) / len(moved),
+        })
+    _emit(args, {"gw": args.gw, "rounds": list(rounds), "results_read": False, "why": why,
+                 "changes": changes, "warnings": warnings},
+          [_header(list(rounds), not args.no_drift_check, rerate),
+           f"no results read: {why}",
+           *(f"{c['label']}: changes {c['lines_changed']} of {c['lines']} predictions, "
+             f"{c['top_lines_changed']} of {c['top_lines']} in the top "
+             f"{gate_rules.RULES.top_n} · mean change {signed(c['mean_change'], 4)} · mean "
+             f"absolute change {c['mean_absolute_change']:.4f}" for c in changes)])
+    _print_warnings(warnings)
+    return 0
+
+
+def _top_keys(predictions: Mapping[tuple[int, int], float]) -> set[tuple[int, int]]:
+    keys = list(predictions)
+    panel = Panel([r for r, _ in keys], [i for _, i in keys], [""] * len(keys),
+                  [0.0] * len(keys), [predictions[k] for k in keys])
+    return {key for key, top in zip(keys, panel.in_top) if top}
 
 
 def _print_warnings(warnings: Sequence[str]) -> None:
@@ -1036,31 +999,24 @@ def _print_warnings(warnings: Sequence[str]) -> None:
 
 
 def _check_record_args(args: argparse.Namespace) -> None:
-    if args.record is not None and args.record_all:
-        raise ValueError("--record and --record-all are exclusive")
     if args.record_all != (args.manifest is not None):
         raise ValueError("--record-all runs a --manifest; give both")
-    if args.force and args.record is None and not args.record_all:
-        raise ValueError("--force re-records; give --record or --record-all")
-    if args.record is not None:
-        gates.check_name(args.record)
     if args.record_all:
         given = [flag for flag, value in (("--set", args.set), ("--sweep", args.sweep),
                                           ("--cv", args.cv), ("--out", args.out),
                                           ("--inputs-policy", args.inputs_policy != "keep"),
-                                          ("--gate-slice", args.gate_slice),
-                                          ("--rerate-fixtures", args.rerate_fixtures))
+                                          ("--rerate-fixtures", args.rerate_fixtures),
+                                          ("--no-drift-check", args.no_drift_check))
                  if value]
         if args.format == "json":
             given.append("--format json")
         if given:
-            raise ValueError(f"--record-all takes each variant from the manifest; drop "
-                             f"{', '.join(given)}")
+            raise ValueError("--record-all judges the manifest's entries on the decided files; "
+                             f"drop {', '.join(given)}")
 
 
 def _check_variant(fixed: Mapping[str, ConfigValue], sweep: Mapping[str, list[ConfigValue]],
-                   cv: bool, *, recording: bool, inputs_policy: str = "keep",
-                   gate_slice: str | None = None, rerate: bool = False) -> None:
+                   cv: bool, *, inputs_policy: str = "keep", rerate: bool = False) -> None:
     both = sorted(fixed.keys() & sweep.keys())
     if both:
         raise ValueError(f"{', '.join(both)} given to both --set and --sweep")
@@ -1072,70 +1028,41 @@ def _check_variant(fixed: Mapping[str, ConfigValue], sweep: Mapping[str, list[Co
     if cv and not sweep:
         raise ValueError("--cv selects a --sweep value; give --sweep")
     if inputs_policy != "keep" and (fixed or sweep):
-        raise ValueError("--inputs-policy gates the inputs alone and a policy record never "
-                         "carries a ship value; drop --set and --sweep")
-    if gate_slice is not None and not (fixed or inputs_policy != "keep" or (sweep and cv)):
-        raise ValueError("--gate-slice gates a variant; give --set, --inputs-policy or "
-                         "--sweep with --cv")
-    if recording and sweep and not cv:
-        raise ValueError("a recorded sweep is gated on its leave-one-round-out lines; "
-                         "pass --cv")
+        raise ValueError("--inputs-policy tests a change of inputs alone; drop --set and "
+                         "--sweep")
 
 
-def _refuse_existing(root: Path, name: str) -> None:
-    path = gates.record_path(root, name)
-    if path.exists():
-        raise ValueError(f"{path} exists — gate records are written once; "
-                         "pass --force to archive it and record again")
-
-
-def _check_existing(root: Path, entries: Sequence[ManifestEntry]) -> None:
-    """An existing record stands in for its entry only when it was recorded
-    from the same kind and arguments."""
+def _check_existing(root: Path, entries: Sequence[ManifestEntry], look: int) -> None:
+    """A run of this look that stopped halfway goes on from its records,
+    which must be of the same entries under the same rules."""
     for entry in entries:
-        record = gates.read_record(root, entry.name)
+        record = gates.read_record(root, gates.look_name(entry.name, look))
         if record is None:
             continue
-        path = gates.record_path(root, entry.name)
-        if record.kind != entry.kind:
-            raise ValueError(f"{path} is kind {record.kind} but the manifest entry is kind "
-                             f"{entry.kind} — re-record it with --force")
-        if tuple(record.argv) != tuple(entry.argv):
-            raise ValueError(f"{path} was recorded with argv {list(record.argv)} but the "
-                             f"manifest entry has argv {list(entry.argv)} — re-record it "
-                             "with --force")
+        path = gates.record_path(root, record.name)
+        if record.rules != gate_rules.identity():
+            raise ValueError(f"{path} was judged under other rules than "
+                             f"{gate_rules.RULES.version} ({gate_rules.digest()})")
+        if (record.kind, tuple(record.argv)) != (entry.kind, tuple(entry.argv)):
+            raise ValueError(f"{path} was recorded as {record.kind} {list(record.argv)} but the "
+                             f"manifest entry is {entry.kind} {list(entry.argv)}; a changed "
+                             "value is a new candidate and needs a new name")
 
 
-def _recorded_baseline(root: Path) -> ModelConfig:
-    """The config manifest entries are judged against: the `baseline`
-    record's config, so a forced re-run reproduces the records, with the
-    user overrides applied, so the gates judge the model production runs.
-    Production's config before the first baseline record."""
+def _look_baseline(root: Path) -> ModelConfig:
+    """The model production runs, by the records: what earlier looks shipped
+    and the user overrides. Without a combined record, the code's own."""
     overrides = gates.load_overrides(root)
-    record = gates.read_record(root, gates.BASELINE)
-    if record is None:
+    combined = gates.read_record(root, gates.COMBINED)
+    if combined is None:
         return gates.apply_overrides(DEFAULT_CONFIG, overrides)
-    if record.kind != "model":
-        raise ValueError(f"{gates.record_path(root, gates.BASELINE)} is a record of kind "
-                         f"{record.kind}; the baseline must be a model record")
-    recorded = record.baseline_config or {}
-    recorded = {**digest_off_values(), **recorded}
-    missing = [f.name for f in fields(ModelConfig) if f.name not in recorded]
-    if missing:
-        raise ValueError(f"{gates.record_path(root, gates.BASELINE)}: baseline_config lacks "
-                         f"{', '.join(missing)} — the production default would fill it and "
-                         "the records would not reproduce; re-record the baseline")
-    return gates.apply_overrides(_overlay(ModelConfig(), recorded), overrides)
+    return gates.production_config(combined, overrides)
 
 
 def _entry_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="manifest entry", add_help=False, allow_abbrev=False,
                                 exit_on_error=False)
     p.add_argument("--set", action="append", default=[])
-    p.add_argument("--sweep", action="append", default=[])
-    p.add_argument("--cv", action="store_true")
-    p.add_argument("--inputs-policy", choices=INPUTS_POLICIES, default="keep")
-    p.add_argument("--gate-slice", choices=tuple(SLICES))
     p.add_argument("--rerate-fixtures", action="store_true")
     return p
 
@@ -1143,40 +1070,29 @@ def _entry_parser() -> argparse.ArgumentParser:
 @dataclass(frozen=True)
 class _EntryVariant:
     fixed: dict[str, ConfigValue]
-    sweep: dict[str, list[ConfigValue]]
-    cv: bool
-    inputs_policy: str
-    gate_slice: str | None
     rerate: bool
 
 
 def _entry_variant(entry: ManifestEntry, config: ModelConfig) -> _EntryVariant:
-    """The entry's arguments parsed against `config`. A `policy` entry
-    edits the inputs and a `model` entry does not: a model value gained on
-    edited inputs would ship into production, which reads them unedited."""
+    """The entry's arguments parsed against `config`: settings at one value
+    each. A sweep is a development tool, and edited inputs are not what
+    production reads, so neither can be judged."""
     try:
-        if entry.kind == "persistence":
-            raise ValueError("a persistence record is written by fpl persistence --record, "
-                             "not by the manifest")
+        parsed, unknown = _entry_parser().parse_known_args(list(entry.argv))
+        if unknown:
+            raise ValueError(f"unknown argument(s) {' '.join(unknown)}; an entry takes --set and "
+                             "--rerate-fixtures")
+        fixed = _parse_sets(parsed.set, config)
+        _check_variant(fixed, {}, False, rerate=parsed.rerate_fixtures)
         if entry.kind == "calibration" and entry.argv:
             raise ValueError("a calibration entry judges the baseline it is given and takes "
                              "no arguments")
-        parsed, unknown = _entry_parser().parse_known_args(list(entry.argv))
-        if unknown:
-            raise ValueError(f"unknown argument(s) {' '.join(unknown)}")
-        fixed = _parse_sets(parsed.set, config)
-        sweep = parse_sweep(parsed.sweep, config)
-        _check_variant(fixed, sweep, parsed.cv, recording=True,
-                       inputs_policy=parsed.inputs_policy, gate_slice=parsed.gate_slice,
-                       rerate=parsed.rerate_fixtures)
-        if entry.kind == "model" and parsed.inputs_policy != "keep":
-            raise ValueError("--inputs-policy belongs in a policy entry, not a model entry")
-        if entry.kind == "policy" and parsed.inputs_policy == "keep":
-            raise ValueError("a policy entry needs --inputs-policy")
+        if entry.kind != "calibration" and entry.name != gates.BASELINE:
+            if not fixed:
+                raise ValueError("no --set: there is nothing to compare")
     except (argparse.ArgumentError, ValueError) as exc:
         raise ValueError(f"manifest entry {entry.name}: {exc}") from None
-    return _EntryVariant(fixed, sweep, parsed.cv, parsed.inputs_policy, parsed.gate_slice,
-                         parsed.rerate_fixtures)
+    return _EntryVariant(fixed, parsed.rerate_fixtures)
 
 
 @dataclass(frozen=True)
@@ -1187,52 +1103,55 @@ class _RecordContext:
     checks: Mapping[int, RoundCheck]
 
 
-def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], base: ModelConfig,
-                context: _RecordContext) -> int:
-    """Each entry without a record, in manifest order, against `base`
-    overlaid with the ship values of earlier passing model entries that the
-    last combined record did not revert; then combined.json afresh. A
-    comparison re-rates the fixtures when its entry asks for it or the
-    saved files were rated at another club half-life than either config's."""
-    root, force = context.args.gates_root, context.args.force
+def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], judged: Sequence[Due],
+                base: ModelConfig, look: int, context: _RecordContext) -> int:
+    """One look: every entry that is due, in manifest order, against `base`
+    overlaid with the settings of the candidates that passed before it, so a
+    candidate must add to them; then combined.json, whose presence with this
+    look's number closes the look. A comparison re-rates the fixtures when
+    its entry asks for it or the saved files were rated at another club
+    half-life than either config's."""
+    root = context.args.gates_root
     saved = [d.fixtures for d in context.data]
-    previous = gates.read_record(root, gates.COMBINED)
-    reverted = set(previous.reverted or ()) if previous is not None else set()
-    records: dict[str, GateRecord] = {}
-    for index, entry in enumerate(entries):
-        existing = gates.read_record(root, entry.name)
-        if existing is not None and not force:
-            records[entry.name] = existing
-            print(f"{entry.name}: record exists — skipped")
+    by_name = {d.entry.name: d for d in judged}
+    passes: list[Due] = []
+    ships: dict[str, Mapping[str, Any]] = {}
+    for entry in entries:
+        if entry.retired is not None or (entry.is_candidate and entry.name not in by_name):
             continue
-        overlay: dict[str, Any] = {}
-        for earlier in entries[:index]:
-            record = records[earlier.name]
-            if (record.kind == "model" and record.verdict == "PASS"
-                    and earlier.name not in reverted):
-                overlay.update(record.ship_value or {})
-        entry_base = _overlay(base, overlay)
-        spec = _entry_variant(entry, entry_base)
-        report = _evaluate(scorer, entry_base, spec.fixed, spec.sweep, cv=spec.cv,
-                           inputs_policy=spec.inputs_policy, gate_slice=spec.gate_slice,
-                           rerate=spec.rerate or _needs_rerating(saved, entry_base))
-        document = _record(context, entry.name, entry.kind, entry.argv, report)
-        gates.write_record(root, document, force=force)
-        records[entry.name] = GateRecord.model_validate(document)
-        for line in gates.summary_lines([records[entry.name]]):
-            print(line)
-
-    passes = [(entry.name, records[entry.name].ship_value or {}) for entry in entries
-              if records[entry.name].kind == "model" and records[entry.name].verdict == "PASS"]
+        name = gates.look_name(entry.name, look)
+        due = by_name.get(entry.name)
+        record = gates.read_record(root, name)
+        if record is not None:
+            print(f"{name}: record exists — skipped")
+        else:
+            entry_base = _overlay(base, {k: v for ship in ships.values()
+                                         for k, v in ship.items()})
+            spec = _entry_variant(entry, entry_base)
+            report = _evaluate(scorer, entry_base, spec.fixed, {}, cv=False,
+                               rerate=spec.rerate or _needs_rerating(saved, entry_base),
+                               terms=None if due is None else due.terms)
+            document = _record(context, name, entry, look, due, report)
+            gates.write_record(root, document, force=False)
+            record = GateRecord.model_validate(document)
+            for line in gates.summary_lines([record]):
+                print(line)
+        if due is not None and record.verdict == gate_rules.PASS:
+            passes.append(due)
+            ships[entry.name] = record.ship_value or {}
 
     def judge(config: ModelConfig) -> Comparison:
         rerate = _needs_rerating(saved, base, config)
-        return compare(scorer.lines(base, rerate=rerate), scorer.lines(config, rerate=rerate))
+        kept = [d for d in passes
+                if all(getattr(config, k) == v for k, v in ships[d.entry.name].items())]
+        return compare(scorer.lines(base, rerate=rerate), scorer.lines(config, rerate=rerate),
+                       terms=gate_protocol.combined_terms(kept))
 
-    result = combine(base, passes, judge)
+    result = combine(base, [(d.entry.name, ships[d.entry.name]) for d in passes], judge)
     rerate = _needs_rerating(saved, base, result.config)
     document = _combined_record(
-        context, Scored("baseline", {}, base, scorer.lines(base, rerate=rerate)), result, rerate)
+        context, Scored("baseline", {}, base, scorer.lines(base, rerate=rerate)), result, rerate,
+        look, gate_protocol.snapshot(entries))
     gates.write_record(root, document, force=True, archive_unchanged=False)
     for line in gates.summary_lines([GateRecord.model_validate(document)]):
         print(line)
@@ -1240,56 +1159,48 @@ def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], base: ModelCo
     return 0
 
 
-def _record(context: _RecordContext, name: str, kind: str, argv: Sequence[str],
-            report: Report) -> dict[str, Any]:
+def _record(context: _RecordContext, name: str, entry: ManifestEntry, look: int,
+            due: Due | None, report: Report) -> dict[str, Any]:
     c = report.comparison
-    if kind == "calibration":
-        return {
-            **_record_base(context, name, kind, argv, report.baseline, report.rerated),
-            "grid": None,
-            "picks": None,
-            "ship_value": None,
-            "comparison": {"p4": p4_document(p4_calibration(report.baseline.lines))},
-            "verdict": None,
-            "reasons": [],
-        }
-    if kind == "policy":
-        ship = None
-    elif report.ship is not None:
-        ship = report.ship.overrides
-    elif not report.sweep_keys and report.variants:
-        ship = report.variants[0].overrides
+    judgment = None if c is None else c.judgment
+    if entry.kind == "calibration":
+        comparison = {"p4": p4_document(p4_calibration(report.baseline.lines))}
     else:
-        ship = None
+        comparison = None if c is None else comparison_document(c)
     record = {
-        **_record_base(context, name, kind, argv, report.baseline, report.rerated),
-        "grid": {key: list(values) for key, values in report.grid.items()} or None,
-        "picks": None if report.picks is None
-        else {str(r): s.overrides for r, s in sorted(report.picks.items())},
-        "ship_value": ship,
-        "comparison": None if c is None else comparison_document(c),
-        "verdict": None if c is None else ("PASS" if c.beats else "FAIL"),
-        "reasons": [] if c is None else list(c.reasons),
+        **_record_base(context, name, entry.kind, entry.argv, report.baseline, report.rerated,
+                       look),
+        "entry": entry.name,
+        "grid": None,
+        "picks": None,
+        "ship_value": report.variants[0].overrides if report.variants else None,
+        "comparison": comparison,
+        "verdict": None if judgment is None else judgment.verdict,
+        "reasons": ([entry.label] if entry.label else []) if judgment is None
+        else list(judgment.reasons),
     }
-    if c is not None and c.slice_gate is not None:
-        record["slice_verdict"] = c.slice_gate.verdict
-        record["hypothesis"] = hypothesis(c, policy=kind == "policy")
+    if due is not None:
+        record.update(level=due.terms.level, attempt=due.attempt, basis=entry.basis,
+                      scored_rounds=list(due.terms.scored_rounds),
+                      fresh_rounds=list(due.terms.fresh_rounds))
     return record
 
 
 def _combined_record(context: _RecordContext, baseline: Scored,
-                     result: Combined, rerated: bool) -> dict[str, Any]:
+                     result: Combined, rerated: bool, look: int,
+                     entries: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """`comparison.p4` always judges the shipped config: the combination's
     lines when it passed, the baseline's when it ships the baseline."""
     c = result.comparison
     return {
-        **_record_base(context, gates.COMBINED, "combined", (), baseline, rerated),
+        **_record_base(context, gates.COMBINED, "combined", (), baseline, rerated, look),
+        "entries": entries,
         "grid": None,
         "picks": None,
         "ship_value": result.overrides,
         "comparison": ({"p4": p4_document(p4_calibration(baseline.lines))} if c is None
                        else comparison_document(c)),
-        "verdict": None if c is None else "PASS",
+        "verdict": None if c is None else gate_rules.PASS,
         "reasons": [],
         "shipped_config": asdict(result.config),
         "reverted": list(result.reverted),
@@ -1297,7 +1208,7 @@ def _combined_record(context: _RecordContext, baseline: Scored,
 
 
 def _record_base(context: _RecordContext, name: str, kind: str, argv: Sequence[str],
-                 baseline: Scored, rerated: bool) -> dict[str, Any]:
+                 baseline: Scored, rerated: bool, look: int) -> dict[str, Any]:
     args = context.args
     store = SnapshotStore(context.data_root)
     actuals = {}
@@ -1308,6 +1219,8 @@ def _record_base(context: _RecordContext, name: str, kind: str, argv: Sequence[s
                               "basis": d.final_basis}
     return {
         "schema_version": gates.SCHEMA_VERSION,
+        "rules": gate_rules.identity(),
+        "look": look,
         "name": name,
         "kind": kind,
         "argv": list(argv),
@@ -1446,13 +1359,10 @@ class _Scorer:
 
 def _evaluate(scorer: _Scorer, baseline: ModelConfig, fixed: dict[str, ConfigValue],
               sweep: dict[str, list[ConfigValue]], *, cv: bool, inputs_policy: str = "keep",
-              gate_slice: str | None = None, rerate: bool = False) -> Report:
+              rerate: bool = False, terms: Terms | None = None) -> Report:
     def score(overrides: dict[str, ConfigValue], policy: str = "keep") -> Scored:
         config = replace(baseline, **overrides)
-        label = ",".join(filter(None, (
-            gates.overrides_text(overrides),
-            f"inputs_policy={policy}" if policy != "keep" else ""))) or "baseline"
-        return Scored(label, overrides, config, scorer.lines(config, policy, rerate=rerate),
+        return Scored(_variant_label(overrides, policy), overrides, config, scorer.lines(config, policy, rerate=rerate),
                       policy)
 
     base = score({})
@@ -1471,11 +1381,17 @@ def _evaluate(scorer: _Scorer, baseline: ModelConfig, fixed: dict[str, ConfigVal
         cv_lines, label_picks = cross_validate({v.label: v.lines for v in variants})
         picks = {r: by_label[label] for r, label in label_picks.items()}
         ship = by_label[ship_value(label_picks, list(by_label))]
-        comparison = compare(base.lines, cv_lines, gate_slice=gate_slice)
+        comparison = compare(base.lines, cv_lines)
     elif not sweep and variants:
-        comparison = compare(base.lines, variants[0].lines, gate_slice=gate_slice)
+        comparison = compare(base.lines, variants[0].lines, terms=terms)
     return Report(base, variants, keys, dict(sweep), picks, ship, comparison,
                   tuple(scorer.warnings), rerated=rerate)
+
+
+def _variant_label(overrides: Mapping[str, Any], policy: str) -> str:
+    return ",".join(filter(None, (
+        gates.overrides_text(overrides),
+        f"inputs_policy={policy}" if policy != "keep" else ""))) or "baseline"
 
 
 def _header(rounds: list[int], drift_check: bool, rerated: bool) -> str:
@@ -1489,25 +1405,22 @@ def _table(rounds: list[int], drift_check: bool, report: Report,
     if not report.sweep_keys or detail:
         out += _baseline_table(report.baseline.lines, checks)
     if report.sweep_keys:
-        base_mae = _mae(report.baseline.lines)
+        base_mse = _mse(report.baseline.lines)
         for variant in report.variants:
             note = ("  (production)" if variant.config == report.baseline.config
                     and variant.inputs_policy == "keep" else "")
             out.append(f"{variant.label}  {_aggregate_text(variant.lines)}  "
-                       f"ΔMAE(in-sample) {signed(_mae(variant.lines) - base_mae, 4)}{note}")
+                       f"ΔMSE(in-sample) {signed(_mse(variant.lines) - base_mse, 4)}{note}")
         if report.picks is None:
-            out.append("gate: not run — a sweep is gated on its leave-one-round-out lines; "
-                       "pass --cv")
             return out
         out.append("LORO picks: " + ", ".join(
             f"{r}→{_pick_text(report.picks[r], report.sweep_keys)}" for r in sorted(report.picks)))
-        out.append(f"ship: {report.ship.label}")
+        out.append(f"suggests: {report.ship.label} (a `grid` candidate, not a verdict)")
     elif report.variants:
         variant = report.variants[0]
         out.append(f"variant {variant.label}  {_aggregate_text(variant.lines)}")
     if report.comparison is not None:
-        policy = bool(report.variants) and report.variants[0].inputs_policy != "keep"
-        out += _comparison_text(report.comparison, detail=detail, policy=policy)
+        out += _comparison_text(report.comparison, detail=detail)
     return out
 
 
@@ -1546,37 +1459,24 @@ def _aggregate_text(lines: Sequence[BacktestLine]) -> str:
     return f"n {agg.n}  bias {signed(agg.bias, 3)}  MAE {agg.mae:.3f}"
 
 
-def _comparison_text(c: Comparison, *, detail: bool, policy: bool) -> list[str]:
+def _comparison_text(c: Comparison, *, detail: bool) -> list[str]:
     wins, rounds = c.round_wins
     out = [
-        f"ΔMAE {signed(c.delta_mae, 4)} [CI {signed(c.ci[0], 3)}, {signed(c.ci[1], 3)}] · "
-        f"bias {signed(c.baseline.bias, 3)}→{signed(c.variant.bias, 3)} · wins {wins}/{rounds}",
-        "per-round ΔMAE: " + ", ".join(f"{r} {signed(v, 4)}" for r, v in c.round_deltas.items()),
+        gates.reading_text(comparison_document(c)),
+        f"bias {signed(c.reading.baseline_bias, 3)}→{signed(c.reading.variant_bias, 3)} · "
+        f"ΔMAE {signed(c.delta_mae, 4)}, wins {wins}/{rounds} (absolute error, not judged)",
+        "per-round ΔMSE: " + ", ".join(f"{r} {signed(v, 4)}"
+                                       for r, v in c.reading.by_round.items()),
+        "per-position ΔMSE: " + ", ".join(
+            f"{pos} {signed(g.delta_mse, 4)} (n {g.n})" for pos, g in c.by_position.items()),
     ]
     if detail:
-        out.append("per-position ΔMAE: " + ", ".join(
-            f"{pos} {signed(g.delta_mae, 4)} (n {g.n})" for pos, g in c.by_position.items()))
-        out.append("slices: " + ", ".join(
-            f"{name} -" if g is None else f"{name} {signed(g.delta_mae, 4)} (n {g.n})"
+        out.append("slices ΔMSE: " + ", ".join(
+            f"{name} -" if g is None else f"{name} {signed(g.delta_mse, 4)} (n {g.n})"
             for name, g in c.slices.items()))
-    out.append("gate: PASS" if c.beats else "gate: FAIL — " + "; ".join(c.reasons))
-    out.append(gates.squared_text(asdict(c.squared)))
-    if c.slice_gate is not None:
-        out += _slice_gate_text(c, policy=policy)
+    out.append("no verdict: spent rounds are for development; a look judges the manifest's "
+               "candidates (--record-all)")
     return out
-
-
-def _slice_gate_text(c: Comparison, *, policy: bool) -> list[str]:
-    g = c.slice_gate
-    head = f"slice {g.name} (n {g.n}): {g.verdict}"
-    if g.reasons:
-        head += " — " + "; ".join(g.reasons)
-    if g.n:
-        wins, rounds = g.round_wins
-        head += (f" · ΔMAE {signed(g.delta_mae, 4)} · bias {signed(g.baseline_bias, 3)}→"
-                 f"{signed(g.variant_bias, 3)} · wins {wins}/{rounds}"
-                 + (" · positions pooled" if g.pooled_positions else ""))
-    return [head, f"hypothesis: {hypothesis(c, policy=policy)}"]
 
 
 def _document(gw: int, rounds: list[int], drift_check: bool, data: Sequence[RoundData],
@@ -1616,39 +1516,29 @@ def _scored_document(scored: Scored) -> dict[str, Any]:
 
 
 def comparison_document(c: Comparison) -> dict[str, Any]:
+    judgment = c.judgment
     return {
         "n": c.n,
         "baseline": c.baseline.model_dump(),
         "variant": c.variant.model_dump(),
+        "reading": asdict(c.reading),
+        "fresh": None if judgment is None else asdict(judgment.fresh),
+        "notes": [] if judgment is None else list(judgment.notes),
         "delta_mae": c.delta_mae,
-        "se": c.se,
-        "ci": list(c.ci),
         "round_deltas": {str(r): v for r, v in c.round_deltas.items()},
         "round_wins": list(c.round_wins),
         "by_position": {pos: _group_document(g) for pos, g in c.by_position.items()},
         "slices": {name: _group_document(g) for name, g in c.slices.items()},
-        "beats": c.beats,
-        "reasons": list(c.reasons),
-        "squared": {**asdict(c.squared), "ci": list(c.squared.ci)},
-        "slice_gate": None if c.slice_gate is None else _slice_gate_document(c.slice_gate),
         "p4": p4_document(c.p4),
     }
-
-
-def _slice_gate_document(g: SliceGate) -> dict[str, Any]:
-    document = asdict(g)
-    document["reasons"] = list(g.reasons)
-    for key in ("ci", "round_wins"):
-        if document[key] is not None:
-            document[key] = list(document[key])
-    return document
 
 
 def _group_document(group: GroupComparison | None) -> dict[str, Any] | None:
     if group is None:
         return None
     return {"n": group.n, "baseline": group.baseline.model_dump(),
-            "variant": group.variant.model_dump(), "delta_mae": group.delta_mae}
+            "variant": group.variant.model_dump(), "delta_mae": group.delta_mae,
+            "delta_mse": group.delta_mse}
 
 
 def _parse_sets(texts: Sequence[str], config: ModelConfig) -> dict[str, ConfigValue]:
@@ -1693,5 +1583,5 @@ def _span(rounds: list[int]) -> str:
     return str(rounds[0]) if len(rounds) == 1 else f"{rounds[0]}-{rounds[-1]}"
 
 
-def _mae(lines: Sequence[BacktestLine]) -> float:
-    return sum(abs(line.error) for line in lines) / len(lines)
+def _mse(lines: Sequence[BacktestLine]) -> float:
+    return sum(line.error ** 2 for line in lines) / len(lines)

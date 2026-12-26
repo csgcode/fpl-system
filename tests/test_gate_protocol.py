@@ -1,0 +1,168 @@
+"""Which rounds are released to a changed model, and which candidates a look
+judges on what terms: decided from the manifest and the records alone."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from fpl import gate_rules, gates
+from fpl.gate_protocol import (
+    Terms,
+    blind_settings,
+    combined_terms,
+    due,
+    look_for,
+    snapshot,
+    unspent,
+)
+from fpl.gates import ManifestEntry
+from tests.test_gates_cli import COMBINED_NEW, NEW_RECORD
+
+
+def _entry(name: str = "x", **changes) -> ManifestEntry:
+    return ManifestEntry(**{"name": name, "kind": "model", "argv": ("--set", "blend_k=300"),
+                            "basis": "prior", "scored_from": 3, "fresh_from": 16, **changes})
+
+
+def _look(root: Path, look: int, entries, verdicts: dict[str, str], reverted=()) -> None:
+    """The records a finished look leaves."""
+    root.mkdir(exist_ok=True)
+    for name, verdict in verdicts.items():
+        record = {**NEW_RECORD, "name": gates.look_name(name, look), "entry": name,
+                  "look": look, "verdict": verdict}
+        gates.write_record(root, record, force=False)
+    gates.write_record(root, {**COMBINED_NEW, "look": look, "entries": snapshot(entries),
+                              "reverted": list(reverted)}, force=True)
+
+
+def test_the_first_look_takes_rounds_3_to_18_and_nothing_else():
+    assert look_for(range(3, 19), None) == 18
+    for rounds in (range(3, 18), range(4, 19), range(3, 20), range(16, 19)):
+        with pytest.raises(ValueError, match="look after round 18, over --rounds 3-18"):
+            look_for(list(rounds), None)
+
+
+def test_a_look_is_taken_once_and_the_dates_are_fixed():
+    with pytest.raises(ValueError, match="look after round 18 is taken; .*round 26"):
+        look_for(range(3, 19), 18)
+    assert look_for(range(3, 27), 18) == 26
+    with pytest.raises(ValueError, match="no more verdicts this season"):
+        look_for(range(3, 35), 34)
+
+
+def test_rounds_past_the_last_look_are_unspent():
+    assert unspent(range(3, 19), None) == [16, 17, 18]
+    assert unspent(range(3, 20), 18) == [19]
+    assert unspent(range(3, 16), None) == []
+
+
+def test_first_verdicts_take_their_basis_level_and_rounds(tmp_path):
+    entries = [_entry("p"), _entry("g", basis="grid"),
+               _entry("d", basis="developed", scored_from=16), _entry("late", fresh_from=19)]
+    judged, notes = due(entries, tmp_path, 18)
+    assert [(d.entry.name, d.terms, d.attempt) for d in judged] == [
+        ("p", Terms("model", 0.05, tuple(range(3, 19)), (16, 17, 18)), 1),
+        ("g", Terms("model", 0.025, tuple(range(3, 19)), (16, 17, 18)), 1)]
+    assert notes == ["d: waits for 8 scored rounds, has 3",
+                     "late: waits for a later look (fresh from round 19)"]
+
+
+def test_a_later_verdict_halves_the_level_and_is_fresh_since_the_last(tmp_path):
+    entries = [_entry("p"), _entry("d", basis="developed", scored_from=16)]
+    _look(tmp_path, 18, entries, {"p": "NOT SHOWN"})
+    [p, d], _ = due([*entries], tmp_path, 26)
+    assert (p.attempt, p.terms) == (
+        2, Terms("model", 0.025, tuple(range(3, 27)), tuple(range(19, 27))))
+    assert (d.attempt, d.terms.scored_rounds, d.terms.fresh_rounds) == (
+        1, tuple(range(16, 27)), tuple(range(16, 27)))
+
+
+def test_a_candidate_out_of_levels_or_already_passed_is_not_judged(tmp_path):
+    entries = [_entry("g", basis="grid"), _entry("won"), _entry("dropped")]
+    _look(tmp_path, 18, entries, {"g": "FAIL", "won": "PASS", "dropped": "PASS"}, ["dropped"])
+    _look(tmp_path, 26, entries, {"g": "FAIL"}, ["dropped"])
+    judged, notes = due(entries, tmp_path, 34)
+    assert [(d.entry.name, d.attempt) for d in judged] == [("dropped", 2)]
+    assert notes == ["g: no verdict left this season",
+                     "won: passed at an earlier look — part of the baseline"]
+
+
+def test_an_entry_added_after_a_look_cannot_claim_the_rounds_it_saw(tmp_path):
+    _look(tmp_path, 18, [_entry("x")], {"x": "FAIL"})
+    with pytest.raises(ValueError, match="new was added after .* must be 19, not 16"):
+        due([_entry("x"), _entry("new")], tmp_path, 26)
+    judged, _ = due([_entry("x"), _entry("new", fresh_from=19)], tmp_path, 26)
+    assert judged[1].terms.fresh_rounds == tuple(range(19, 27))
+
+
+@pytest.mark.parametrize("changed", [{"argv": ("--set", "blend_k=301")}, {"basis": "grid"}])
+def test_a_changed_entry_is_a_new_candidate(tmp_path, changed):
+    _look(tmp_path, 18, [_entry("x")], {"x": "FAIL"})
+    with pytest.raises(ValueError, match="x changed since the look after round 18"):
+        due([_entry("x", **changed)], tmp_path, 26)
+
+
+def test_a_look_judges_at_most_four(tmp_path):
+    with pytest.raises(ValueError, match="at most 4"):
+        due([_entry(f"x{i}") for i in range(5)], tmp_path, 18)
+
+
+def test_retired_and_information_entries_are_never_judged(tmp_path):
+    entries = [ManifestEntry(name="old", kind="policy", argv=("--anything",), retired="settled"),
+               ManifestEntry(name="i", kind="info", argv=("--set", "blend_k=300"))]
+    assert due(entries, tmp_path, 18) == ([], [])
+
+
+def test_old_records_count_as_no_look_and_no_verdict(tmp_path):
+    from tests.test_gates_cli import _record
+
+    for name in ("x", "x-gw11", "combined"):
+        old = _record(name, kind="combined" if name == "combined" else "model",
+                      verdict=None if name == "combined" else "PASS")
+        (tmp_path / f"{name}.json").write_text(json.dumps(old), encoding="utf-8")
+    assert gates.last_look(tmp_path) is None
+    [judged], _ = due([_entry("x")], tmp_path, 18)
+    assert judged.attempt == 1
+
+
+def test_passing_candidates_are_judged_together_on_the_rounds_they_share(tmp_path):
+    entries = [_entry("p"), _entry("d", basis="developed", scored_from=16)]
+    _look(tmp_path, 18, entries, {"p": "FAIL"})
+    judged, _ = due(entries, tmp_path, 26)
+    together = combined_terms(judged)
+    assert together == Terms("model", 0.05, tuple(range(16, 27)), tuple(range(16, 27)))
+    [alone] = [d for d in judged if d.entry.name == "d"]
+    assert combined_terms([alone]) == alone.terms
+
+
+def test_a_blind_setting_stays_hidden_until_its_first_verdict(tmp_path):
+    entries = [_entry("p"), _entry("d", basis="developed", scored_from=16)]
+    settings = {"p": {"blend_k"}, "d": {"blend_floor"}}
+    assert blind_settings(entries, tmp_path, settings) == {"blend_k": "p"}
+    _look(tmp_path, 18, entries, {"p": "FAIL"})
+    assert blind_settings(entries, tmp_path, settings) == {}
+
+
+@pytest.mark.parametrize("changes, message", [
+    ({"basis": None}, "needs basis"),
+    ({"fresh_from": 17}, "not the first round after a look"),
+    ({"scored_from": 5}, "scored from round 3"),
+    ({"basis": "developed"}, "scored from round 16"),
+    ({"kind": "level"}, "basis is developed"),
+    ({"kind": "info"}, "only a candidate"),
+    ({"kind": "policy", "basis": None, "scored_from": None, "fresh_from": None}, "retired"),
+    ({"retired": " "}, "needs a reason"),
+])
+def test_an_entry_that_breaks_the_protocol_is_refused(changes, message):
+    with pytest.raises(ValueError, match=message):
+        _entry(**changes)
+
+
+def test_every_look_has_a_level_and_enough_fresh_rounds():
+    starts = (gate_rules.RULES.spent_before_first_look, *gate_rules.RULES.looks)
+    for before, look in zip(starts, gate_rules.RULES.looks):
+        assert look - before >= gate_rules.RULES.min_fresh_rounds
+    assert gate_rules.t_upper(19, 0.0125)

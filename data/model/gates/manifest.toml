@@ -1,64 +1,96 @@
+# What a look of the backtest gate runs, in order; the rules and the dates of
+# the looks are in docs/ep-model.md §8. A candidate is an entry of kind "model"
+# that is not retired: its settings at fixed values, how those values were
+# chosen (basis), the first round it is scored on, and the first round whose
+# results nobody had used when the entry was committed. A look judges at most
+# four. A changed value is a new candidate and needs a new name. A retired
+# entry is never run; it keeps its place so that its old record still sorts
+# with the others.
+
 [[gate]]
 name = "baseline"
 kind = "model"
 argv = []
 
 [[gate]]
-name = "prior-weight"
+name = "club-half-life"
 kind = "model"
-argv = ["--sweep", "blend_k=600,300,450,900,1200", "--cv"]
+argv = ["--rerate-fixtures", "--set", "club_half_life_matches=5"]
+basis = "grid"
+scored_from = 3
+fresh_from = 16
 
 [[gate]]
-name = "drop-promoted"
-kind = "policy"
-argv = ["--inputs-policy", "drop_promoted", "--gate-slice", "promoted"]
-
-[[gate]]
-name = "drop-no-history"
-kind = "policy"
-argv = ["--inputs-policy", "drop_no_history", "--gate-slice", "no_history"]
-
-[[gate]]
-name = "no-history-k"
+name = "history-k"
 kind = "model"
-argv = ["--sweep", "blend_k_no_history=none,150,300", "--cv", "--gate-slice", "no_history"]
-
-[[gate]]
-name = "recency"
-kind = "model"
-argv = ["--sweep", "half_life_matches=none,2,3,4,6", "--sweep", "opponent_adjust=false,true", "--cv"]
-
-[[gate]]
-name = "saves-adjust"
-kind = "model"
-argv = ["--set", "opponent_adjust_saves=true"]
+argv = ["--set", "blend_k_history_low=300"]
+basis = "prior"
+scored_from = 3
+fresh_from = 16
 
 [[gate]]
 name = "effective-minutes"
 kind = "model"
 argv = ["--set", "blend_on_effective_minutes=true"]
+basis = "prior"
+scored_from = 3
+fresh_from = 16
 
 [[gate]]
-name = "finishing"
-kind = "model"
-argv = ["--sweep", "finishing_k=none,20,10,5,2,1", "--cv"]
-
-[[gate]]
-name = "saves-club"
-kind = "model"
-argv = ["--set", "saves_club_normalise=true"]
-
-[[gate]]
-name = "history-k"
-kind = "model"
-argv = ["--sweep", "blend_k_history_low=none,100,200,300", "--cv"]
-
-[[gate]]
-name = "club-half-life"
-kind = "model"
-argv = ["--rerate-fixtures", "--set", "club_half_life_matches=5"]
+name = "half-life-override"
+kind = "info"
+argv = ["--set", "half_life_matches=none"]
+label = "owner override: production's half-life of 3 matches against none"
 
 [[gate]]
 name = "p4"
 kind = "calibration"
 argv = []
+
+[[gate]]
+name = "prior-weight"
+kind = "model"
+argv = ["--sweep", "blend_k=600,300,450,900,1200", "--cv"]
+retired = "the owner keeps the prior weight at 600"
+
+[[gate]]
+name = "drop-promoted"
+kind = "policy"
+argv = ["--inputs-policy", "drop_promoted", "--gate-slice", "promoted"]
+retired = "a change of the analyst's inputs is not a model setting, and the rules judge settings"
+
+[[gate]]
+name = "drop-no-history"
+kind = "policy"
+argv = ["--inputs-policy", "drop_no_history", "--gate-slice", "no_history"]
+retired = "a change of the analyst's inputs is not a model setting, and the rules judge settings"
+
+[[gate]]
+name = "no-history-k"
+kind = "model"
+argv = ["--sweep", "blend_k_no_history=none,150,300", "--cv", "--gate-slice", "no_history"]
+retired = "replaced by history-k; the two settings cannot be used together"
+
+[[gate]]
+name = "recency"
+kind = "model"
+argv = ["--sweep", "half_life_matches=none,2,3,4,6", "--sweep", "opponent_adjust=false,true", "--cv"]
+retired = "the owner set the half-life by an override; half-life-override shows what it costs or gains"
+
+[[gate]]
+name = "saves-adjust"
+kind = "model"
+argv = ["--set", "opponent_adjust_saves=true"]
+retired = "failed under the old rules, and nothing new speaks for it"
+
+[[gate]]
+name = "finishing"
+kind = "model"
+argv = ["--sweep", "finishing_k=none,20,10,5,2,1", "--cv"]
+retired = "failed under the old rules, and nothing new speaks for it"
+
+[[gate]]
+name = "saves-club"
+kind = "model"
+argv = ["--set", "saves_club_normalise=true"]
+retired = "failed under the old rules, and nothing new speaks for it"
