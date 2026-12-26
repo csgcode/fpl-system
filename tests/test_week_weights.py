@@ -22,6 +22,7 @@ from fpl.objective import (
     HORIZON,
     HORIZON_WEIGHTS,
     BandLow,
+    Market,
     Move,
     bank_unlocks,
     best_lineup,
@@ -39,8 +40,9 @@ from fpl.objective import (
 )
 from fpl.plan_search import bench_value, bench_weights, cut_view, grade_plan, read_plans
 from fpl.store import SnapshotStore
+from fpl.transfer_bar import TransferBar
 from tests.test_objective_cli import GW, repo, run  # noqa: F401
-from tests.test_plan_search import SQUAD, Brute, random_case, sides
+from tests.test_plan_search import LAYOUT, SQUAD, Brute, D, F, M, random_case, row, sides
 
 TILTED = (1.5, 1.3, 1.1, 0.9, 0.7, 0.5)
 # Far from equal, and not falling with the week: no reading may rely on order.
@@ -217,6 +219,24 @@ def test_the_weighted_search_finds_what_scoring_every_plan_finds(block):
         assert (sides(found.recommended) if found.recommended else None) == recommended, seed
         met |= set(best)
     assert met == {1, 2, 3}
+
+
+def test_a_negative_ep_does_not_break_the_weighted_search():
+    """Selling all three forwards empties their place while the flexible places
+    hold negative players: the first forward bought fills the place, the next
+    two each push a negative player out. The bound allows for that only when
+    the amount that lifts the negative EP to zero is weighed with it."""
+    layout = [*LAYOUT, F, F, F, M, M, M]
+    eps = [-4.0] * len(LAYOUT) + [5.0] * 3 + [4.5] * 3
+    eps[LAYOUT.index(D)] = 12.0  # the captain, whatever is bought
+    view = {pid: row(pid, position, [ep] + [0.0] * (HORIZON - 1), club=pid)
+            for pid, (position, ep) in enumerate(zip(layout, eps), start=1)}
+    owned = Market({pid: view[pid].price for pid in SQUAD}, 0, 3, "relayed")
+    found = read_plans(SQUAD, None, owned, weigh(view, TILTED), weigh(view, TILTED)).search
+    best, _ = Brute(SQUAD, owned, scale(view, TILTED), scale(view, TILTED), TransferBar(),
+                    BandLow()).run(found.sizes)
+    assert best[3][1] == {16, 17, 18}
+    assert {n: sides(p) for n, p in found.best.items()} == best
 
 
 def test_the_cut_view_of_the_plan_door_keeps_the_weights():

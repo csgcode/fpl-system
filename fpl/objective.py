@@ -795,9 +795,8 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     hit scores GW N only, unweighed; a wildcard scores the weighed horizon
     like the greedy plan it must beat. A transfer chip must beat the greedy
     no-chip plan, net of its hits, by CHIP_GATE on blend without losing on
-    prior-only; an
-    `expiring` chip (fpl/chips.py says play it now) needs only a positive
-    blend edge. Both bars are the blend-only greedy reference. Without a
+    prior-only; an `expiring` chip (fpl/chips.py says play it now) needs only a
+    positive blend edge. Both bars are the blend-only greedy reference. Without a
     chip, a plan that takes any other move of a near tie whose final winner
     is not its blend-best move fails; a plan that takes that winner may fall
     short of the bar by the winner's gap to the blend-best move. A plan that

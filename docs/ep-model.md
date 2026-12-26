@@ -573,13 +573,14 @@ decides which plan to propose.
   says nothing about them. Otherwise `objective` prints a `week weights:` line
   under its first line, and the JSON adds `week_weights`.
   - *Weighed:* every sum over the six gameweeks, on both readings. That is the
-    single moves, the marginals, the greedy reference and its tie-breaks, the
-    band-low drop, the bank unlocks, the linked pairs, the plan search with its
-    bench charge, the plan rule and the plan door. The bars themselves do not
-    change.
+    single moves, the marginals, the greedy reference, the blend margin that
+    makes two of its moves a near tie, the band-low drop, the bank unlocks, the
+    linked pairs, the plan search with its bench charge, the plan rule and the
+    plan door. The bars themselves do not change.
   - *Not weighed:* every reading of one gameweek. That is the XI, the captain,
     the bench order, the near-tie XI↔bench pairs, a free hit plan (scored on GW N
-    alone), and the `chip` and `chip-window` lines.
+    alone), and the `chip` and `chip-window` lines. The P(4+) and return rate
+    that settle a near tie are not weighed either.
   - *Wildcard:* weighed. It is judged by its lead over the greedy plan, which
     was chosen and scored with the weights, so both sides must use the same
     ones. Its new players are also transfers, and rest on the same six
