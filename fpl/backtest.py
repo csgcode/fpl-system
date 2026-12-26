@@ -23,10 +23,12 @@ The unchanged model may be scored on any round.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import math
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Hashable, Mapping, Sequence, Set
@@ -100,6 +102,21 @@ class RoundData:
     warnings: tuple[str, ...] = ()
     rating_inputs: fixture_ratings.RatingInputs | None = None
     undecided: str | None = None
+
+
+class DriftedInputs(ValueError):
+    """A round's files differ from its decision commit. `restore` says how to
+    get the decided ones back."""
+
+    def __init__(self, gw: int, commit: str, changed: Sequence[str], restore: str) -> None:
+        self.what = f"gw{gw} inputs differ from decision commit {commit[:12]}: {', '.join(changed)}"
+        self.restore = restore
+        super().__init__(f"{self.what} — restore them, or pass --no-drift-check to score the "
+                         "files on disk")
+
+    @property
+    def for_a_look(self) -> str:
+        return f"{self.what}. A look needs the decided files: {self.restore}"
 
 
 def load_round(
@@ -637,15 +654,20 @@ def _load_final_actuals(actuals_root: Path, gw: int) -> tuple[EventLive, str]:
     name = f"event-live-e{gw}"
     path = store.path(gw + 1, name)
     if not path.is_file():
-        raise ValueError(f"no actuals for round {gw}: {path} is missing")
+        raise ValueError(f"no actuals for round {gw}: {path} is missing — fetch it with "
+                         f"{_fetch_results(gw)}")
     proof = live_final(actuals_root, gw + 1, gw)
     if proof is None:
         raise ValueError(
             f"{path} is not final: its sidecar has no `final` key and no kept bootstrap of "
             f"gw{gw + 1} or later, fetched at or before it, shows event {gw} data_checked "
-            f"— refetch with fpl event-live --gw {gw + 1} --round {gw} --force"
+            f"— refetch with {_fetch_results(gw)} --force"
         )
     return EventLive.model_validate(store.load(gw + 1, name)), proof.basis
+
+
+def _fetch_results(gw: int) -> str:
+    return f"fpl event-live --gw {gw + 1} --round {gw}"
 
 
 def _check_drift(data_root: Path, analysis_root: Path, decisions_root: Path, gw: int,
@@ -685,10 +707,25 @@ def _check_drift(data_root: Path, analysis_root: Path, decisions_root: Path, gw:
             paths.append(priors)
     changed = drifted(repo, sha, paths)
     if changed:
-        raise ValueError(f"gw{gw} inputs differ from decision commit {sha[:12]}: "
-                         + ", ".join(changed)
-                         + " — restore them, or pass --no-drift-check to score the files on disk")
+        raise DriftedInputs(gw, sha, changed, _restore_step(repo, sha, changed, raw))
     return sha, _missing_from(repo, sha, gw, analysis, raw)
+
+
+def _restore_step(repo: Path, sha: str, changed: Sequence[str], raw: str | None) -> str:
+    """The command that puts the decided files back, each snapshot with the
+    sidecar that dates it, and the files the commit never held."""
+    sidecars = [f"{raw}/.meta/{name.removeprefix(raw + '/')}" for name in changed
+                if raw is not None and name.startswith(raw + "/")]
+    held = set(_git(repo, "ls-tree", "-r", "--name-only", sha, "--", *changed,
+                    *sidecars).splitlines())
+    back = [name for name in [*changed, *sidecars] if name in held]
+    added = [name for name in changed if name not in held]
+    steps = []
+    if back:
+        steps.append(f"git checkout {sha[:12]} -- {' '.join(map(shlex.quote, back))}")
+    if added:
+        steps.append(f"move out {', '.join(added)}, which the commit does not hold")
+    return "; ".join(steps)
 
 
 def _missing_from(repo: Path, sha: str, gw: int, analysis: str, raw: str | None) -> str | None:
@@ -866,13 +903,8 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     if args.record_all:
         _check_look_root(roots, args)
         look = gate_protocol.look_for(rounds, gates.last_look(args.gates_root))
-        entries = gates.load_manifest(args.manifest)
         baseline = _look_baseline(args.gates_root)
-        specs = {entry.name: _entry_variant(entry, baseline) for entry in entries
-                 if entry.retired is None}
-        judged, notes = gate_protocol.due(
-            entries, args.gates_root, look, baseline=asdict(baseline),
-            settings={name: spec.fixed for name, spec in specs.items()})
+        entries, specs, judged, notes = _plan_look(args.gates_root, look, baseline)
         saved = [load_fixtures(args.analysis_root / f"gw{r}" / fixture_ratings.JSON_FILENAME)
                  for r in rounds]
         rerate = _needs_rerating(saved, baseline)
@@ -890,10 +922,19 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
 
     drift_check = not args.no_drift_check
     history = History.from_args(data_root, args)
-    data = [load_round(data_root=data_root, analysis_root=args.analysis_root,
-                       actuals_root=data_root, gw=r, decisions_root=args.decisions_root,
-                       drift_check=drift_check, history=history, rerate=load_ratings)
-            for r in rounds]
+    data, drifts = [], []
+    for r in rounds:
+        try:
+            data.append(load_round(data_root=data_root, analysis_root=args.analysis_root,
+                                   actuals_root=data_root, gw=r,
+                                   decisions_root=args.decisions_root, drift_check=drift_check,
+                                   history=history, rerate=load_ratings))
+        except DriftedInputs as exc:
+            if not args.record_all:
+                raise
+            drifts.append(exc.for_a_look)
+    if drifts:
+        raise ValueError("\n".join(drifts))
     if args.record_all and (undecided := [d.undecided for d in data if d.undecided]):
         raise ValueError("a look judges the decided inputs only: " + "; ".join(undecided))
     scorer = _Scorer(data)
@@ -920,6 +961,18 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     _print_warnings(report.warnings)
     check_ledger_gap(checks, args.max_ledger_n_gap)
     return 0
+
+
+def _plan_look(root: Path, look: int, baseline: ModelConfig) -> tuple[
+        list[ManifestEntry], dict[str, _EntryVariant], list[Due], list[str]]:
+    """The manifest's entries, the live ones' settings, the candidates `look`
+    judges and a note on each other one. Raises ValueError on a wrong entry."""
+    entries = gates.load_manifest(root / gates.MANIFEST)
+    specs = {entry.name: _entry_variant(entry, baseline) for entry in entries
+             if entry.retired is None}
+    judged, notes = gate_protocol.due(entries, root, look, baseline=asdict(baseline),
+                                      settings={name: s.fixed for name, s in specs.items()})
+    return entries, specs, judged, notes
 
 
 def _emit(args: argparse.Namespace, document: Mapping[str, Any], table: Sequence[str]) -> None:
@@ -957,9 +1010,12 @@ def _withheld(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
     """Why this run may not see results, or None when it may. The unchanged
     model on the decided inputs always may: that is the weekly calibration.
     Fixtures rated again and files that differ from the decided ones count as
-    changes, since both change what is scored."""
+    changes, since both change what is scored. So does a constant in the code
+    that is not production's."""
     for root in roots:
         last_look = gates.last_look(root)
+        production = asdict(_look_baseline(root))
+        edited = {key for key, value in asdict(baseline).items() if production[key] != value}
         if closed := gate_protocol.unspent(rounds, last_look):
             changed = (settings or args.inputs_policy != "keep" or args.rerate_fixtures
                        or args.no_drift_check)
@@ -968,12 +1024,13 @@ def _withheld(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
             released = f"round(s) {', '.join(map(str, closed))} are not released {until}"
             if changed:
                 return released
-            if baseline != _look_baseline(root):
+            if edited:
                 return (f"{released}, and the code's model is not the one the records in {root} "
                         "say production runs")
             if why := _undecided(data_root, args, closed):
                 return f"{released}, and the inputs may not be the decided ones: {why}"
-        if settings and (waiting := _waiting(root, last_look, settings, baseline)):
+        tested = settings | edited
+        if tested and (waiting := _waiting(root, last_look, tested, baseline)):
             return f"{waiting} awaits its first verdict"
     return None
 
@@ -1003,9 +1060,10 @@ def _waiting(root: Path, last_look: int | None, settings: Set[str],
 def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
                   fixed: dict[str, ConfigValue], sweep: dict[str, list[ConfigValue]],
                   why: str) -> int:
-    """The check allowed at any time: whether each round would load for a
-    look, that the variant runs, and how much it changes the predictions. The
-    rounds' results are never loaded. Exit 1 when a round does not load."""
+    """The check allowed at any time: whether the manifest and each round
+    would do for the next look, that the variant runs, and how much it changes the predictions. The
+    rounds' results are never loaded. Exit 1 when the
+    manifest is wrong or a round does not load."""
     if args.cv:
         raise ValueError(f"--cv picks a value by results, but {why}")
     if args.max_ledger_n_gap is not None:
@@ -1020,7 +1078,8 @@ def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[in
                                 drift_check=not args.no_drift_check, history=history,
                                 rerate=rerate, outcomes=False)
         except (ValueError, OSError) as exc:
-            readiness[r] = f"does not load: {exc}"
+            shown = exc.for_a_look if isinstance(exc, DriftedInputs) else exc
+            readiness[r] = f"does not load: {shown}"
             continue
         data.append(loaded)
         readiness[r] = ((f"loads, but a look would refuse it: {loaded.undecided}"
@@ -1036,9 +1095,12 @@ def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[in
             out.update({(d.gw, p.id): p.predicted for p in made.predictions})
         return out
 
+    planned, wrong = _next_look_plan(_guard_roots(data_root, args.gates_root)[-1])
     head = [_header(list(rounds), not args.no_drift_check, rerate), f"no results read: {why}",
+            *planned,
             *(f"round {r}: {state}" for r, state in readiness.items())]
     document = {"gw": args.gw, "rounds": list(rounds), "results_read": False, "why": why,
+                "manifest": planned,
                 "readiness": {str(r): state for r, state in readiness.items()}}
     if len(data) < len(rounds):
         _emit(args, document, head)
@@ -1069,15 +1131,31 @@ def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[in
              f"{gate_rules.RULES.top_n} · mean change {signed(c['mean_change'], 4)} · mean "
              f"absolute change {c['mean_absolute_change']:.4f}" for c in changes)])
     _print_warnings(warnings)
-    return 0
+    return int(wrong)
+
+
+def _next_look_plan(root: Path) -> tuple[list[str], bool]:
+    """What the next look would judge by today's manifest, and whether it
+    would refuse the manifest."""
+    look = gate_rules.next_look(gates.last_look(root))
+    if look is None or not (root / gates.MANIFEST).is_file():
+        return [], False
+    try:
+        _, _, judged, notes = _plan_look(root, look, _look_baseline(root))
+    except (ValueError, OSError) as exc:
+        return [f"manifest: the look after round {look} would refuse it: {exc}"], True
+    names = ", ".join(d.entry.name for d in judged) or "nothing"
+    return [f"manifest: the look after round {look} judges {names}",
+            *(f"manifest: {note}" for note in notes)], False
 
 
 def _results_state(data_root: Path, gw: int) -> str:
     """Whether the round's results are there and final, by the snapshot's
     sidecar and the kept bootstraps; the snapshot itself is not opened."""
     if not SnapshotStore(data_root).path(gw + 1, f"event-live-e{gw}").is_file():
-        return "not saved yet"
-    return "final" if live_final(data_root, gw + 1, gw) else "not final yet"
+        return f"not saved yet, fetch with {_fetch_results(gw)}"
+    return ("final" if live_final(data_root, gw + 1, gw)
+            else f"not final yet, refetch with {_fetch_results(gw)} --force")
 
 
 def _top_keys(predictions: Mapping[tuple[int, int], float]) -> set[tuple[int, int]]:
@@ -1126,24 +1204,42 @@ def _check_variant(fixed: Mapping[str, ConfigValue], sweep: Mapping[str, list[Co
                          "--sweep")
 
 
-# The code a verdict depends on: the predictions, the history and ratings they
-# read, and the gate.
-_VERDICT_CODE = ("ep.py", "fixture_ratings.py", "season_store.py", "consistency.py", "calibrate.py",
-                 "models.py", "kickoffs.py", "gate_rules.py", "gate_protocol.py", "gates.py",
-                 "backtest.py")
+def _verdict_code() -> dict[str, str]:
+    """The hash of every module of this package a verdict can depend on: this
+    one and all it imports, directly or not."""
+    package = Path(__file__).resolve().parent
+    found: dict[str, str] = {}
+    waiting = [Path(__file__).stem]
+    while waiting:
+        path = package / f"{waiting.pop()}.py"
+        if path.name in found or not path.is_file():
+            continue
+        source = path.read_bytes()
+        found[path.name] = hashlib.sha256(source).hexdigest()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.ImportFrom) and node.module == package.name:
+                waiting += [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                waiting += _own_module(node.module)
+            elif isinstance(node, ast.Import):
+                waiting += [name for alias in node.names for name in _own_module(alias.name)]
+    return dict(sorted(found.items()))
+
+
+def _own_module(dotted: str) -> list[str]:
+    package, _, name = dotted.partition(".")
+    return [name] if package == Path(__file__).resolve().parent.name and name else []
 
 
 def _open_look(entries: Sequence[ManifestEntry], judged: Sequence[Due], base: ModelConfig,
                look: int, context: _RecordContext) -> None:
     """Fixes everything this look's verdicts depend on, before the first."""
-    package = Path(__file__).resolve().parent
     document = gate_protocol.opening(
         entries, judged, look,
         baseline_config=asdict(base),
         overrides=[o.model_dump(mode="json")
                    for o in gates.load_overrides(context.args.gates_root)],
-        code={name: hashlib.sha256((package / name).read_bytes()).hexdigest()
-              for name in _VERDICT_CODE},
+        code=_verdict_code(),
         history_from=context.args.history_from,
         decision_commits={str(d.gw): d.commit for d in context.data},
         results={r: actual["sha256"] for r, actual in _actuals_document(context).items()})

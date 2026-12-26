@@ -307,6 +307,13 @@ def write_atomic(path: Path, text: str) -> None:
     os.replace(part, path)
 
 
+def archive_record(root: Path, name: str) -> None:
+    """Moves a record out of `root` into the archive."""
+    path = record_path(root, name)
+    _archive(path, datetime.now(timezone.utc))
+    path.unlink()
+
+
 def _archive(path: Path, moment: datetime) -> None:
     """Copies the record to the archive; the caller then replaces it. A copy
     a stopped run already made is not made twice."""

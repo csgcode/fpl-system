@@ -78,15 +78,16 @@ def due(entries: Sequence[ManifestEntry], root: Path, look: int, *,
     each one that is not. `settings` gives each candidate's settings and
     `baseline` those of the model it would be judged against. Refuses an
     entry changed since an earlier look, a setting judged before or listed
-    twice under another name, an entry whose `fresh_from` claims rounds that
+    twice under another name (a setting the baseline already has makes no
+    difference), an entry whose `fresh_from` claims rounds that
     were seen before it was added, and more candidates than a look may
     judge."""
     combined = gates.read_record(root, gates.COMBINED)
     last = gates.last_look(root)
     before = (combined.entries or {}) if last is not None else {}
     verdicts = _verdicts(root, look)
-    owner = {_key(record.ship_value or {}): name for name, records in verdicts.items()
-             for _, record in records}
+    owner = {key: name for name, records in verdicts.items() for _, record in records
+             for key in _keys(record.ship_value or {}, record.baseline_config or {})}
     judged: list[Due] = []
     notes: list[str] = []
     for entry in entries:
@@ -99,10 +100,14 @@ def due(entries: Sequence[ManifestEntry], root: Path, look: int, *,
             raise ValueError(f"manifest entry {name} changed since a look judged it (last look: "
                              f"round {last}); a changed value is a new candidate and needs a "
                              "new name")
-        first = owner.setdefault(_key(own), name)
-        if first != name:
-            raise ValueError(f"manifest entry {name} has the settings of {first}; a new name "
-                             "does not give a setting a new first verdict")
+        keys = _keys(own, baseline)
+        taken = {owner[key] for key in keys if key in owner} - {name}
+        if taken and not earlier:
+            raise ValueError(f"manifest entry {name} has the settings of "
+                             f"{', '.join(sorted(taken))}; a new name does not give a setting a "
+                             "new first verdict")
+        for key in keys:
+            owner.setdefault(key, name)
         if (name not in before and not earlier
                 and entry.fresh_from <= gate_rules.spent_through(last)):
             raise ValueError(f"manifest entry {name} was added after round {last}'s look, so "
@@ -140,11 +145,18 @@ def _verdicts(root: Path, before: int) -> dict[str, list[tuple[int, gates.GateRe
     for look in gate_rules.RULES.looks:
         if look >= before:
             break
-        for path in sorted(root.glob(f"*-gw{look}.json")):
-            record = gates.read_record(root, path.stem)
+        for record in _records(root, look):
             if record.rules is not None and record.level is not None:
                 found.setdefault(record.entry, []).append((look, record))
     return found
+
+
+def _records(root: Path, look: int) -> list[gates.GateRecord]:
+    """What a look wrote, its combined record apart. Other records may end in
+    the same `-gw<round>`, so the record itself says which look it is of."""
+    records = [gates.read_record(root, path.stem)
+               for path in sorted(root.glob(f"*-gw{look}.json"))]
+    return [record for record in records if record.look == look]
 
 
 def _same_entry(record: gates.GateRecord, entry: ManifestEntry) -> bool:
@@ -152,8 +164,10 @@ def _same_entry(record: gates.GateRecord, entry: ManifestEntry) -> bool:
             == (entry.kind, tuple(entry.argv), entry.basis))
 
 
-def _key(settings: Mapping[str, Any]) -> tuple:
-    return tuple(sorted(settings.items()))
+def _keys(settings: Mapping[str, Any], baseline: Mapping[str, Any]) -> set[tuple]:
+    """The settings as given, and those of them that differ from `baseline`."""
+    moved = {k: v for k, v in settings.items() if k not in baseline or baseline[k] != v}
+    return {tuple(sorted(each.items())) for each in (settings, moved) if each}
 
 
 def opening_path(root: Path, look: int) -> Path:
@@ -177,21 +191,30 @@ def opening(entries: Sequence[ManifestEntry], judged: Sequence[Due], look: int,
 
 def open_look(root: Path, document: Mapping[str, Any]) -> bool:
     """Writes the look's opening, or checks a stopped look's against it. A
-    look that was stopped has shown results, so it goes on only as it was
-    opened. True when it goes on. An open look is not a look taken."""
+    look that was stopped with a result written has shown it, so it goes on
+    only as it was opened. One stopped before that is opened again as things
+    stand now. True when it goes on. An open look is not a look taken."""
     look = document["look"]
     path = opening_path(root, look)
+    records = _records(root, look)
+    text = json.dumps(document, indent=1, ensure_ascii=False) + "\n"
     if not path.exists():
-        records = sorted(p.name for p in root.glob(f"*-gw{look}.json"))
         if records:
             raise ValueError(f"{root} holds records of the look after round {look} "
-                             f"({', '.join(records)}) but not {path}, which says how it was "
-                             "opened; restore that file")
-        gates.write_atomic(path, json.dumps(document, indent=1, ensure_ascii=False) + "\n")
+                             f"({', '.join(r.name for r in records)}) but not {path}, which says "
+                             "how it was opened; restore that file")
+        gates.write_atomic(path, text)
         return False
     opened = _read_opening(path)
     changed = sorted(key for key in opened.keys() | document.keys()
                      if opened.get(key) != document.get(key))
+    if changed and all(record.entry == gates.BASELINE for record in records):
+        # The baseline's own figures are open to anyone, but they are of the
+        # model and code before the change, so the look writes them again.
+        for record in records:
+            gates.archive_record(root, record.name)
+        gates.write_atomic(path, text)
+        return False
     if changed:
         raise ValueError(f"the look after round {look} was opened and stopped, and "
                          f"{', '.join(changed)} changed since; its results have been seen, so it "
@@ -233,9 +256,10 @@ def combined_terms(passes: Collection[Due]) -> Terms:
 def blind_settings(entries: Sequence[ManifestEntry], root: Path,
                    settings: Mapping[str, Collection[str]]) -> dict[str, str]:
     """The settings no one may score before their candidate's first verdict,
-    with the candidate's name. A verdict counts once its look is closed. `settings` gives each entry's settings. A
-    developed candidate is exempt: it is judged only on rounds after its
-    commit, so its past results spoil nothing."""
+    with the candidate's name. A verdict counts once its look is closed.
+    `settings` gives each entry's settings. A developed candidate is exempt:
+    it is judged only on rounds after its commit, so its past results spoil
+    nothing."""
     last = gates.last_look(root)
     judged = _verdicts(root, last + 1) if last is not None else {}
     return {setting: entry.name for entry in entries

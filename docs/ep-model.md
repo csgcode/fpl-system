@@ -1120,8 +1120,8 @@ printed notes included and its comments left out. It does not cover the code
 that applies the rules: which lines are compared and how they are grouped,
 which level and rounds a candidate gets, and which verdict switches a setting
 on. Tests hold that code instead (`tests/test_gate_protocol.py`,
-`tests/test_backtest_look.py`), and each look keeps the hash of every file its
-verdicts depend on.
+`tests/test_backtest_look.py`), and each look keeps the hash of every module of
+`fpl` that the backtest loads.
 
 ### The rules
 
@@ -1181,8 +1181,10 @@ the manifest entries, the level and rounds of each verdict, the current model
 and the overrides, and hashes of the code and of the results. A look that was
 stopped has already shown results, so it goes on only while all of this is
 unchanged, and otherwise names what changed. A stopped look is not a look
-taken: its rounds stay closed and its candidates still wait. If a fault in the
-code itself stops a look, only the user can decide to open it again.
+taken: its rounds stay closed and its candidates still wait. A look that
+stopped before it wrote any record but the current model's own has shown
+nothing, so it may be opened again after a change. When a fault in the code
+stops a look later than that, only the user can decide to open it again.
 
 Rounds up to the last look are spent: anyone may use their results to develop
 a change. Before the first look, rounds up to 15 are spent. Later rounds are
@@ -1193,8 +1195,9 @@ predictions change, and by how much. `--set`, `--sweep`, `--inputs-policy`,
 holds, on every round, for the setting of a `prior` or `grid` candidate that
 waits for its first verdict, so that its value cannot be adjusted to what was
 seen. The current model itself may be scored on any round, but on a closed
-round only when it is the model the records say production runs and the inputs
-are known to be the decided ones; otherwise no results are printed. The
+round only when the inputs are known to be the decided ones. A constant in
+`DEFAULT_CONFIG` that differs from the model the records say production runs
+counts as a change of that setting. The
 records under `data/model/gates/` count even when `--gates-root` names another
 folder. `fpl calibrate`, `conditions` and `persistence` read recorded
 predictions and are not affected.
@@ -1216,8 +1219,10 @@ setting. Its `basis` says how the value was chosen:
 - A look judges at most four candidates.
 - An entry must not change after a look has judged it, and an entry added
   after a look cannot claim the rounds that look released. The run refuses
-  both. A new value is a new candidate with a new name. The same value under a
-  new name is refused, so a new name never gives back a level already used.
+  both. A new value is a new candidate with a new name. The same settings
+  under a new name are refused, also when a setting the current model already
+  has is added or left out, so a new name never gives back a level already
+  used.
 - A candidate counts as switched on when the current model has its settings,
   not because it once passed. One that passed but was dropped from the
   combination is judged again like any other.
@@ -1263,8 +1268,13 @@ the entry answers for that.
 - **It cannot tell that the model's code was edited.** A changed constant in
   `DEFAULT_CONFIG` is noticed, but a changed formula in `fpl/ep.py` is scored
   as the current model. Every new formula goes behind a `ModelConfig` field
-  that is off by default. Code changed between the start and the end of a
-  stopped look is noticed.
+  that is off by default. A look that was stopped does notice any change to
+  the modules of `fpl` that the backtest loads.
+- **Marking a waiting candidate `retired` opens its setting.** The setting may
+  then be scored on the spent rounds, and nothing stops the entry from being
+  made live again before its look. Do not do that: such an entry has seen
+  results, so its basis is no longer true. During a stopped look the setting
+  stays hidden.
 - **It guards against mistakes, not intent.** Whoever deletes or edits the
   records can open any round. The records are in git, so it shows.
 
@@ -1283,14 +1293,29 @@ uv run python -m fpl backtest --gw 18 --rounds 3-17 --rerate-fixtures
 uv run python -m fpl backtest --gw 19 --rounds 3-18 --rerate-fixtures
 ```
 
-While a round in the list is closed, this opens no results. It prints one line
-a round: whether its inputs match the decision commit and its players have
-their history, and whether its results are saved and final. It exits 1 when a
-round does not load. `--rerate-fixtures` belongs in it because the first look
-needs it too.
+While a round in the list is closed, this opens no results. It prints which
+candidates the next look would judge, or why it would refuse the manifest. Then
+it prints one line a round: whether its inputs match the decision commit and
+its players have their history, and whether its results are saved and final. It
+exits 1 when the manifest is wrong or a round does not load.
+`--rerate-fixtures` belongs in it because the first look needs it too.
 
-Run the look once the look's last round is data-checked and the collector has saved
-its event-live snapshot. For the first look:
+A look needs each round's files as they were decided. Transfers applied after
+the decision commit refresh that week's bootstrap, so a round can differ from
+its commit in an ordinary week. The check and the look then print, for each
+such round, the command that brings the decided files back:
+
+```
+git checkout <decision commit> -- data/raw/gw<N>/bootstrap.json data/raw/gw<N>/.meta/bootstrap.json
+```
+
+Run it as printed, from the top of the repository. When the look is closed, put
+the later files back with `git checkout HEAD -- <the same files>`. A stopped
+look must be finished first.
+
+Run the look once its last round is data-checked and the collector has saved its
+event-live snapshot. When the snapshot is missing, the refusal names the
+command that fetches it. For the first look:
 
 ```
 uv run python -m fpl backtest --gw 19 --rounds 3-18 \
@@ -1312,7 +1337,8 @@ For the second, `--gw 27 --rounds 3-26`; for the third, `--gw 35 --rounds
    two gameweek cycles.
 
 A run that stops halfway goes on from the records it wrote when it is started
-again with nothing changed. `combined.json` is written last and closes the
+again with nothing changed. Until then, merge no change to a module of `fpl`
+that the backtest loads. `combined.json` is written last and closes the
 look. Commit `looks/` with the records.
 
 ### Candidates for the first look

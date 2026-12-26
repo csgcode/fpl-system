@@ -313,7 +313,8 @@ def test_a_look_waits_for_the_final_results_of_its_last_round(own_season, root, 
     (own_season[0] / "gw19" / "event-live-e18.json").unlink()
     run_all = _manifest(root, _entry("k", "--set", "blend_k=300", **CANDIDATE))
     assert _run(own_season, root, *run_all) == 1
-    assert "no actuals for round 18" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "no actuals for round 18" in err and "fpl event-live --gw 19 --round 18" in err
     assert _files(root) == {root / gates.MANIFEST}
 
 
@@ -440,7 +441,7 @@ def test_a_stopped_look_refuses_other_overrides_code_or_results(own_season, root
     overrides.unlink()
 
     with monkeypatch.context() as patch:
-        patch.setattr(backtest, "_VERDICT_CODE", ("ep.py",))
+        patch.setattr(backtest, "_verdict_code", lambda: {"ep.py": "other"})
         assert _run(own_season, root, *run_all) == 1
     assert "and code changed since" in capsys.readouterr().err
 
@@ -628,7 +629,8 @@ def test_the_check_without_results_says_whether_each_round_would_load(own_season
     assert _run(own_season, root, *argv) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "round 17: loads; results final" in lines
-    assert "round 18: loads; results not saved yet" in lines
+    assert ("round 18: loads; results not saved yet, fetch with fpl event-live --gw 19 --round 18"
+            in lines)
 
     (raw / "gw17" / "players" / "summary-1.json").unlink()
     _edit_inputs(own_season[1])
@@ -730,3 +732,110 @@ def test_a_candidate_after_a_passed_half_life_is_rated_again_too(season, root, m
     after = _record(root, "k-gw18")
     assert after["data"]["fixtures"] == "re-rated"
     assert after["baseline_config"]["club_half_life_matches"] == 2
+
+
+def test_the_check_without_results_reports_a_wrong_entry_in_advance(season, root, capsys,
+                                                                    no_results):
+    good = _entry("k", "--set", "blend_k=300", **CANDIDATE)
+    later = _entry("later", "--set", "blend_floor=0.9", **{**CANDIDATE, "fresh_from": 19})
+    _manifest(root, good, later)
+    assert _run(season, root, "--rerate-fixtures") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "manifest: the look after round 18 judges k" in lines
+    assert "manifest: later: waits for a later look (fresh from round 19)" in lines
+    for wrong, why in (({**good, "fresh_from": 17}, "not the first round after a look"),
+                       (_entry("bad", "--set", "blend_q=1", **CANDIDATE), "blend_q"),
+                       (_entry("twin", "--set", "blend_k=300", **CANDIDATE),
+                        "has the settings of k")):
+        _manifest(root, *([good] if wrong["name"] != "k" else []), wrong)
+        assert _run(season, root, "--rerate-fixtures") == 1
+        out = capsys.readouterr().out
+        assert "manifest: the look after round 18 would refuse it" in out and why in out
+
+
+# --- faults around a look ------------------------------------------------------
+
+
+def test_a_candidates_value_in_the_code_is_a_setting_under_test(season, root, capsys, monkeypatch,
+                                                                no_results):
+    _manifest(root, *STOPPED)
+    (root / "combined.json").write_text(json.dumps(_old_combined()), encoding="utf-8")
+    monkeypatch.setattr(backtest, "DEFAULT_CONFIG", replace(DEFAULT_CONFIG, blend_k=300.0))
+    assert _run(season, root, rounds="3-15") == 0
+    out = capsys.readouterr().out
+    assert _no_results(out) and "blend_k (candidate k) awaits its first verdict" in out
+
+
+def test_a_look_says_how_to_restore_a_bootstrap_refreshed_after_the_decision(own_season, root,
+                                                                             capsys):
+    """An applied transfer refreshes the week's bootstrap after its commit."""
+    raw, _ = own_season
+    repo, bootstrap = raw.parent, raw / "gw18" / "bootstrap.json"
+    decided = _git(repo, "rev-parse", "HEAD").strip()
+    meta = raw / "gw18" / ".meta" / "bootstrap.json"
+    kept = bootstrap.read_bytes(), meta.read_bytes()
+    bootstrap.write_text(bootstrap.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    meta.write_text(meta.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    extra = raw / "gw17" / "players" / "summary-99.json"
+    extra.write_text("{}", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "transfers applied")
+    run_all = _manifest(root, _entry("k", "--set", "blend_k=300", **CANDIDATE))
+    command = (f"git checkout {decided[:12]} -- raw/gw18/bootstrap.json "
+               "raw/gw18/.meta/bootstrap.json")
+
+    assert _run(own_season, root, "--rerate-fixtures") == 1
+    checked = capsys.readouterr().out
+    assert _run(own_season, root, *run_all) == 1
+    refused = capsys.readouterr().err
+    for text in (checked, refused):
+        assert command in text and "--no-drift-check" not in text
+        assert "move out raw/gw17/players/summary-99.json" in text
+    assert _files(root) == {root / gates.MANIFEST}
+
+    extra.unlink()
+    subprocess.run(command.split(), cwd=repo, check=True)
+    assert (bootstrap.read_bytes(), meta.read_bytes()) == kept
+    assert _run(own_season, root, *run_all) == 0
+
+
+def test_a_look_stopped_before_any_result_can_be_opened_again(season, root, monkeypatch, capsys):
+    real = backtest._evaluate
+
+    def fault(scorer, base, fixed, *args, **kwargs):
+        if fixed:
+            raise ValueError("a fault in the code")
+        return real(scorer, base, fixed, *args, **kwargs)
+
+    run_all = _manifest(root, *STOPPED)
+    with monkeypatch.context() as patch:
+        patch.setattr(backtest, "_evaluate", fault)
+        patch.setattr(backtest, "_verdict_code", lambda: {"backtest.py": "faulty"})
+        assert _run(season, root, *run_all) == 1
+    assert {p.name for p in root.glob("*-gw18.json")} == {"baseline-gw18.json"}
+    before = _record(root, "baseline-gw18")
+    assert _run(season, root, *run_all) == 0
+    opened = json.loads((root / "looks" / "gw18.json").read_text(encoding="utf-8"))
+    assert "ep.py" in opened["code"]
+    [archived] = (root / "archive").glob("baseline-gw18.*.json")
+    assert json.loads(archived.read_text(encoding="utf-8")) == before
+
+
+def test_the_opening_names_the_history_source_and_every_module_a_verdict_loads(season, root):
+    run_all = _manifest(root, STOPPED[0])
+    assert _run(season, root, *run_all) == 0
+    opened = json.loads((root / "looks" / "gw18.json").read_text(encoding="utf-8"))
+    assert opened["history_from"] == "summaries"
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import sys, fpl.backtest; print(*(m.split('.')[1] for m in "
+                               "sys.modules if m.startswith('fpl.')))"],
+        capture_output=True, text=True, check=True, cwd=Path(gates.__file__).parent.parent)
+    assert {f"{name}.py" for name in loaded.stdout.split()} <= opened["code"].keys()
+
+
+def test_a_persistence_record_named_after_the_round_does_not_stop_the_look(season, root):
+    from tests.test_gates_cli import PASSING
+
+    (root / "persistence-gw18.json").write_text(
+        json.dumps({**PASSING, "name": "persistence-gw18"}), encoding="utf-8")
+    assert _run(season, root, *_manifest(root, STOPPED[0])) == 0
