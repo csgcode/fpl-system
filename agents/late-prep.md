@@ -38,7 +38,7 @@ and return what they print. You make no judgment and change no decision.
 
 ```
 python3 - <<'EOF'
-import json, os
+import json, os, subprocess
 N = <N>
 plan = json.load(open(f'data/decisions/gw{N}/plan.json'))
 boot = json.load(open(f'data/raw/gw{N}/bootstrap.json'))
@@ -61,6 +61,17 @@ log = f'data/executor/gw{N}/runs.jsonl'
 runs = [json.loads(l) for l in open(log)] if os.path.exists(log) else []
 made = [r for r in runs if r['command'] == 'make-transfers']
 print('transfers log:', f"{made[-1]['outcome']} at {made[-1]['at']}" if made else 'no make-transfers run')
+view = subprocess.run(['uv', 'run', 'python', '-m', 'fpl', 'players', '--gw', str(N), '--kickoffs', '--fields', 'id,name,status,chance_of_playing,news', '--format', 'json'], capture_output=True, text=True)
+if view.returncode:
+    print('standing flag: not read —', (view.stderr.strip().splitlines() or ['no error text'])[-1])
+else:
+    ours = {p['element'] for p in plan['picks']}
+    flagged = [r for r in json.loads(view.stdout) if r['id'] in ours and (r['status'] != 'a' or r['chance_of_playing'] == 0)]
+    for r in flagged:
+        chance = 'none' if r['chance_of_playing'] is None else f"{r['chance_of_playing']}%"
+        print('standing flag:', r['id'], '|', r['name'], '|', r['status'], '|', chance, '| back_gw', r['back_gw'] or 'none', '|', r['news'])
+    if not flagged:
+        print('standing flag: none')
 EOF
 ```
 
@@ -68,7 +79,11 @@ EOF
    When step 2 failed it is an older read, possibly from before the
    transfers were applied: report the `owned:` line with
    `(sell file not refreshed)` after it. The `transfers log:` line is the
-   last `make-transfers` outcome the CLI logged.
+   last `make-transfers` outcome the CLI logged. The `standing flag:` lines
+   are the flags of the decided 15 in the weekly snapshot,
+   data/raw/gwN/bootstrap.json. `make-transfers` may have refreshed it after
+   the weekly decision, so a flag raised in between shows here and not in
+   step 4. Report `standing flag: not read — …` as printed.
 
 4. FPL flags — exactly this, `--data-root` before `flags`:
 
@@ -78,7 +93,8 @@ EOF
 
    The fresh bootstrap and the flags delta go to data/late/raw/gwN/; the
    weekly snapshot data/raw/gwN/bootstrap.json is only read, as the
-   baseline, so every `gate:` line is a change since the weekly decision.
+   baseline. Every `gate:` line is a change since that snapshot was saved:
+   at the weekly decision, or later when `make-transfers` ran after it.
    Record the exit code, the `baseline age:` line, the `gate:` line, every
    indented line between it and the `pool (informational):` line, and the
    `wrote …` line. Exit 0 and 3 are both results to report; any other exit
@@ -108,5 +124,6 @@ flags: exit <code>; <baseline age line>; <gate: line>
   <each indented gate line, verbatim — or `none`>
 flags delta: <path after "wrote ">
 ids: <the printed ids: line>
+<every printed `standing flag:` line, verbatim>
 <the 15 roster: lines, verbatim>
 ```
