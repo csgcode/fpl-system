@@ -109,6 +109,7 @@ class Row:
     ret5: tuple[int, int] | None = None
     xgi90: float | None = None
     dc90: float | None = None
+    p_start_gw: tuple[float, ...] = ()
 
     def ep(self, k: int) -> float:
         return self.ep_gw[k] if k < len(self.ep_gw) else 0.0
@@ -1083,6 +1084,7 @@ def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping) -> Row:
         xgi90=(float(rates["xg90"]) + float(rates.get("xa90") or 0.0)
                if rates.get("xg90") is not None else None),
         dc90=float(rates["dc90"]) if rates.get("dc90") is not None else None,
+        p_start_gw=tuple(float(p) for p in p_start_gw),
     )
 
 

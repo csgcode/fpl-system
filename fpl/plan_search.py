@@ -1,0 +1,824 @@
+"""Whole transfer plans: the rule one plan must pass, and an exact search for
+the best plans of free moves.
+
+A plan is a set of sales and a set of buys, as many of each per position. Its
+parts are every smaller choice of its sales with a same-shape choice of its
+buys, doing nothing included. Which buy replaces which sale never matters.
+
+score(squad) = objective − bench charge − band-low drop, on the blend and on
+the prior-only view. A plan passes when, against every part that is itself
+affordable and club-legal (doing nothing always counts), it gains at least the
+summed bars of the extra moves on blend, and blend + prior-only of the
+difference is at least FREE_COMBINED_FLOOR.
+
+The bars of `TransferBar` add up from one amount per sold player, one per
+bought player and one per deadline, so a set of moves has one bar sum however
+it is paired. With net = blend gain − summed bars, passing is the same as
+"no part has a higher net or a higher blend + prior-only gain".
+
+Ranking: among the passing plans within RANK_BAND net of the best, the fewest
+transfers, then the higher prior-only gain, then blend, then ids.
+
+Bench charge: the bench scores zero in the objective, so a sale of a playing
+substitute looks free. charge(squad) is the expected value of automatic
+substitutions the squad has lost against the owned one, never a credit.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from itertools import combinations
+
+from fpl.objective import (
+    _EPS,
+    _ORDER_DP,
+    CLUB_LIMIT,
+    HORIZON,
+    NO_BAND,
+    SHAPE,
+    BandLow,
+    Market,
+    Move,
+    Row,
+    View,
+    _sell_price,
+    apply_moves,
+    best_lineup,
+    dead_bench,
+    ft_next,
+    pool,
+)
+from fpl.models import Position
+from fpl.transfer_bar import FREE_COMBINED_FLOOR, TransferBar
+
+# True makes the plan rule the verdict of a plan without a chip or a hit.
+PLAN_RULE_BINDING = False
+RANK_BAND = 0.5
+MAX_MOVES = 3
+# Chance that a starter in week k of the horizon plays 0 minutes. Measured on
+# our own fielded outfielders of GW3-16, followed for five more weeks: 1/130,
+# 2/120, 4/109, 7/109, 8/100 and 10/90 had 0 minutes.
+ABSENT_BY_WEEK = (0.01, 0.02, 0.04, 0.06, 0.08, 0.11)
+# (start probability at least, chance of 0 minutes), never below the week's
+# figure. From all players' calibration ledgers of GW3-16.
+ABSENT_BY_START = ((0.85, 0.0), (0.70, 0.10), (0.50, 0.17), (0.25, 0.30), (0.05, 0.50))
+ABSENT_BELOW = 0.80
+# Search nodes after which the search stops and says so.
+MAX_NODES = 300_000
+
+# Slack on every bound, so rounding never prunes a plan an exact comparison
+# would keep.
+_SLACK = 1e-7
+_NONE = -math.inf
+_ORDER = (Position.GKP, Position.DEF, Position.MID, Position.FWD)
+# Starting places only a position can fill; FLEX more go to any outfielder.
+_RESERVED = {Position.GKP: 1, Position.DEF: 3, Position.MID: 2, Position.FWD: 1}
+_FLEX = 4
+
+
+# ---------------------------------------------------------- bench charge
+
+
+def absence(row: Row, k: int) -> float:
+    """The chance `row` plays 0 minutes in week k, given he is in the XI."""
+    if row.ep(k) == 0:
+        return 1.0
+    p = row.p_start_gw[k] if k < len(row.p_start_gw) else row.p_start0
+    floor = next((rate for least, rate in ABSENT_BY_START if p >= least), ABSENT_BELOW)
+    return max(ABSENT_BY_WEEK[k], floor)
+
+
+def _bench_week(absent: Iterable[float], bench_eps: Sequence[float]) -> float:
+    """Σ over the bench in order of P(at least j starters absent) × EP."""
+    none, one, two = 1.0, 0.0, 0.0
+    for q in absent:
+        two = two * (1 - q) + one * q
+        one = one * (1 - q) + none * q
+        none *= 1 - q
+    at_least = (1 - none, 1 - none - one, 1 - none - one - two)
+    return sum(p * ep for p, ep in zip(at_least, bench_eps))
+
+
+def bench_value(squad: Sequence[int], view: View) -> float:
+    """The expected points of automatic substitutions over the horizon.
+    Outfield only, starters absent independently, substitutes in EP order;
+    the formation limits on a substitution are ignored."""
+    total = 0.0
+    for k in range(HORIZON):
+        lineup = best_lineup(squad, view, k)
+        total += _bench_week(
+            (absence(view[pid], k) for pid in lineup.xi if view[pid].position != Position.GKP),
+            [view[pid].ep(k) for pid in lineup.bench if view[pid].position != Position.GKP])
+    return total
+
+
+# ---------------------------------------------------------------- plans
+
+
+@dataclass(frozen=True)
+class Plan:
+    """`moves` pairs sales and buys by id within a position. `blend` and
+    `prior` are gains over doing nothing after the band-low `drop` and the
+    view's bench `charge`; `bench_change` is the uncapped change in bench
+    value; `bars` the moves' summed bars."""
+
+    moves: tuple[Move, ...]
+    blend: float
+    prior: float
+    drop: float
+    charge: tuple[float, float]
+    bench_change: tuple[float, float]
+    bars: float
+    bank_after: int
+    squad_after: tuple[int, ...]
+    dead_before: int
+    dead_after: int
+    ft_next: int
+
+    @property
+    def net(self) -> float:
+        return self.blend - self.bars
+
+    @property
+    def combined(self) -> float:
+        return self.blend + self.prior
+
+    @property
+    def size(self) -> int:
+        return len(self.moves)
+
+    @property
+    def moves_arg(self) -> str:
+        """The `--moves` value that names this plan."""
+        return ",".join(f"{m.out}:{m.into}" for m in self.moves) or "none"
+
+    @property
+    def dead_created(self) -> int:
+        return max(0, self.dead_after - self.dead_before)
+
+
+@dataclass(frozen=True)
+class PlanGrade:
+    """`beaten_by` is the part the plan fails against by most; `gain` the
+    plan's (blend, prior-only) gain over it and `bar` the summed bars of the
+    extra moves."""
+
+    plan: Plan
+    beaten_by: Plan | None = None
+    gain: tuple[float, float] = (0.0, 0.0)
+    bar: float = 0.0
+
+    @property
+    def passed(self) -> bool:
+        return self.beaten_by is None
+
+
+@dataclass(frozen=True)
+class PlanSearch:
+    """`best` holds the highest-net passing plan per number of transfers.
+    `space` counts every same-shape choice of sales and buys, before budget
+    and club limit; `scored` the squads scored with their bench charge."""
+
+    sizes: tuple[int, ...]
+    best: Mapping[int, Plan]
+    recommended: Plan | None
+    reason: str
+    space: int
+    scored: int
+    nodes: int = 0
+    truncated: bool = False
+
+    @property
+    def top_net(self) -> float | None:
+        return max((plan.net for plan in self.best.values()), default=None)
+
+
+_Outs = tuple[int, ...]
+_Ins = tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class _Score:
+    blend: float
+    prior: float
+    net: float
+    bench: tuple[float, float]
+    charge: tuple[float, float]
+
+    @property
+    def combined(self) -> float:
+        return self.blend + self.prior
+
+
+class _Scorer:
+    """Scores of squads named by (sales, buys), both sorted by id."""
+
+    def __init__(self, squad: Sequence[int], market: Market, blend: View, prior: View,
+                 bar: TransferBar, band_low: BandLow, buyable: Iterable[int]) -> None:
+        self.squad = tuple(squad)
+        self.market = market
+        self.blend, self.prior = blend, prior
+        self.bar = bar
+        self.band_low = band_low
+        ids = {*squad, *buyable}
+        self.position = {pid: blend[pid].position for pid in ids}
+        self.club = {pid: blend[pid].club for pid in ids}
+        self.price = {pid: blend[pid].price for pid in ids}
+        self.sell = {pid: _sell_price(pid, market, blend) for pid in squad}
+        self.drop = {pid: band_low.total(pid) for pid in ids}
+        self.eps = tuple(self._shifted(view, ids) for view in (blend, prior))
+        self.absent = tuple({pid: tuple(absence(view[pid], k) for k in range(HORIZON))
+                             for pid in ids} for view in (blend, prior))
+        self.owned_clubs = Counter(self.club[pid] for pid in squad)
+        self.sold_bar, self.bought_bar = self._bar_parts(ids)
+        self._cache: dict[tuple[_Outs, _Ins], _Score] = {}
+        self._owned = self._totals(self.squad)
+        self._nothing = _Score(0.0, 0.0, 0.0, (0.0, 0.0), (0.0, 0.0))
+
+    @staticmethod
+    def _shifted(view: View, ids: Iterable[int]) -> dict[int, tuple[float, ...]]:
+        """EP per week, raised by one amount per week when any is negative.
+        Every full squad fields as many players, so gains are unchanged,
+        while an empty place is never better than a player."""
+        ids = list(ids)
+        raise_by = [max(0.0, -min(view[pid].ep(k) for pid in ids)) for k in range(HORIZON)]
+        return {pid: tuple(view[pid].ep(k) + raise_by[k] for k in range(HORIZON)) for pid in ids}
+
+    def _bar_parts(self, ids: Iterable[int]) -> tuple[dict[int, float], dict[int, float]]:
+        """bar(o → i) = sold[o] + bought[i], the deadline part and the base
+        counted with the sale."""
+        sold: dict[int, float] = dict.fromkeys(self.squad, 0.0)
+        bought: dict[int, float] = {}
+        for position in _ORDER:
+            outs = [pid for pid in self.squad if self.position[pid] == position]
+            ins = sorted(pid for pid in ids
+                         if pid not in self.squad and self.position[pid] == position)
+            if not outs or not ins:
+                continue
+            first = {i: self._bar(outs[0], i) for i in ins}
+            sold.update({o: self._bar(o, ins[0]) for o in outs})
+            bought.update({i: first[i] - first[ins[0]] for i in ins})
+        return sold, bought
+
+    def _bar(self, out: int, into: int) -> float:
+        return self.bar.of(Move(out, into), self.blend, self.market.free_transfers).value
+
+    def pairing(self, outs: _Outs, ins: _Ins) -> tuple[Move, ...]:
+        return tuple(Move(o, i) for position in _ORDER for o, i in zip(
+            sorted(pid for pid in outs if self.position[pid] == position),
+            sorted(pid for pid in ins if self.position[pid] == position)))
+
+    def bars(self, outs: _Outs, ins: _Ins) -> float:
+        return sum(self.sold_bar[o] for o in outs) + sum(self.bought_bar[i] for i in ins)
+
+    def bank(self, outs: _Outs, ins: _Ins) -> int:
+        return (self.market.bank + sum(self.sell[o] for o in outs)
+                - sum(self.price[i] for i in ins))
+
+    def legal(self, outs: _Outs, ins: _Ins) -> bool:
+        """Affordable, and no bought player's club over the limit. Doing
+        nothing is always open, whatever the bank."""
+        if not ins:
+            return True
+        if self.bank(outs, ins) < 0:
+            return False
+        sold = [self.club[o] for o in outs]
+        bought = [self.club[i] for i in ins]
+        return all(self.owned_clubs[c] - sold.count(c) + bought.count(c) <= CLUB_LIMIT
+                   for c in bought)
+
+    def after(self, outs: _Outs, ins: _Ins) -> tuple[int, ...]:
+        into = {move.out: move.into for move in self.pairing(outs, ins)}
+        return tuple(into.get(pid, pid) for pid in self.squad)
+
+    @property
+    def scored(self) -> int:
+        return len(self._cache)
+
+    def score(self, outs: _Outs, ins: _Ins) -> _Score:
+        if not outs:
+            return self._nothing
+        key = (outs, ins)
+        found = self._cache.get(key)
+        if found is None:
+            kept = [pid for pid in self.squad if pid not in outs]
+            totals = self._totals((*kept, *ins))
+            drop = sum(self.drop[i] for i in ins) - sum(self.drop[o] for o in outs)
+            points = [now[0] - was[0] - drop for now, was in zip(totals, self._owned)]
+            bench = tuple(now[1] - was[1] for now, was in zip(totals, self._owned))
+            charge = tuple(max(0.0, -change) for change in bench)
+            blend, prior = points[0] - charge[0], points[1] - charge[1]
+            found = self._cache[key] = _Score(blend, prior, blend - self.bars(outs, ins),
+                                              bench, charge)
+        return found
+
+    def _totals(self, squad: Sequence[int]) -> tuple[tuple[float, float], tuple[float, float]]:
+        """(objective, bench value) per view: `objective` and `bench_value`
+        from one sort of each week."""
+        groups = [[pid for pid in squad if self.position[pid] == position] for position in _ORDER]
+        found = []
+        for eps, absent, view in zip(self.eps, self.absent, (self.blend, self.prior)):
+            points = value = 0.0
+            for k in range(HORIZON):
+                keepers, defs, mids, fwds = (
+                    sorted([(-eps[pid][k], pid) for pid in group]) for group in groups)
+                rest = sorted(defs[3:] + mids[2:] + fwds[1:])
+                xi = defs[:3] + mids[:2] + fwds[:1] + rest[:_FLEX]
+                bench = rest[_FLEX:]
+                points -= (sum(ep for ep, _ in xi) + keepers[0][0]
+                           + min(keepers[0][0], defs[0][0], mids[0][0], fwds[0][0]))
+                starters = [pid for _, pid in xi]
+                subs = [pid for _, pid in bench]
+                if bench[0][0] - rest[_FLEX - 1][0] < _SLACK:
+                    # A tie for the last place: take the XI best_lineup names.
+                    lineup = best_lineup(squad, view, k)
+                    starters = [pid for pid in lineup.xi if self.position[pid] != Position.GKP]
+                    subs = [pid for pid in lineup.bench if self.position[pid] != Position.GKP]
+                value += _bench_week((absent[pid][k] for pid in starters),
+                                     [view[pid].ep(k) for pid in subs])
+            found.append((points, value))
+        return found[0], found[1]
+
+    def parts(self, outs: _Outs, ins: _Ins) -> Iterator[tuple[_Outs, _Ins]]:
+        """Every smaller same-shape choice, doing nothing first; legal or not."""
+        shape = {ins_: self._shape(ins_) for size in range(len(ins))
+                 for ins_ in combinations(ins, size)}
+        by_shape: dict[tuple[int, ...], list[_Ins]] = {}
+        for chosen, key in shape.items():
+            by_shape.setdefault(key, []).append(chosen)
+        for size in range(len(outs)):
+            for sold in combinations(outs, size):
+                for bought in by_shape.get(self._shape(sold), ()):
+                    yield sold, bought
+
+    def _shape(self, ids: Iterable[int]) -> tuple[int, ...]:
+        return tuple(sorted(self.position[pid] for pid in ids))
+
+    def beaten_by(self, outs: _Outs, ins: _Ins) -> tuple[_Outs, _Ins] | None:
+        """The legal part the plan fails against by most, or None."""
+        plan = self.score(outs, ins)
+        worst, by = None, _EPS
+        for part in self.parts(outs, ins):
+            if not self.legal(*part):
+                continue
+            other = self.score(*part)
+            short = max(other.net - plan.net,
+                        other.combined - plan.combined + FREE_COMBINED_FLOOR)
+            if short > by:
+                worst, by = part, short
+        return worst
+
+    def passes(self, outs: _Outs, ins: _Ins) -> bool:
+        plan = self.score(outs, ins)
+        for part in self.parts(outs, ins):
+            if not self.legal(*part):
+                continue
+            other = self.score(*part)
+            if other.net > plan.net + _EPS \
+                    or other.combined + FREE_COMBINED_FLOOR > plan.combined + _EPS:
+                return False
+        return True
+
+    def plan(self, outs: _Outs, ins: _Ins) -> Plan:
+        found = self.score(outs, ins)
+        after = self.after(outs, ins)
+        moves = self.pairing(outs, ins)
+        return Plan(
+            moves=moves, blend=found.blend, prior=found.prior,
+            drop=self.band_low.net(moves), charge=found.charge, bench_change=found.bench,
+            bars=sum((self._bar(m.out, m.into) for m in moves), 0.0),
+            bank_after=self.bank(outs, ins), squad_after=after,
+            dead_before=self._dead(self.squad), dead_after=self._dead(after),
+            ft_next=ft_next(free=self.market.free_transfers, used=len(moves)))
+
+    def _dead(self, squad: Sequence[int]) -> int:
+        return len(dead_bench(best_lineup(squad, self.blend, 0), self.blend))
+
+
+def grade_plan(squad: Sequence[int], moves: Sequence[Move], market: Market, blend: View,
+               prior: View, *, bar: TransferBar | None = None,
+               band_low: BandLow = NO_BAND) -> PlanGrade:
+    """The plan rule applied to one plan of free moves; an illegal move
+    refuses as `apply_moves` does. A plan with hits is not judged here."""
+    if len(moves) > market.free_transfers:
+        raise ValueError(f"{len(moves)} moves with {market.free_transfers} free transfers: the "
+                         f"plan rule judges free moves only")
+    after, _ = apply_moves(squad, moves, market, blend, buyable=pool(blend, prior))
+    outs = tuple(sorted(set(squad) - set(after)))
+    ins = tuple(sorted(set(after) - set(squad)))
+    scorer = _Scorer(squad, market, blend, prior, bar or TransferBar(), band_low, ins)
+    plan = scorer.plan(outs, ins)
+    beaten = scorer.beaten_by(outs, ins)
+    if beaten is None:
+        return PlanGrade(plan)
+    part = scorer.plan(*beaten)
+    return PlanGrade(plan, part, (plan.blend - part.blend, plan.prior - part.prior),
+                     plan.bars - part.bars)
+
+
+# --------------------------------------------------------------- search
+
+
+@dataclass(slots=True)
+class _Candidate:
+    """A buy with the most it can add to net and to blend + prior-only on top
+    of the players kept so far."""
+
+    id: int
+    price: int
+    club: int
+    net: float
+    combined: float
+
+
+class _Places:
+    """The best XI of a partial squad, as the least a further player must beat
+    to add points: `beat[position][k]` for a starting place, `captain[k]` for
+    the armband."""
+
+    __slots__ = ("beat", "captain", "points")
+
+    def __init__(self, groups: Sequence[Sequence[int]], eps: Mapping[int, tuple[float, ...]]
+                 ) -> None:
+        columns = [[eps[pid] for pid in group] for group in groups]
+        beat: tuple[list[float], ...] = ([], [], [], [])
+        captain = []
+        points = 0.0
+        for k in range(HORIZON):
+            keepers, defs, mids, fwds = (
+                sorted([row[k] for row in column], reverse=True) for column in columns)
+            rest = sorted(defs[3:] + mids[2:] + fwds[1:], reverse=True)
+            flex = rest[_FLEX - 1] if len(rest) >= _FLEX else 0.0
+            keeper = keepers[0] if keepers else 0.0
+            beat[0].append(keeper)
+            beat[1].append(min(defs[2], flex) if len(defs) > 2 else 0.0)
+            beat[2].append(min(mids[1], flex) if len(mids) > 1 else 0.0)
+            beat[3].append(min(fwds[0], flex) if fwds else 0.0)
+            best = max(keeper, defs[0] if defs else 0.0, mids[0] if mids else 0.0,
+                       fwds[0] if fwds else 0.0)
+            captain.append(best)
+            points += (keeper + sum(defs[:3]) + sum(mids[:2]) + sum(fwds[:1])
+                       + sum(rest[:_FLEX]) + best)
+        self.beat, self.captain, self.points = beat, captain, points
+
+
+def _added(eps: tuple[float, ...], beat: Sequence[float], captain: Sequence[float]) -> float:
+    total = 0.0
+    for ep, place, armband in zip(eps, beat, captain):
+        if ep > place:
+            total += ep - place
+            if ep > armband:
+                total += ep - armband
+    return total
+
+
+class _Prices:
+    """The best net and the best blend + prior-only among candidates costing
+    at most a given price."""
+
+    __slots__ = ("net", "combined", "top")
+
+    def __init__(self, candidates: Iterable[_Candidate], top: int) -> None:
+        net, combined = [_NONE] * (top + 1), [_NONE] * (top + 1)
+        for c in candidates:
+            if c.price <= top:
+                if c.net > net[c.price]:
+                    net[c.price] = c.net
+                if c.combined > combined[c.price]:
+                    combined[c.price] = c.combined
+        for values in (net, combined):
+            best = _NONE
+            for price, value in enumerate(values):
+                if value > best:
+                    best = value
+                values[price] = best
+        self.net, self.combined, self.top = net, combined, top
+
+    def at(self, money: int) -> tuple[float, float]:
+        if money < 0:
+            return _NONE, _NONE
+        money = min(money, self.top)
+        return self.net[money], self.combined[money]
+
+
+@dataclass(slots=True)
+class _Node:
+    """A choice of sales and some of its buys. `net` and `combined` are the
+    gains of the players held so far with the open places empty, before any
+    bench charge."""
+
+    outs: _Outs
+    ins: _Ins
+    kept: tuple[list[int], ...]
+    clubs: Counter
+    money: int
+    net: float
+    combined: float
+    open: tuple[Position, ...]
+    candidates: dict[Position, list[_Candidate]]
+    bound: float = 0.0
+
+
+class _NodeLimit(Exception):
+    pass
+
+
+class _Search:
+    """Branch and bound over (sales, buys).
+
+    With the sales fixed, the points of a week are the weight of the best XI
+    drawn from the players held, plus the best single player for the armband.
+    The XI has places reserved per position (1 GKP, 3 DEF, 2 MID, 1 FWD) and
+    four open to any outfielder, so the sets that fit are the independent sets
+    of a transversal matroid, and the weight of the best one is monotone and
+    submodular in the players held: a player adds no more to a larger squad
+    than to a smaller one. So is the maximum, and so are sums over weeks and
+    views. Bars and band-low drops add up player by player. The points of a
+    finished squad are therefore at most those of any part of it plus what
+    each missing buy would add to that part alone, and the bench charge only
+    lowers them. A branch is cut only when that bound, with the missing buys
+    chosen freely within the money left, is below a net or a combined gain
+    the finished plan must reach: the threshold of the caller, or the score
+    of a legal part already fixed on the branch.
+    """
+
+    def __init__(self, scorer: _Scorer, buyable: Iterable[int], max_nodes: int) -> None:
+        self.scorer = scorer
+        self.max_nodes = max_nodes
+        self.nodes = 0
+        self.buyable = {position: sorted(pid for pid in buyable
+                                         if scorer.position[pid] == position)
+                        for position in _ORDER}
+        s = scorer
+        self.own_net = {i: -s.drop[i] - s.bought_bar[i] for ids in self.buyable.values()
+                        for i in ids}
+        self.own_combined = {i: -2 * s.drop[i] for i in self.own_net}
+        groups = self._groups(s.squad)
+        self.owned = [_Places(groups, eps).points for eps in s.eps]
+        self.roots: dict[int, list[_Node]] = {}
+
+    def _groups(self, ids: Iterable[int]) -> tuple[list[int], ...]:
+        ids = list(ids)
+        return tuple([pid for pid in ids if self.scorer.position[pid] == position]
+                     for position in _ORDER)
+
+    # ---- nodes
+
+    def _roots(self, size: int) -> list[_Node]:
+        """One node per set of `size` sales, highest bound first."""
+        if size in self.roots:
+            return self.roots[size]
+        s = self.scorer
+        nodes = []
+        for outs in combinations(sorted(s.squad), size):
+            kept = self._groups(pid for pid in s.squad if pid not in outs)
+            places = [_Places(kept, eps) for eps in s.eps]
+            drop = sum(s.drop[o] for o in outs)
+            gains = [p.points - owned + drop for p, owned in zip(places, self.owned)]
+            clubs = Counter(s.club[pid] for group in kept for pid in group)
+            count = Counter(s.position[o] for o in outs)
+            # Places of one position side by side, the widest choice last.
+            open_ = tuple(sorted((s.position[o] for o in outs),
+                                 key=lambda p: (len(self.buyable[p]) * (count[p] == 1),
+                                                count[p], p)))
+            node = _Node(outs, (), kept, clubs, s.bank(outs, ()),
+                         gains[0] - sum(s.sold_bar[o] for o in outs), sum(gains), open_, {})
+            node.candidates = {
+                position: self._candidates(position, self.buyable[position], places, node)
+                for position in count}
+            if all(node.candidates.values()):
+                node.bound = node.net + self._rest(node, node.open)(node.money)[0]
+                nodes.append(node)
+        nodes.sort(key=lambda n: (-n.bound, n.outs))
+        self.roots[size] = nodes
+        return nodes
+
+    def _candidates(self, position: Position, ids: Iterable[int], places: Sequence[_Places],
+                    node: _Node) -> list[_Candidate]:
+        s = self.scorer
+        blend, prior = s.eps
+        index = _ORDER.index(position)
+        beat_b, beat_p = places[0].beat[index], places[1].beat[index]
+        captain_b, captain_p = places[0].captain, places[1].captain
+        found = []
+        for pid in ids:
+            if s.price[pid] > node.money or node.clubs[s.club[pid]] >= CLUB_LIMIT:
+                continue
+            gain = _added(blend[pid], beat_b, captain_b)
+            found.append(_Candidate(
+                pid, s.price[pid], s.club[pid], gain + self.own_net[pid],
+                gain + _added(prior[pid], beat_p, captain_p) + self.own_combined[pid]))
+        found.sort(key=lambda c: (-c.net, c.id))
+        return found
+
+    def _rest(self, node: _Node, open_: Sequence[Position]
+              ) -> Callable[[int], tuple[float, float]]:
+        """money → the most the open places can add to net and to combined,
+        each on its own, spending at most that much in all."""
+        if not open_:
+            return lambda money: (0.0, 0.0) if money >= 0 else (_NONE, _NONE)
+        head = _Prices(node.candidates[open_[0]], max(node.money, 0))
+        if len(open_) == 1:
+            return head.at
+        tail = self._rest(node, open_[1:])
+        levels = [price for price in range(head.top + 1)
+                  if head.net[price] > (head.net[price - 1] if price else _NONE)
+                  or head.combined[price] > (head.combined[price - 1] if price else _NONE)]
+        known: dict[int, tuple[float, float]] = {}
+
+        def rest(money: int) -> tuple[float, float]:
+            if money not in known:
+                net = combined = _NONE
+                for price in levels:
+                    if price > money:
+                        break
+                    more_net, more_combined = tail(money - price)
+                    net = max(net, head.net[price] + more_net)
+                    combined = max(combined, head.combined[price] + more_combined)
+                known[money] = net, combined
+            return known[money]
+        return rest
+
+    # ---- walk
+
+    def passing(self, size: int, threshold: Callable[[], float],
+                least_prior: Callable[[], float] = lambda: _NONE) -> Iterator[tuple[_Outs, _Ins]]:
+        """Every passing plan of `size` moves whose net reaches `threshold()`
+        and whose prior-only gain reaches `least_prior()`, both read afresh as
+        the walk goes on."""
+        for node in self._roots(size):
+            if node.bound < threshold() - _SLACK:
+                break
+            yield from self._walk(node, threshold, least_prior, 0.0, FREE_COMBINED_FLOOR)
+
+    def _walk(self, node: _Node, threshold, least_prior, net_floor: float,
+              combined_floor: float) -> Iterator[tuple[_Outs, _Ins]]:
+        """`net_floor` and `combined_floor`: the best legal part fixed so far."""
+        self.nodes += 1
+        if self.nodes > self.max_nodes:
+            raise _NodeLimit
+        head, tail = node.open[0], node.open[1:]
+        rest = self._rest(node, tail)
+        top_rest = rest(node.money)[0]
+        candidates = node.candidates[head]
+        for index, c in enumerate(candidates):
+            need = max(threshold(), net_floor) - _SLACK
+            if node.net + c.net + top_rest < need:
+                break
+            money = node.money - c.price
+            more_net, more_combined = rest(money)
+            if node.net + c.net + more_net < need \
+                    or node.combined + c.combined + more_combined < combined_floor - _SLACK:
+                continue
+            ins = tuple(sorted((*node.ins, c.id)))
+            if not tail:
+                if node.combined - node.net + c.combined - c.net \
+                        - self._bars(node.outs, ins) < least_prior() - _SLACK:
+                    continue
+                if self._accept(node.outs, ins, threshold, least_prior):
+                    yield node.outs, ins
+                continue
+            floors = self._floors(node.outs, ins, c.id, net_floor, combined_floor)
+            if node.net + c.net + more_net < floors[0] - _SLACK \
+                    or node.combined + c.combined + more_combined < floors[1] - _SLACK:
+                continue
+            child = self._child(node, c, index, money, max(threshold(), floors[0]), floors[1])
+            if child is not None:
+                yield from self._walk(child, threshold, least_prior, *floors)
+
+    def _bars(self, outs: _Outs, ins: _Ins) -> float:
+        return self.scorer.bars(outs, ins)
+
+    def _accept(self, outs: _Outs, ins: _Ins, threshold, least_prior) -> bool:
+        found = self.scorer.score(outs, ins)
+        return (found.net >= threshold() - _SLACK and found.prior >= least_prior() - _SLACK
+                and self.scorer.passes(outs, ins))
+
+    def _floors(self, outs: _Outs, ins: _Ins, new: int, net: float, combined: float
+                ) -> tuple[float, float]:
+        """The floors raised by every legal part that buys `new` and any of
+        the buys fixed before it."""
+        s = self.scorer
+        earlier = tuple(i for i in ins if i != new)
+        for size in range(len(earlier) + 1):
+            for others in combinations(earlier, size):
+                bought = tuple(sorted((*others, new)))
+                shape = s._shape(bought)
+                for sold in combinations(outs, len(bought)):
+                    if s._shape(sold) == shape and s.legal(sold, bought):
+                        part = s.score(sold, bought)
+                        net = max(net, part.net)
+                        combined = max(combined, part.combined + FREE_COMBINED_FLOOR)
+        return net, combined
+
+    def _child(self, node: _Node, c: _Candidate, index: int, money: int, need: float,
+               combined_need: float) -> _Node | None:
+        """The node with `c` bought. A further buy of his position comes from
+        the candidates after him, so each set of buys is met once."""
+        s = self.scorer
+        position = node.open[0]
+        kept = tuple([*group, c.id] if p == position else group
+                     for p, group in zip(_ORDER, node.kept))
+        clubs = node.clubs.copy()
+        clubs[c.club] += 1
+        net, combined = node.net + c.net, node.combined + c.combined
+        child = _Node(node.outs, tuple(sorted((*node.ins, c.id))), kept, clubs, money, net,
+                      combined, node.open[1:], {})
+        places = [_Places(kept, eps) for eps in s.eps]
+        for p in set(child.open):
+            older = node.candidates[p][index + 1:] if p == position else node.candidates[p]
+            if len(child.open) == 1:
+                ids = []
+                for other in older:
+                    if net + other.net < need - _SLACK:
+                        break
+                    if combined + other.combined >= combined_need - _SLACK:
+                        ids.append(other.id)
+            else:
+                ids = [other.id for other in older]
+            child.candidates[p] = self._candidates(p, ids, places, child)
+            if not child.candidates[p]:
+                return None
+        return child
+
+
+def _space(squad: Sequence[int], buyable: Iterable[int], view: View, sizes: Iterable[int]) -> int:
+    owned = Counter(view[pid].position for pid in squad)
+    offered = Counter(view[pid].position for pid in buyable)
+    ways = [1]
+    for position in SHAPE:
+        choices = [math.comb(owned[position], n) * math.comb(offered[position], n)
+                   for n in range(owned[position] + 1)]
+        ways = [sum(ways[a] * choices[n - a] for a in range(len(ways)) if n - a < len(choices)
+                    and n >= a) for n in range(len(ways) + len(choices) - 1)]
+    return sum(ways[n] for n in sizes if n < len(ways))
+
+
+def search_plans(squad: Sequence[int], market: Market, blend: View, prior: View, *,
+                 bar: TransferBar | None = None, band_low: BandLow = NO_BAND,
+                 max_moves: int = MAX_MOVES, max_nodes: int = MAX_NODES) -> PlanSearch:
+    """The best passing plan per number of free transfers and the recommended
+    one, exactly as scoring every plan would find them (`_Search` has the
+    argument). `truncated` is set when `max_nodes` stopped the search: the
+    plans returned pass, but a better one may exist."""
+    buyable = pool(blend, prior) - set(squad)
+    sizes = tuple(range(1, min(max_moves, market.free_transfers) + 1))
+    scorer = _Scorer(squad, market, blend, prior, bar or TransferBar(), band_low, buyable)
+    search = _Search(scorer, buyable, max_nodes)
+    best: dict[int, tuple[_Outs, _Ins]] = {}
+    truncated = False
+    recommended = None
+    try:
+        for size in sizes:
+            best_net = 0.0
+            for found in search.passing(size, lambda: best_net):
+                if size not in best or _by_net(scorer, found) < _by_net(scorer, best[size]):
+                    best[size] = found
+                    best_net = scorer.score(*found).net
+    except _NodeLimit:
+        truncated = True
+    if best:
+        cut = max(scorer.score(*found).net for found in best.values()) - RANK_BAND
+        size = min(n for n, found in best.items() if scorer.score(*found).net >= cut - _EPS)
+        recommended = best[size]
+        try:
+            for found in search.passing(size, lambda: cut,
+                                        lambda: scorer.score(*recommended).prior):
+                if scorer.score(*found).net >= cut - _EPS \
+                        and _by_prior(scorer, found) < _by_prior(scorer, recommended):
+                    recommended = found
+        except _NodeLimit:
+            truncated = True
+    plans = {size: scorer.plan(*found) for size, found in best.items()}
+    chosen = scorer.plan(*recommended) if recommended else None
+    return PlanSearch(sizes, plans, chosen, _reason(plans, chosen, sizes),
+                      _space(squad, buyable, blend, sizes), scorer.scored, search.nodes,
+                      truncated)
+
+
+def _by_prior(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
+    score = scorer.score(*found)
+    return (-round(score.prior, _ORDER_DP), -round(score.blend, _ORDER_DP), *found)
+
+
+def _by_net(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
+    return (-round(scorer.score(*found).net, _ORDER_DP), *_by_prior(scorer, found))
+
+
+def _reason(best: Mapping[int, Plan], chosen: Plan | None, sizes: Sequence[int]) -> str:
+    if chosen is None:
+        return "no plan passes" if sizes else "no free transfer held"
+    top = max(best.values(), key=lambda plan: round(plan.net, _ORDER_DP))
+    if top.moves == chosen.moves:
+        return "highest net of every passing plan"
+    gap = f"net within {RANK_BAND} of the best ({chosen.net:+.3f} v {top.net:+.3f})"
+    if chosen.size < top.size:
+        reason = f"{gap} for fewer transfers ({chosen.size} v {top.size})"
+        own = best[chosen.size]
+        return reason if own.moves == chosen.moves else (
+            f"{reason}, and the higher prior-only gain of that length "
+            f"({chosen.prior:+.3f} v {own.prior:+.3f})")
+    return f"{gap} and the higher prior-only gain ({chosen.prior:+.3f} v {top.prior:+.3f})"

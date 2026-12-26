@@ -1,0 +1,584 @@
+"""Whole transfer plans: the plan rule, the ranking, the bench charge, and the
+search against a brute force that shares no code with it."""
+
+from __future__ import annotations
+
+import random
+from collections import Counter
+from dataclasses import dataclass, replace
+from itertools import combinations, permutations
+from typing import ClassVar
+
+import pytest
+
+from fpl import plan_search
+from fpl.models import Position
+from fpl.objective import (
+    HORIZON,
+    SHAPE,
+    BandLow,
+    Market,
+    Move,
+    Row,
+    View,
+    best_lineup,
+    objective,
+)
+from fpl.plan_search import (
+    ABSENT_BY_WEEK,
+    absence,
+    bench_value,
+    grade_plan,
+    search_plans,
+)
+from fpl.transfer_bar import BarConfig, FtHeld, MoveFacts, Reading, TransferBar
+
+G, D, M, F = Position.GKP, Position.DEF, Position.MID, Position.FWD
+LAYOUT = [G, G] + [D] * 5 + [M] * 5 + [F] * 3
+SQUAD = list(range(1, 16))
+FLOOR = 0.0
+
+
+def row(pid, position, ep, *, club=None, price=50, status="a", p=1.0) -> Row:
+    eps = tuple(float(v) for v in ep) if isinstance(ep, (tuple, list)) else (float(ep),) * 6
+    starts = tuple(p) if isinstance(p, (tuple, list)) else (float(p),) * 6
+    return Row(id=pid, name=f"P{pid}", position=position, club=club or pid, price=price,
+               status=status, ep_gw=eps, p_start0=starts[0], uncertainty="LOW",
+               defcon_share=0.0, p_start_gw=starts)
+
+
+def view_of(*extra: Row, eps=None) -> dict[int, Row]:
+    """GK 5/1, five 4-point defenders, five 5-point midfielders, forwards
+    6, 5 and a 1-point one on the bench."""
+    eps = eps or [5, 1, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 5, 1]
+    rows = [row(pid, pos, ep) for pid, pos, ep in zip(SQUAD, LAYOUT, eps)]
+    return {r.id: r for r in (*rows, *extra)}
+
+
+def market(bank=0, free=3, sell=None) -> Market:
+    return Market(sell or dict.fromkeys(SQUAD, 50), bank, free, "relayed")
+
+
+def search(view, prior=None, *, bank=0, free=3, **kw):
+    return search_plans(SQUAD, market(bank, free), view, prior or view, **kw)
+
+
+def grade(view, moves, prior=None, *, bank=0, free=3, **kw):
+    return grade_plan(SQUAD, moves, market(bank, free), view, prior or view, **kw)
+
+
+@dataclass(frozen=True)
+class PerPlayer:
+    """Holds for a fixed set of ids on one side of the move."""
+
+    ids: frozenset[int]
+    sold: bool
+    adjustment: float
+    code: ClassVar[str] = "fake"
+    reads: ClassVar[str] = ""
+    scope: ClassVar[str] = "move"
+
+    def reading(self, facts: MoveFacts) -> Reading:
+        return Reading((facts.out if self.sold else facts.into).id in self.ids, "fake")
+
+
+# ----------------------------------------------------------- brute force
+
+
+class Brute:
+    """The rule as the definition reads: every plan scored from best_lineup,
+    every part listed, every difference tested."""
+
+    def __init__(self, squad, market_, blend, prior, bar, band):
+        self.squad, self.market, self.bar, self.band = squad, market_, bar, band
+        self.views = (blend, prior)
+        self.weeks = [k for k in range(HORIZON)
+                      if any(v[pid].ep(k) for v in self.views for pid in v)]
+        self.cache = {}
+        self.owned = self.raw(frozenset(squad))
+
+    def raw(self, ids):
+        found = []
+        for view in self.views:
+            points = bench = 0.0
+            for k in self.weeks:
+                lineup = best_lineup(sorted(ids), view, k)
+                points += lineup.points
+                chances = [1.0] + [0.0] * 10
+                for pid in lineup.xi:
+                    if view[pid].position == G:
+                        continue
+                    q = self.absent(view[pid], k)
+                    chances = [chances[n] * (1 - q) + (chances[n - 1] * q if n else 0.0)
+                               for n in range(11)]
+                subs = [pid for pid in lineup.bench if view[pid].position != G]
+                for j, pid in enumerate(subs, start=1):
+                    bench += sum(chances[j:]) * view[pid].ep(k)
+            found.append((points, bench))
+        return found
+
+    @staticmethod
+    def absent(player, k):
+        by_week = (.01, .02, .04, .06, .08, .11)[k]
+        p = player.p_start_gw[k]
+        if player.ep(k) == 0:
+            return 1.0
+        if p >= .85:
+            return by_week
+        return max(by_week, .10 if p >= .70 else .17 if p >= .50 else .30 if p >= .25
+                   else .50 if p >= .05 else .80)
+
+    def score(self, plan):
+        """(blend gain, prior gain, bars) or None when the plan is illegal."""
+        if plan not in self.cache:
+            self.cache[plan] = self._score(*plan)
+        return self.cache[plan]
+
+    def _score(self, outs, ins):
+        if not outs:
+            return 0.0, 0.0, 0.0
+        blend = self.views[0]
+        after = (frozenset(self.squad) - outs) | ins
+        if self.market.bank + sum(self.market.sell[o] for o in outs) \
+                - sum(blend[i].price for i in ins) < 0:
+            return None
+        clubs = [blend[pid].club for pid in after]
+        if any(clubs.count(blend[i].club) > 3 for i in ins):
+            return None
+        drop = sum(self.band.total(i) for i in ins) - sum(self.band.total(o) for o in outs)
+        gains = [now[0] - was[0] - max(0.0, was[1] - now[1]) - drop
+                 for now, was in zip(self.raw(after), self.owned)]
+        pairing = next(p for p in permutations(sorted(ins)) if all(
+            blend[o].position == blend[i].position for o, i in zip(sorted(outs), p)))
+        bars = sum(self.bar.of(Move(o, i), blend, self.market.free_transfers).value
+                   for o, i in zip(sorted(outs), pairing))
+        return gains[0], gains[1], bars
+
+    def shape(self, ids):
+        return sorted(self.views[0][pid].position for pid in ids)
+
+    def plans(self, outs, ins, size):
+        return [(frozenset(o), frozenset(i)) for o in combinations(sorted(outs), size)
+                for i in combinations(sorted(ins), size) if self.shape(o) == self.shape(i)]
+
+    def passes(self, plan):
+        mine = self.score(plan)
+        for size in range(len(plan[0])):
+            for part in self.plans(*plan, size):
+                other = self.score(part)
+                if other is None:
+                    continue
+                blend, prior = mine[0] - other[0], mine[1] - other[1]
+                if blend < mine[2] - other[2] - 1e-9 or blend + prior < FLOOR - 1e-9:
+                    return False
+        return True
+
+    def run(self, sizes):
+        buyable = [pid for pid, r in self.views[0].items()
+                   if pid not in self.squad and r.status in "ad" and pid in self.views[1]]
+        passing = {n: [plan for plan in self.plans(self.squad, buyable, n)
+                       if self.score(plan) is not None and self.passes(plan)] for n in sizes}
+
+        def by_prior(plan):
+            blend, prior, _ = self.score(plan)
+            return -round(prior, 9), -round(blend, 9), sorted(plan[0]), sorted(plan[1])
+
+        def net(plan):
+            blend, _, bars = self.score(plan)
+            return blend - bars
+
+        best = {n: min(plans, key=lambda p: (-round(net(p), 9), *by_prior(p)))
+                for n, plans in passing.items() if plans}
+        if not best:
+            return best, None
+        cut = max(map(net, best.values())) - 0.5 - 1e-9
+        band = [p for plans in passing.values() for p in plans if net(p) >= cut]
+        return best, min(band, key=lambda p: (len(p[0]), *by_prior(p)))
+
+
+def sides(plan):
+    return (frozenset(m.out for m in plan.moves), frozenset(m.into for m in plan.moves))
+
+
+def random_case(seed):
+    """A small pool: few clubs, prices close together, some weeks blank."""
+    rng = random.Random(seed)
+    weeks = rng.sample(range(HORIZON), rng.choice((1, 1, 2)))
+    whole = rng.random() < 0.4
+    scale = rng.choice((3, 6, 12))
+    clubs = rng.choice((6, 9, 30))
+    blend, prior = {}, {}
+
+    def eps():
+        found = [0.0] * HORIZON
+        for k in weeks:
+            value = rng.uniform(0, scale)
+            found[k] = float(round(value)) if whole else value
+            if rng.random() < 0.05:
+                found[k] = 0.0
+        return found
+
+    layout = LAYOUT + [rng.choice((G, D, D, M, M, M, F, F)) for _ in range(rng.randint(4, 9))]
+    for pid, position in enumerate(layout, start=1):
+        starts = [rng.choice((0.02, 0.2, 0.4, 0.6, 0.8, 0.95)) for _ in range(HORIZON)]
+        blend[pid] = row(pid, position, eps(), club=rng.randint(1, clubs),
+                         price=rng.randint(40, 70), p=starts,
+                         status="i" if pid > 15 and rng.random() < 0.05 else "a")
+        near = [v + rng.uniform(-1, 1) * scale / 6 if v else 0.0 for v in blend[pid].ep_gw]
+        prior[pid] = replace(blend[pid], ep_gw=tuple(
+            max(0.0, float(round(v)) if whole else v) for v in near))
+    owned = Market({pid: blend[pid].price - rng.randint(0, 3) for pid in SQUAD},
+                   rng.choice((-12, -3, 0, 2, 10, 60)), rng.choice((1, 2, 2, 3, 3, 4)), "relayed")
+    band = BandLow({pid: tuple(rng.uniform(0, 0.6) for _ in range(HORIZON))
+                    for pid in blend if rng.random() < 0.2})
+    ids = list(blend)
+    conditions = () if rng.random() < 0.5 else (
+        FtHeld(adjustment=-0.25, minimum=3),
+        PerPlayer(frozenset(rng.sample(ids, 6)), True, rng.choice((-0.5, 0.75))),
+        PerPlayer(frozenset(rng.sample(ids, 6)), False, rng.choice((-0.75, 0.5))))
+    bar = TransferBar(BarConfig(base=rng.choice((0.25, 1.5)), conditions=conditions))
+    return blend, prior, owned, bar, band
+
+
+@pytest.mark.parametrize("block", range(12))
+def test_the_search_finds_what_scoring_every_plan_finds(block):
+    met = set()
+    for seed in range(block * 25, block * 25 + 25):
+        blend, prior, owned, bar, band = random_case(seed)
+        found = search_plans(SQUAD, owned, blend, prior, bar=bar, band_low=band)
+        best, recommended = Brute(SQUAD, owned, blend, prior, bar, band).run(found.sizes)
+        assert {n: sides(p) for n, p in found.best.items()} == best, seed
+        assert (sides(found.recommended) if found.recommended else None) == recommended, seed
+        assert not found.truncated
+        met |= set(best)
+    assert met == {1, 2, 3}
+
+
+@pytest.mark.parametrize("seed", range(1000, 1060))
+def test_grading_one_plan_agrees_with_the_definition(seed):
+    blend, prior, owned, bar, band = random_case(seed)
+    owned = replace(owned, free_transfers=5)
+    brute = Brute(SQUAD, owned, blend, prior, bar, band)
+    buyable = [pid for pid in blend if pid > 15 and blend[pid].status == "a"]
+    rng = random.Random(seed)
+    for size in (1, 2, 3, 4, 5):
+        plans = [p for p in brute.plans(SQUAD, rng.sample(buyable, min(5, len(buyable))), size)
+                 if brute.score(p) is not None]
+        for plan in rng.sample(plans, min(4, len(plans))):
+            outs = sorted(plan[0], key=lambda o: (blend[o].position, o))
+            ins = sorted(plan[1], key=lambda i: (blend[i].position, -i))
+            graded = grade_plan(SQUAD, [Move(o, i) for o, i in zip(outs, ins)], owned, blend,
+                                prior, bar=bar, band_low=band)
+            assert graded.passed == brute.passes(plan)
+            blend_gain, prior_gain, bars = brute.score(plan)
+            assert (graded.plan.blend, graded.plan.prior, graded.plan.bars) == pytest.approx(
+                (blend_gain, prior_gain, bars))
+
+
+# -------------------------------------------------------------- the rule
+
+
+def funding_view(star_ep=6.0, **extra):
+    """P16 costs £2m more than P8 sells for; P17 frees £2m and starts nowhere."""
+    return view_of(row(16, M, star_ep, price=70), row(17, F, 1, price=30), **extra)
+
+
+def test_a_sale_that_only_pays_for_a_buy_passes_as_part_of_the_plan():
+    result = grade(funding_view(), [Move(8, 16), Move(15, 17)])
+    assert result.passed
+    assert result.plan.blend == pytest.approx(6.0)
+    assert result.plan.bars == pytest.approx(3.0)
+    assert not grade(funding_view(), [Move(15, 17)]).passed
+
+
+def test_a_funded_plan_fails_below_its_summed_bars_and_names_doing_nothing():
+    result = grade(funding_view(5.4), [Move(8, 16), Move(15, 17)])
+    assert not result.passed
+    assert result.beaten_by.moves == ()
+    assert result.gain[0] == pytest.approx(2.4) and result.bar == pytest.approx(3.0)
+
+
+def test_a_part_the_bank_cannot_pay_for_is_not_compared_until_it_can_be():
+    moves = [Move(8, 16), Move(15, 17)]
+    assert grade(funding_view(), moves, bank=19).passed
+    affordable = grade(funding_view(), moves, bank=20)
+    assert not affordable.passed
+    assert affordable.beaten_by.moves == (Move(8, 16),)
+    assert affordable.gain[0] == pytest.approx(0.0) and affordable.bar == pytest.approx(1.5)
+
+
+def test_a_plan_that_beats_nothing_but_not_its_best_affordable_part_fails():
+    """Both buys pay their bars against doing nothing; the second does not
+    against the first alone."""
+    view = view_of(row(16, M, 7), row(17, F, 5.2))
+    result = grade(view, [Move(8, 16), Move(14, 17)])
+    assert result.gain[0] == pytest.approx(1.2)
+    assert result.beaten_by.moves == (Move(8, 16),)
+
+
+def test_the_floor_is_applied_to_each_difference_not_to_the_whole_plan():
+    blend = view_of(row(16, M, 7), row(17, F, 6))
+    prior = view_of(row(16, M, 7), row(17, F, 6), eps=[5, 1, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 6, 8, 1])
+    result = grade(blend, [Move(8, 16), Move(14, 17)], prior)
+    assert result.plan.combined >= 0
+    assert result.beaten_by.moves == (Move(8, 16),)
+    assert sum(result.gain) < 0
+    assert sides(search(blend, prior).best[2]) != ({8, 14}, {16, 17})
+
+
+def test_doing_nothing_is_a_part_even_with_a_negative_bank():
+    view = view_of(row(16, M, 5.1, price=30))
+    result = grade(view, [Move(8, 16)], bank=-15)
+    assert not result.passed and result.beaten_by.moves == ()
+
+
+def test_the_pairing_and_the_order_of_the_moves_do_not_matter():
+    view = view_of(row(16, M, 7, price=65), row(17, M, 6.5, price=35), row(18, D, 6))
+    bar = TransferBar(BarConfig(conditions=(
+        FtHeld(adjustment=0.5), PerPlayer(frozenset({8}), True, 0.25),
+        PerPlayer(frozenset({17}), False, -0.5))))
+    plans = [grade(view, moves, bar=bar) for moves in (
+        [Move(8, 16), Move(9, 17), Move(3, 18)], [Move(9, 16), Move(8, 17), Move(3, 18)],
+        [Move(3, 18), Move(8, 17), Move(9, 16)])]
+    assert plans[0] == plans[1] == plans[2]
+    assert plans[0].plan.bars == pytest.approx(3 * 2.0 + 0.25 - 0.5)
+
+
+def test_the_real_conditions_add_up_the_same_however_the_moves_are_paired():
+    """Every condition of the default bar reads one side of a move or the
+    deadline, so bar(a→x) + bar(b→y) = bar(a→y) + bar(b→x)."""
+    from fpl.models import MatchRecord
+    from fpl.transfer_bar import (
+        DEFAULT_BAR,
+        ClubMatch,
+        Form,
+    )
+
+    rng = random.Random(7)
+    view = {pid: replace(row(pid, M, 5, club=pid), xgi90=0.5, dc90=5.0) for pid in range(1, 9)}
+    matches = {pid: [MatchRecord.model_construct(
+        round=n, minutes=90, expected_goals=rng.uniform(0, 1.2), expected_assists=0.0,
+        defensive_contribution=5.0) for n in (7, 8, 9)] for pid in view}
+    clubs = [ClubMatch(n, home, home + 1, rng.uniform(0, 3), rng.uniform(0, 3))
+             for n in (7, 8, 9) for home in (1, 3, 5, 7)]
+    errors = {n: {pid: rng.uniform(-3, 3) for pid in view} for n in (7, 8, 9)}
+    config = BarConfig(conditions=tuple(
+        replace(c, adjustment=0.1 * 2 ** n) for n, c in enumerate(DEFAULT_BAR.conditions)))
+    bar = TransferBar(config, Form(10, matches, clubs, errors=errors))
+    values = {(o, i): bar.of(Move(o, i), view, 4).value for o in range(1, 5) for i in range(5, 9)}
+    assert len(set(values.values())) > 4
+    for a, b in combinations(range(1, 5), 2):
+        for x, y in combinations(range(5, 9), 2):
+            assert values[a, x] + values[b, y] == pytest.approx(values[a, y] + values[b, x])
+
+
+def test_the_result_does_not_depend_on_the_order_of_the_inputs():
+    blend, prior, owned, bar, band = random_case(3)
+    owned = replace(owned, free_transfers=3)
+    first = search_plans(SQUAD, owned, blend, prior, bar=bar, band_low=band)
+    ids = list(blend)
+    random.Random(1).shuffle(ids)
+    squad = [pid for pid in ids if pid <= 15]
+    again = search_plans(squad, owned, {pid: blend[pid] for pid in ids},
+                         {pid: prior[pid] for pid in reversed(ids)}, bar=bar, band_low=band)
+    assert {n: p.moves for n, p in again.best.items()} == {
+        n: p.moves for n, p in first.best.items()}
+    assert again.recommended.moves == first.recommended.moves
+    assert (again.space, again.scored) == (first.space, first.scored)
+
+
+def test_never_more_moves_than_free_transfers():
+    view = view_of(row(16, M, 9), row(17, M, 9), row(18, D, 9), row(19, F, 9))
+    assert search(view, free=2).sizes == (1, 2)
+    assert search(view, free=5).sizes == (1, 2, 3)
+    none = search(view, free=0)
+    assert none.sizes == () and none.recommended is None and none.space == 0
+    assert none.reason == "no free transfer held"
+    with pytest.raises(ValueError, match="free moves only"):
+        grade(view, [Move(8, 16), Move(9, 17)], free=1)
+
+
+def test_no_plan_is_recommended_when_earlier_seasons_lose_more_than_this_one_gains():
+    blend = view_of(row(16, M, 9))
+    prior = view_of(row(16, M, 1), eps=[5, 1, 4, 4, 4, 4, 4, 20, 20, 20, 20, 20, 6, 5, 1])
+    found = search(blend, prior)
+    assert found.best == {} and found.recommended is None
+    assert found.reason == "no plan passes"
+
+
+# --------------------------------------------------------------- ranking
+
+
+def test_within_the_band_the_shorter_plan_is_recommended():
+    """The second buy is worth 0.3 more than its bar: inside the band."""
+    view = view_of(row(16, M, 8), row(17, F, 5.3))
+    view[14] = row(14, F, 5)
+    found = search(view)
+    assert found.best[2].net - found.best[1].net == pytest.approx(0.3)
+    assert found.recommended == found.best[1]
+    assert "fewer transfers (1 v 2)" in found.reason
+
+
+def test_outside_the_band_the_longer_plan_is_recommended():
+    found = search(view_of(row(16, M, 8), row(17, F, 5.4)))
+    assert found.best[2].net - found.best[1].net == pytest.approx(0.9)
+    assert found.recommended == found.best[2]
+    assert found.reason == "highest net of every passing plan"
+
+
+def test_in_the_band_at_one_length_the_higher_prior_only_gain_wins():
+    blend = view_of(row(16, M, 8), row(17, M, 7.96))
+    prior = view_of(row(16, M, 6), row(17, M, 7))
+    found = search(blend, prior, free=1)
+    assert sides(found.best[1]) == ({8}, {16})
+    assert sides(found.recommended) == ({8}, {17})
+    assert "higher prior-only gain" in found.reason
+
+
+# ---------------------------------------------------------- bench charge
+
+
+@pytest.mark.parametrize(("p", "expected"), [
+    (0.85, 0.01), (0.84, 0.10), (0.70, 0.10), (0.69, 0.17), (0.50, 0.17), (0.49, 0.30),
+    (0.25, 0.30), (0.24, 0.50), (0.05, 0.50), (0.04, 0.80)])
+def test_absence_follows_the_start_probability(p, expected):
+    assert absence(row(1, M, 4, p=p), 0) == expected
+
+
+def test_absence_is_never_below_the_weeks_figure_and_a_blank_is_certain():
+    assert [absence(row(1, M, 4, p=0.95), k) for k in range(6)] == list(ABSENT_BY_WEEK)
+    assert absence(row(1, M, 4, p=0.75), 5) == 0.11
+    assert absence(row(1, M, (0, 4, 4, 4, 4, 4)), 0) == 1.0
+
+
+def test_absence_falls_back_to_the_first_week_without_weekly_probabilities():
+    short = replace(row(1, M, 4, p=0.95), p_start_gw=(0.95,), p_start0=0.3)
+    assert absence(short, 0) == 0.01
+    assert absence(short, 1) == 0.30
+
+
+def test_bench_value_is_the_chance_of_each_substitution_times_his_points():
+    """One starter always absent and nine never: only the first substitute
+    counts, at his full EP."""
+    view = view_of()
+    rates = {pid: 0.0 for pid in SQUAD}
+    rates[13] = 1.0
+    original = plan_search.absence
+    try:
+        plan_search.absence = lambda r, k: rates[r.id]
+        assert bench_value(SQUAD, view) == pytest.approx(6 * 4)
+    finally:
+        plan_search.absence = original
+
+
+def test_a_backup_goalkeeper_has_no_bench_value():
+    view = view_of()
+    better = {**view, 2: row(2, G, 4.9)}
+    assert bench_value(SQUAD, better) == pytest.approx(bench_value(SQUAD, view))
+
+
+def test_a_plan_is_charged_for_bench_value_it_destroys_and_never_credited():
+    view = view_of(row(16, D, 0.1, p=0.02, price=40), row(17, D, 4, price=50),
+                   row(18, F, 3, price=50))
+    gutted = grade(view, [Move(7, 16)]).plan
+    lost = bench_value(SQUAD, view) - bench_value([16 if p == 7 else p for p in SQUAD], view)
+    assert lost > 0
+    assert gutted.charge == pytest.approx((lost, lost))
+    assert gutted.bench_change == pytest.approx((-lost, -lost))
+    assert gutted.blend == pytest.approx(-lost)
+    better = grade(view, [Move(15, 18)]).plan
+    assert better.bench_change[0] > 0 and better.charge == (0.0, 0.0)
+    assert better.blend == pytest.approx(0.0)
+
+
+def test_the_charge_makes_a_playing_substitute_the_better_funding_sale():
+    """A dead £4.0m defender frees more, but a playing one is recommended
+    when he frees enough."""
+    view = view_of(row(16, M, 8, price=60), row(17, D, 0.1, p=0.02, price=40),
+                   row(18, D, 3.9, price=40))
+    found = search(view)
+    assert sides(found.recommended)[1] == {16, 18}
+    dead = grade(view, [Move(8, 16), Move(3, 17)]).plan
+    assert dead.dead_created == 1 and found.recommended.dead_created == 0
+
+
+def test_the_fast_scorer_agrees_with_the_lineup_functions_on_ties():
+    for seed in range(200, 260):
+        blend, prior, owned, bar, band = random_case(seed)
+        scorer = plan_search._Scorer(SQUAD, owned, blend, prior, bar, band, ())
+        for (points, value), view in zip(scorer._totals(SQUAD), (blend, prior)):
+            assert points == pytest.approx(objective(SQUAD, view))
+            assert value == pytest.approx(bench_value(SQUAD, view))
+
+
+# ------------------------------------------------------------- the bound
+
+
+def _held_points(ids, view: View, k: int) -> float:
+    """The best XI and captain of a partial squad, open places scoring zero:
+    every choice of flex players tried."""
+    groups = {pos: sorted((view[i].ep(k) for i in ids if view[i].position == pos), reverse=True)
+              for pos in (G, D, M, F)}
+    best = 0.0
+    for d in range(6):
+        for m in range(6):
+            for f in range(4):
+                flex = max(0, d - 3) + max(0, m - 2) + max(0, f - 1)
+                if flex <= 4:
+                    best = max(best, sum(groups[D][:d]) + sum(groups[M][:m]) + sum(groups[F][:f]))
+    captain = max((view[i].ep(k) for i in ids), default=0.0)
+    return best + sum(groups[G][:1]) + captain
+
+
+def test_a_player_adds_no_more_to_a_larger_squad_than_to_a_smaller_one():
+    """The bound of the search: a finished squad's points are at most a
+    part's plus what each missing buy adds to that part alone, and what the
+    search says a buy adds is what he adds."""
+    rng = random.Random(11)
+    for _ in range(300):
+        view = {pid: row(pid, pos, rng.choice((0, 1, 2, 3, rng.uniform(0, 6))))
+                for pid, pos in enumerate(LAYOUT * 2, start=1)}
+        ids = list(view)
+        larger = set(rng.sample(ids[:15], rng.randint(8, 14)))
+        smaller = set(rng.sample(sorted(larger), rng.randint(5, len(larger))))
+        counts = Counter(view[pid].position for pid in larger)
+        new = rng.choice([pid for pid in ids[15:]
+                          if counts[view[pid].position] < SHAPE[view[pid].position]])
+        gain = [_held_points(held | {new}, view, 0) - _held_points(held, view, 0)
+                for held in (smaller, larger)]
+        assert gain[1] <= gain[0] + 1e-9
+        places = plan_search._Places(
+            [[i for i in smaller if view[i].position == pos] for pos in (G, D, M, F)],
+            {i: view[i].ep_gw for i in view})
+        beat = places.beat[(G, D, M, F).index(view[new].position)]
+        assert plan_search._added(view[new].ep_gw, beat, places.captain) == pytest.approx(
+            6 * gain[0])
+
+
+def test_a_negative_ep_does_not_break_the_search():
+    for seed in range(300, 315):
+        blend, prior, owned, bar, band = random_case(seed)
+        for view in (blend, prior):
+            for pid in list(view):
+                view[pid] = replace(view[pid], ep_gw=tuple(
+                    v - 1.0 if v else 0.0 for v in view[pid].ep_gw))
+        found = search_plans(SQUAD, owned, blend, prior, bar=bar, band_low=band)
+        best, _ = Brute(SQUAD, owned, blend, prior, bar, band).run(found.sizes)
+        assert {n: sides(p) for n, p in found.best.items()} == best, seed
+
+
+def test_a_stopped_search_says_so():
+    blend, prior, owned, bar, band = random_case(3)
+    owned = replace(owned, free_transfers=3)
+    kw = {"bar": bar, "band_low": band}
+    full = search_plans(SQUAD, owned, blend, prior, **kw)
+    assert not full.truncated
+    assert search_plans(SQUAD, owned, blend, prior, max_nodes=full.nodes, **kw) == full
+    assert search_plans(SQUAD, owned, blend, prior, max_nodes=2, **kw).truncated
+
+
+def test_the_space_counts_every_same_shape_choice():
+    view = view_of(row(16, M, 5), row(17, M, 5), row(18, D, 5))
+    # One move: 5×2 MID + 5×1 DEF. Two: C(5,2)×1 MID pairs + 10×5 mixed.
+    assert search(view, free=1).space == 15
+    assert search(view, free=2).space == 15 + 10 + 50
