@@ -48,8 +48,11 @@ analysis files but must form independent judgments.
    run prints them; missing or different is a finding. For a plan that rests
    on the open door, check first the minutes and fixtures of its most
    expensive buy and of the sale that frees the money: one wrong input there
-   undoes the plan. With the door open, the negative marginal of that sale is
-   not a finding by itself.
+   undoes the plan. If you raise a HIGH finding on one, its concrete
+   alternative is the best plan with `verdict: PASS`. A door plan in a week
+   that plays any chip (`bboost` and `3xc` included, although the line is
+   printed then) is a HIGH finding. With the door open, the negative marginal
+   of that sale is not a finding by itself.
    A move that `objective`'s `tie-break group:` line names as the winner is
    not a finding. The optimizer pastes these lines in its swap pass.
 8. Captaincy: is the pick the highest undiscounted single-GW EP? A lower pick

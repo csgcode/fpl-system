@@ -875,7 +875,9 @@ decides which plan to propose.
 - **Plan door:** the `verdict:` line still judges each move on its own, so it
   refuses every plan with a sale that only frees money. The `plan door:` line
   is the one exception. It is about the recommended plan and does not depend on
-  `--moves`:
+  `--moves`. It is not used in a week that plays any chip: it is not printed
+  with a wildcard or free hit, and in a Bench Boost or Triple Captain week the
+  search counts neither the bench points nor the tripled captain:
 
   | Line | Meaning |
   |---|---|
@@ -914,9 +916,12 @@ decides which plan to propose.
     not the verdict, and why the door asks for the cut.
   - In the replay the door is open only at GW17, for Gabriel → Thiaw, E.Le Fée →
     B.Fernandes and Isak → Calvert-Lewin: net +11.24, and +3.03 under the cut,
-    against +6.14 and −0.54 for the best plan the verdict allows. The door was
-    designed after these results were seen, and GW17 had not been played, so
-    no result supports it yet.
+    against +6.14 and −0.54 for the default. It stays open there up to an 11%
+    cut and is closed from 12%.
+  - With random noise of 10% on each player's EP, the door opens in 21% of
+    draws at GW17 and in 1–9% at GW13, GW15 and GW16. The replay is not
+    evidence for the door, because the door was designed after its results
+    were seen, and no week in which it was open has a result yet.
   - Review it at the GW24 deadline and again at GW30, on the plans, defaults
     and points of the weeks in which the door was open or the recommended plan
     differed from the plan made. Set `PLAN_DOOR` to False if a door plan breaks

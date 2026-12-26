@@ -90,9 +90,17 @@ Propose a plan with `verdict: PASS`. There is one exception. When
 moves, although their verdict is FAIL, and quote the line. Run `objective` with
 them: the line must end `the moves given are this plan`. `CLOSED` or
 `not needed` → the verdict decides. Never work the door out yourself, never
-change a move of its plan, and never use it with a hit or a chip. A suggestion
-never opens the door. `recommended plan:` and `plan rule: PASS` alone allow
-nothing.
+change a move of its plan, and never use it with a hit. A suggestion never
+opens the door. `recommended plan:` and `plan rule: PASS` alone allow nothing.
+
+Do not use the door in a week that plays any chip. With
+`--chip wildcard|freehit`, `objective` prints no door. In a `bboost` or `3xc`
+week it still prints one, but the search counts neither the bench points nor
+the tripled captain, so propose a plan with `verdict: PASS`.
+
+On a revision loop, when review.md has a HIGH finding on the inputs of a door
+plan (the minutes or fixtures of a player it buys or sells), do not propose
+that plan again: propose the best plan with `verdict: PASS`.
 
 Each free move has its own bar: 1.5, plus small adjustments for conditions
 that hold for that move (docs/ep-model.md §7). `objective` prints the bar on
@@ -190,11 +198,16 @@ the rationale + rejected alternatives, plus:
   `objective` flags as dead (p_start_gw[0] < 0.5). The objective scores the
   bench at 0, so a dead slot is reported, never a transfer reason on its own.
 - `## Plan search` — the `plan search:` line, its rows, and the
-  `recommended plan:` and `plan door:` lines, verbatim. Then one line each for
-  the recommended plan and the best plan that passes the verdict: moves, net,
-  free transfers next gameweek. Door CLOSED → say how much net the recommended
-  plan would have added and the reason the line gives. With a chip:
-  `not printed with a chip`.
+  `recommended plan:` and `plan door:` lines, verbatim from the `objective` run
+  with your final `--moves`: only that run says whether the moves given are the
+  door's plan. Then one line each for the recommended plan and the best plan
+  that passes the verdict: moves, net, free transfers next gameweek. The best
+  plan that passes is the `default` on the door line, or the recommended plan
+  when the door is `not needed`; a door line without a default → the greedy
+  reference. Door CLOSED → say how much net the recommended plan would have
+  added and the reason the line gives. Wildcard or free hit week: write
+  `not printed with a transfer chip`. `bboost` or `3xc` week: paste the lines
+  and add `door not used: chip week`.
 - Suggestions ledger, format in `## Suggestions` below.
 - The STATE block (yaml, schema in CLAUDE.md) reflecting the post-decision
   state, so the finalizer can carry it into final.md. Suggestions never enter
