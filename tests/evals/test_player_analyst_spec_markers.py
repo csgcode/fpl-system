@@ -43,19 +43,39 @@ def test_the_return_limits_rule_out_formatted_reports(line):
     "| at most 0.10 / 0.20 / 0.30 / 0.40 / 0.50 |",
     "| `i`, dated (`back_gw` K, K* or `N=`, where K is N) | K / K+1 / K+2 "
     "| at most 0.40 / 0.50 / 0.65; no ceiling from K+3 |",
-    "| `d`, whatever the chance | all six | the value × 0.9 |",
+    "| `d`, whatever the chance | N+1 to N+5 | the value × 0.9 |",
 ])
 def test_each_status_has_one_limit_row(row):
     assert [line.strip() for line in SPEC.splitlines()].count(row) == 1
 
 
-def test_the_written_doubtful_results_are_the_chance_cap_times_the_multiplier():
-    [line] = re.findall(r"GW N ends at most ([^.]*?\..*?25%)", " ".join(SPEC.split()))
-    results = {int(x): float(v) for v, x in re.findall(r"(0\.\d+) at (\d+)%", line)}
-    assert results == {x: x * 9 // 10 / 100 for x in (75, 50, 25)}
+def test_the_multiplier_leaves_gameweek_n_alone():
+    text = " ".join(SPEC.split())
+    assert "GW N keeps the X/100 ceiling and no multiplier" in text
+    assert "0.67" not in SPEC
+
+
+def test_the_saved_values_carry_their_gameweek_and_move_on_by_one():
+    text = " ".join(SPEC.split())
+    assert "`d x0.9 from GW18: 0.75/0.85/0.90/0.90/0.90/0.90`" in text
+    assert "drop the first value, which was last gameweek's, and add a sixth" in text
 
 
 def test_the_limits_are_part_of_the_availability_rules_reopen_mode_applies():
     start = SPEC.index("Availability rules —")
     assert start < SPEC.index("| `d`, whatever the chance |") < SPEC.index("\nResearch files —")
     assert "Apply the availability rules above" in " ".join(SPEC.split())
+
+
+def test_reopen_reads_status_and_back_gw_from_its_own_view():
+    reopen = SPEC[SPEC.index("## REOPEN mode"):]
+    assert ("uv run python -m fpl players --gw N --position POS --status d,i,s,u,n --kickoffs "
+            "--fields id,name,status,chance_of_playing,news --format csv") in reopen
+    assert "in REOPEN mode, in the view of step 1" in " ".join(SPEC.split())
+
+
+def test_the_limits_stay_with_the_analyst():
+    late, retro = (" ".join((REPO_ROOT / "agents" / name).read_text("utf-8").split())
+                   for name in ("late-check.md", "retro-analyst.md"))
+    assert "never its × 0.9 or its ceilings for injured players" in late
+    assert "Judge a shortfall of expected starts against actual starts, and C21, on unflagged" in retro

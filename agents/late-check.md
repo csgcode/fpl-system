@@ -64,7 +64,8 @@ empty Published cell → tier C.
   reaches the late lineup.
 - The availability rules of agents/player-analyst.md stay hard limits on
   the fresh FPL flag: `d` with X% → `p_start_gw[0]` ≤ X/100, whatever a web
-  source says.
+  source says. Of the analyst's limits only this one applies here, never its
+  × 0.9 or its ceilings for injured players: those are for later gameweeks.
 - Same tier, opposite meaning (one says out, one says fit): newer wins when
   the Published times differ by an hour or more; otherwise no change.
   Tier A beats tier B.
