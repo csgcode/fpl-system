@@ -908,6 +908,26 @@ def test_load_views_skips_the_digest_check_for_historical_files(tmp_path):
     assert 1 in blend and 1 in prior
 
 
+@pytest.mark.parametrize("half_life", [None, 5])
+def test_historical_views_use_the_half_life_their_fixtures_were_rated_with(
+        tmp_path, monkeypatch, half_life):
+    from dataclasses import replace
+
+    from fpl import objective
+
+    store, analysis = _seed(tmp_path)
+    _write_mid_players(tmp_path, analysis)
+    expected = load_views(store, analysis, GW)
+    if half_life is None:
+        monkeypatch.setattr(objective, "DEFAULT_CONFIG",
+                            replace(DEFAULT_CONFIG, club_half_life_matches=5.0))
+    else:
+        path = analysis / f"gw{GW}" / "fixtures.json"
+        path.write_text(json.dumps(
+            {**json.loads(path.read_text()), "club_half_life_matches": half_life}))
+    assert load_views(store, analysis, GW, check_digest=False) == expected
+
+
 def test_objective_accepts_rows_without_a_digest(tmp_path):
     store, analysis = _seed(tmp_path)
     _restamp(_write_mid_players(tmp_path, analysis), None)
