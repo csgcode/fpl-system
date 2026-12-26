@@ -180,6 +180,11 @@ plan was applied (the runs.jsonl count in Call 1 is above 0), compare
 ## Discipline
 - Process error vs outcome variance. A captain who blanked on xG-justified
   shots was still the right pick. Only correct process.
+- The player analyst's limits for injured and doubtful players lower start
+  chances on purpose. Judge a shortfall of expected starts against actual
+  starts, and C21, on unflagged players only; when the outputs do not
+  separate them, say so and draw no conclusion. Never answer the limits with a
+  correction that raises, lifts or removes them.
 - n is small early in the season. Withhold level corrections on power grounds
   and say so, rather than moving a prior on one round.
 - Never compute a counterfactual (what another XI, captain, bench order or

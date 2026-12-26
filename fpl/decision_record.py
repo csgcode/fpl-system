@@ -21,7 +21,9 @@ from pathlib import Path
 
 from fpl.calibrate import PREDICTION_POSITIONS, PlayerPrediction, load_predictions
 from fpl.clock import utcnow
+from fpl.state import parse_state_picks
 
+_FINAL_FILENAME = "final.md"
 LOCK_FILENAME = "predictions.lock.json"
 LOCK_SCHEMA_VERSION = 1
 _PLAYERS_FILES = tuple(f"players-{position.name}.json" for position in PREDICTION_POSITIONS)
@@ -128,6 +130,19 @@ def write_lock(
     return warnings
 
 
+def decided_pool_starts(decision_dir: Path, gw: int) -> dict[int, float]:
+    """The locked gameweek-N start probability of every predicted player
+    outside the decided 15, by id. Empty without a predictions lock: the
+    gameweek is not decided yet."""
+    lock_path = decision_dir / LOCK_FILENAME
+    if not lock_path.is_file():
+        return {}
+    rows = _read_lock(lock_path, gw)[1]
+    final = (decision_dir / _FINAL_FILENAME).read_text(encoding="utf-8")
+    owned = {pick.id for pick in parse_state_picks(final, expected_gw=gw).picks}
+    return {pid: p_start for pid, (_, p_start) in rows.items() if pid not in owned}
+
+
 def _archive_path(lock_path: Path) -> Path:
     stem = lock_path.name.removesuffix(".json")
     k = 1
@@ -146,8 +161,11 @@ def _display_dir(analysis_root: Path, gw: int) -> Path:
     return (analysis_root.resolve() / f"gw{gw}").relative_to(repo)
 
 
-def _lock_predictions(analysis_root: Path, gw: int, lock_path: Path) -> RecordPredictions:
-    analysis_dir = analysis_root / f"gw{gw}"
+def _read_lock(
+    lock_path: Path, gw: int
+) -> tuple[dict[str, str], dict[int, tuple[float, float]], bytes]:
+    """The lock's file hashes, its rows as id → (ep_gw[0], p_start), and its
+    bytes."""
     raw = lock_path.read_bytes()
     try:
         lock = json.loads(raw)
@@ -163,6 +181,12 @@ def _lock_predictions(analysis_root: Path, gw: int, lock_path: Path) -> RecordPr
     if lock.get("gw") != gw:
         raise ValueError(f"{lock_path} locks gw{lock.get('gw')}, not gw{gw} — "
                          "pass --predictions-from worktree")
+    return files, rows, raw
+
+
+def _lock_predictions(analysis_root: Path, gw: int, lock_path: Path) -> RecordPredictions:
+    analysis_dir = analysis_root / f"gw{gw}"
+    files, rows, raw = _read_lock(lock_path, gw)
     on_disk = load_predictions(analysis_dir)
     missing = sorted(set(rows) - {prediction.id for prediction in on_disk})
     if missing:

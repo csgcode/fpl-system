@@ -10,9 +10,9 @@ from fpl.ep import DEFAULT_CONFIG
 # player ruled out of gw N. `fpl ep` refuses them now; a replay keeps them as
 # decided. An id that is not a breach in a given case's bootstrap is ignored.
 DECIDED_RULED_OUT: dict[int, tuple[int, ...]] = {
-    4: (152, 578),
-    5: (29, 246, 256, 260, 471, 586, 593),
-    6: (158, 343, 557),
+    4: (152, 448, 578),
+    5: (29, 246, 256, 260, 448, 471, 586, 593),
+    6: (34, 158, 246, 343, 471, 557),
 }
 
 

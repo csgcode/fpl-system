@@ -39,8 +39,9 @@ from evals.player_analyst.cases import (
     REOPEN,
 )
 
+MATCH_DAY_MARKER = "`N=`"
 MARKERS = ("at most 10 tool calls", "fpl corrections", "calibration ledgers", "## REOPEN mode",
-           "Unknown return date", "treats those seasons as missing")
+           "Unknown return date", "treats those seasons as missing", MATCH_DAY_MARKER)
 HORIZON = 6
 ZERO = 0.05
 P_TOLERANCE = 0.005
@@ -297,6 +298,7 @@ def v1_availability(run: PlayerRun) -> CheckResult:
         return CheckResult.failed("no inputs file")
     elements = run.elements
     unknown_rule = "Unknown return date" in run.instructions
+    match_day_rule = MATCH_DAY_MARKER in run.instructions
     problems = []
     for row in run.rows():
         player = elements.get(row["id"])
@@ -312,6 +314,8 @@ def v1_availability(run: PlayerRun) -> CheckResult:
         unavailable = status in ("i", "s", "u", "n") or chance == 0
         back_in_time = (returns is not None and first_kickoff
                         and returns <= min(first_kickoff))
+        if match_day_rule and returns is not None and "Expected back" in news:
+            back_in_time = any(day > returns for day in first_kickoff)
         if unavailable and not back_in_time and probs[0] > ZERO:
             problems.append(f"{name} {probs[0]:g} ({status}, {news or 'no news'})")
             continue

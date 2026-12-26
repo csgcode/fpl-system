@@ -1,6 +1,7 @@
 """Club kickoff dates over the EP window and the player analyst's dated
 availability rule: "Expected back D" / "Suspended until D" rules a player out
-of every gameweek whose fixtures all kick off before D.
+of every gameweek whose fixtures all kick off before D. Also the days between
+a club's consecutive kickoffs.
 
 Dates are UTC calendar dates. Premier League kickoffs end by about 20:00 UTC,
 so the UTC date is the London date the FPL news line uses."""
@@ -18,8 +19,12 @@ UNREADABLE: Final = "?"
 """A return phrase is present but its date cannot be read."""
 STALE: Final = "stale"
 """The return date is before the gameweek deadline, yet the news still stands."""
+SAME_DAY: Final = "="
+"""Suffix on gameweek N: an injured player is expected back on the day of the
+club's last kickoff of that gameweek, too late to start it."""
 
 _PHRASE = re.compile(r"\b(?:Expected back|Suspended until)\b")
+_INJURY = re.compile(r"\bExpected back\b")
 _DATED = re.compile(
     r"\b(?:Expected back|Suspended until) (\d{1,2}) ([A-Z][a-z]{2})[a-z]*\.?"
 )
@@ -75,14 +80,22 @@ def back_reading(
 ) -> str | None:
     """The `back_gw` column the player analyst reads: None without a dated
     return phrase, UNREADABLE, STALE when D is before the deadline, else
-    `back_gw`. The news year is read relative to when it was added, or to
-    the deadline when that is unknown."""
+    `back_gw`, with one stricter reading for gameweek N: an injured player
+    ("Expected back D") does not start a match on day D, so only a gameweek-N
+    kickoff after D counts as back in time (`N=` when there is none, `N*` when
+    he misses the first fixture of a double). A suspension that ends on D does
+    not cover a match on D. The news year is read relative to when it was
+    added, or to the deadline when that is unknown."""
     added = news_added or deadline
     back = return_date(news, added.date()) if added else None
     if back is None or isinstance(back, str):
         return back
     if deadline is not None and back < deadline.date():
         return STALE
+    first = window[0]
+    if _INJURY.search(news) and back in club.get(first, ()):
+        plays_later = any(d > back for d in club[first])
+        return f"{first}{'*' if plays_later else SAME_DAY}"
     return back_gw(club, window, back)
 
 
@@ -95,3 +108,20 @@ def back_gw(club: ClubKickoffs, window: range, back: date) -> str:
         if any(d >= back for d in dates):
             return f"{gw}*" if any(d < back for d in dates) else str(gw)
     return f">{window[-1]}"
+
+
+def rest_days(club: ClubKickoffs, window: range) -> dict[int, tuple[int | None, ...]]:
+    """Per window gameweek, the calendar days from the club's previous kickoff
+    to each of its kickoffs: empty for a blank gameweek, None for the club's
+    first match of the season. `club` holds the whole season's kickoffs, so
+    the count crosses blank gameweeks and follows rescheduled matches."""
+    dates = sorted(d for by_gw in club.values() for d in by_gw)
+    previous: dict[date, date | None] = dict(zip(dates, [None, *dates], strict=False))
+    result: dict[int, tuple[int | None, ...]] = {}
+    for gw in window:
+        gaps: list[int | None] = []
+        for day in club.get(gw, ()):
+            before = previous[day]
+            gaps.append(None if before is None else (day - before).days)
+        result[gw] = tuple(gaps)
+    return result

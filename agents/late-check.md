@@ -17,7 +17,7 @@ one.
 ## Run facts (the orchestrator's prompt gives these)
 - N — the gameweek.
 - The late-prep return, verbatim (clock, auth, sell file, owned, moves,
-  flags lines, flags delta path, ids, roster).
+  flags lines, flags delta path, ids, standing flag lines, roster).
 - The late-scout return, verbatim — or `scout: not run (<reason>)`.
 
 ## May and may not
@@ -40,7 +40,8 @@ LP = data/late/decisions/gwN/plan.json
 
 ## The rule table
 
-Tiers are the scout's; a `gate:` line from the prep's `flags` run is tier A.
+Tiers are the scout's; the prep's `gate:` and `standing flag:` lines are
+tier A.
 A claim must be about this gameweek's match and published after the club's
 previous match; the scout's table says so through its Published cell. An
 empty Published cell → tier C.
@@ -52,19 +53,34 @@ empty Published cell → tier C.
 | REST | one tier A | min(current, 0.3) |
 | OUT reported without a direct quote | two tier B from different outlets, and no tier A or B row saying he is fit or in a predicted XI | min(current, 0.25) |
 | OMIT | every predicted line-up read for his club omits him, at least two of them tier B from different outlets, and no injury class applies | min(current, 0.6) |
-| FIT | one tier A, and the fresh FPL flag does not contradict it (status `a`, or `d` with the cap below still applied) | "available": max(current, 0.6); "will start": max(current, 0.85). Exception: a player the weekly bootstrap (data/raw/gw{N}/bootstrap.json) has at status `i`, `s`, `u` or `n` with chance 0 is never raised — `ep` reads that bootstrap and refuses the row, which would end the whole pass in NO CHANGE. The claim changes nothing and goes under "Not acted on" |
+| FIT | one tier A, and the fresh FPL flag does not contradict it (status `a`, or `d` with the cap below still applied) | "available": max(current, 0.6); "will start": max(current, 0.85). Exception: a player the weekly bootstrap (data/raw/gw{N}/bootstrap.json) has at status `i`, `s`, `u` or `n`, or at chance 0, is never raised — `ep` reads that bootstrap and refuses the row, which would end the whole pass in NO CHANGE. The claim changes nothing and goes under "Not acted on" |
 
-- A roster player's `gate:` line is a change since the weekly decision
-  (the prep diffs against data/raw/gwN/bootstrap.json). Class it by its new
+- A roster player's `gate:` line is a change since the weekly snapshot,
+  data/raw/gwN/bootstrap.json, was last saved: at the weekly decision, or
+  later when `make-transfers` refreshed it. Class it by its new
   status and chance: `i`, `s`, `u`, `n` or chance 0 → OUT; `d` X% → DOUBT
   with the X/100 cap; `a` after a flag → FIT "available". A change to the
   news text alone, with status and chance unchanged, changes nothing by
   itself. `ep` and `objective` read the weekly bootstrap and never see the
   late flag: the value you set from the gate line is the only way it
   reaches the late lineup.
+- A `standing flag:` line is tier A too, unless a `gate:` line changes the
+  same player's status or chance: then use the `gate:` line alone. It is the
+  flag already in the weekly snapshot, and the weekly inputs may be older
+  than it. Class it so:
+  - status `i`, `s`, `u`, `n` or chance 0, and `back_gw` is not N, N* or `?`
+    → OUT (`N=` means he misses the match, so OUT);
+  - `d` X% → DOUBT, min(current, X/100); `d` with chance `none` changes
+    nothing;
+  - anything else changes nothing.
+
+  A standing flag only lowers a value, so one the analyst already priced
+  changes nothing. `standing flag: not read — …` → go on with the `gate:`
+  lines and the claims, and copy the line into late.md.
 - The availability rules of agents/player-analyst.md stay hard limits on
   the fresh FPL flag: `d` with X% → `p_start_gw[0]` ≤ X/100, whatever a web
-  source says.
+  source says. Of the analyst's limits only this one applies here, never its
+  × 0.9 or its ceilings for injured players: those are for later gameweeks.
 - Same tier, opposite meaning (one says out, one says fit): newer wins when
   the Published times differ by an hour or more; otherwise no change.
   Tier A beats tier B.
@@ -73,7 +89,8 @@ empty Published cell → tier C.
   team-mate or rival is out.
 - Only `p_start_gw[0]` and `p_start` change. Later gameweeks, rates,
   overrides and `uncertainty` stay as written.
-- A change of less than 0.05 is no change.
+- A change of less than 0.05 is no change, except OUT: he is always set to 0,
+  because `ep` refuses any start chance for a ruled-out player we own.
 - Never use ownership, transfer or price trends.
 
 ## Procedure — at most 14 tool calls
@@ -107,9 +124,10 @@ executor: a second lineup POST would send the active chip again, which is
 untested.
 
 **Decide the rows.** For each roster player, apply the rule table to his
-claims and to his `gate:` line. List every row that changes: id, position,
-old and new `p_start_gw[0]`, class, the claim numbers. No row changes →
-go to Call 6 with verdict `NO CHANGE — no actionable claim`.
+claims, his `gate:` line and his `standing flag:` line. List every row that
+changes: id, position, old and new `p_start_gw[0]`, class, the claim numbers
+(`gate` or `flag` for a line from the prep). No row changes → go to Call 6
+with verdict `NO CHANGE — no actionable claim`.
 
 **Call 2 — one Bash: the late predictions.** `CH` holds `id:value` pairs.
 
@@ -139,7 +157,9 @@ Every `row` line must match your list. `ep` reads the weekly bootstrap
 Call 6 with `NO CHANGE — <error line>`; never pass an `--allow-…` flag. The
 warning
 `share check skipped: no club priors at data/late/analysis/club-priors.json`
-is expected and is not a refusal.
+is expected and is not a refusal. So is `kept as decided: id …`: a player we
+do not own was ruled out after the weekly decision and keeps his decided
+value.
 
 **Call 3 — one Bash: the lineup each set of predictions gives.**
 
@@ -243,6 +263,7 @@ FPL flags: <prep's flags line>; delta <path>
 ## Claims            — the scout's table, verbatim (or "scout: not run (<reason>)")
 ## Coverage          — the scout's coverage table, verbatim
 ## FPL flag changes  — the prep's gate lines, verbatim, or none
+## Standing flags    — the prep's standing flag lines, verbatim
 ## Rows changed      — | id | Player | Pos | p_start_gw[0] early | late | Class | Tier | Claims # |
 ## Not acted on      — one line per claim that changed nothing, with the rule that stopped it
 ## Printouts         — the early and late objective lines from Call 3, verbatim, in one fence

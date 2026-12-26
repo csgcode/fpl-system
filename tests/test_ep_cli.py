@@ -4,10 +4,15 @@ prediction file, printed output and refusals — over cached snapshots only."""
 from __future__ import annotations
 
 import json
+import re
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from fpl.__main__ import main
+from fpl.decision_record import LOCK_FILENAME, write_lock
 from fpl.ep import DEFAULT_CONFIG
 from fpl.models import Position
 from fpl.store import SnapshotStore
@@ -739,11 +744,21 @@ def test_ep_accepts_a_start_chance_in_later_gameweeks_only(tmp_path):
     assert run(data_root, analysis_root) == 0
 
 
-def test_ep_accepts_a_start_chance_when_the_return_date_falls_in_gameweek_n(tmp_path):
+@pytest.mark.parametrize("news", [
+    "Hamstring injury - Expected back 15 Aug", "Suspended until 16 Aug",
+])
+def test_ep_accepts_a_start_chance_when_the_player_is_back_for_gameweek_n(tmp_path, news):
+    data_root, analysis_root = seed_unavailable(tmp_path, news=news)
+    write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
+    assert run(data_root, analysis_root) == 0
+
+
+def test_ep_refuses_an_injured_player_expected_back_on_the_kickoff_day(tmp_path, capsys):
     data_root, analysis_root = seed_unavailable(
         tmp_path, news="Hamstring injury - Expected back 16 Aug")
     write_gamma(analysis_root, p_start=0.3, p_start_gw=[0.3, 0.6, 0.9, 0.9, 0.9, 0.9])
-    assert run(data_root, analysis_root) == 0
+    assert run(data_root, analysis_root) == 1
+    assert "back_gw 3=" in capsys.readouterr().err
 
 
 def test_ep_refuses_when_the_return_date_falls_in_a_later_gameweek(tmp_path, capsys):
@@ -769,8 +784,19 @@ def test_ep_leaves_an_unreadable_return_date_to_the_analyst(tmp_path):
     assert run(data_root, analysis_root) == 0
 
 
-@pytest.mark.parametrize("status, chance", [("d", 0), ("i", None), ("i", 25), ("a", None)])
-def test_ep_accepts_a_start_chance_unless_ruled_out_at_zero_percent(tmp_path, status, chance):
+@pytest.mark.parametrize("status, chance, shown", [
+    ("d", 0, "0"), ("i", None, "none"), ("i", 25, "25"), ("s", 75, "75"),
+])
+def test_ep_refuses_on_either_the_status_or_a_zero_chance(tmp_path, capsys, status, chance, shown):
+    data_root, analysis_root = seed_unavailable(
+        tmp_path, status=status, chance=chance, news="Knock - Unknown return date")
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root) == 1
+    assert f"status {status}, chance {shown}, back_gw none" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status, chance", [("d", 25), ("d", None), ("a", None), ("a", 100)])
+def test_ep_accepts_a_start_chance_for_a_player_not_ruled_out(tmp_path, status, chance):
     data_root, analysis_root = seed_unavailable(
         tmp_path, status=status, chance=chance, news="Knock - Unknown return date")
     write_gamma(analysis_root, p_start=0.3)
@@ -838,3 +864,78 @@ def test_ep_leaves_an_id_missing_from_the_bootstrap_to_the_unknown_id_refusal(tm
     err = capsys.readouterr().err
     assert "unknown player id 99" in err
     assert "ruled out" not in err
+
+
+# --- the late pass: agents/late-check.md Call 2 ----------------------------
+
+LATE_SPEC = (Path(__file__).resolve().parent.parent / "agents" / "late-check.md").read_text("utf-8")
+KNEE = "Knee injury - Unknown return date"
+
+
+def late_final(owned):
+    slots = "\n".join(
+        f"  - {{id: {pid}, name: P{pid}, position: {slot}, "
+        f"captain: {str(slot == 1).lower()}, vice: {str(slot == 2).lower()}}}"
+        for slot, pid in enumerate(owned, start=1))
+    return ("# Final\n\n```yaml\n" f"gw: {GW}\n"
+            "team_id: 1\nteam_value: 100.0\nbank: 0.0\nfree_transfers_banked: 1\n"
+            f"chips_used: []\ntransfers_made: []\npicks:\n{slots}\n```\n")
+
+
+def late_pass(tmp_path, monkeypatch, *, owned=(1, *range(101, 115)), pool_start=0.3, lock=True):
+    """A decided gameweek whose weekly inputs passed `ep`; then the refreshed
+    weekly bootstrap rules Gamma out. Returns the exit code of the spec's late
+    `ep` command after the late pass has set Alpha to 0.5 and Gamma to
+    `pool_start`."""
+    data_root, analysis_root = seed_unavailable(tmp_path / "data", status="a", chance=None)
+    write_gamma(analysis_root, p_start=0.3)
+    assert run(data_root, analysis_root) == 0
+    decision = tmp_path / "data" / "decisions" / f"gw{GW}"
+    decision.mkdir(parents=True)
+    (decision / "final.md").write_text(late_final(owned), encoding="utf-8")
+    if lock:
+        write_lock(analysis_root / f"gw{GW}", decision / LOCK_FILENAME, GW,
+                   deadline=datetime(2099, 8, 14, tzinfo=UTC))
+    store = SnapshotStore(data_root)
+    refreshed = store.load(GW, "bootstrap")
+    for element in refreshed["elements"]:
+        if element["id"] == 3:
+            element.update(status="i", chance_of_playing_next_round=0, news=KNEE)
+    store.save(GW, "bootstrap", refreshed, "seed://test")
+    late = tmp_path / "data" / "late" / "analysis" / f"gw{GW}"
+    shutil.copytree(analysis_root / f"gw{GW}", late)
+    document = json.loads((late / "inputs-MID.json").read_text(encoding="utf-8"))
+    for row, value in zip(document["players"], (0.5, pool_start), strict=True):
+        row["p_start"], row["p_start_gw"] = value, [value, *[row["p_start"]] * 5]
+    (late / "inputs-MID.json").write_text(json.dumps(document), encoding="utf-8")
+    [command] = re.findall(r"^uv run python -m fpl (ep --gw N .*?) +#", LATE_SPEC, re.M)
+    argv = command.replace("--gw N", f"--gw {GW}").replace("gwN", f"gw{GW}").replace("POS", "MID")
+    monkeypatch.chdir(tmp_path)
+    return main([*argv.split(), "--history-from", "summaries"])
+
+
+def test_the_late_pass_keeps_a_pool_player_ruled_out_after_the_decision_as_decided(
+    tmp_path, capsys, monkeypatch
+):
+    assert late_pass(tmp_path, monkeypatch) == 0
+    err = capsys.readouterr().err
+    assert "WARNING: kept as decided: id 3 Gamma" in err and "back_gw none" in err
+    written = json.loads((tmp_path / f"data/late/analysis/gw{GW}/players-MID.json").read_text("utf-8"))
+    assert {row["id"]: row["p_start"] for row in written} == {1: 0.5, 3: 0.3}
+
+
+def test_the_late_pass_refuses_a_ruled_out_player_whose_start_chance_it_changed(
+    tmp_path, capsys, monkeypatch
+):
+    assert late_pass(tmp_path, monkeypatch, pool_start=0.4) == 1
+    assert "id 3 Gamma" in capsys.readouterr().err
+
+
+def test_the_late_pass_refuses_a_ruled_out_player_we_own(tmp_path, capsys, monkeypatch):
+    assert late_pass(tmp_path, monkeypatch, owned=(3, *range(101, 115))) == 1
+    assert "id 3 Gamma" in capsys.readouterr().err
+
+
+def test_without_a_predictions_lock_nothing_is_kept_as_decided(tmp_path, capsys, monkeypatch):
+    assert late_pass(tmp_path, monkeypatch, lock=False) == 1
+    assert "id 3 Gamma" in capsys.readouterr().err

@@ -315,15 +315,23 @@ unscored and the run names them in a warning.
 
 Availability rule: `ep` (and `ep --check --position`) refuses a row whose
 gameweek-N start probability (`p_start_gw[0]`, else `p_start`) is above 0
-when the gw N bootstrap gives the player status `i`, `s`, `u` or `n` with
-`chance_of_playing_next_round` 0, unless his `back_gw` reading is N or N*
+when the gw N bootstrap gives the player status `i`, `s`, `u` or `n`, or a
+`chance_of_playing_next_round` of 0, unless his `back_gw` reading is N or N*
 or unreadable (`?`). The reading is the `players --kickoffs` column, from gw
-N's cached fixtures. Later gameweeks are not checked. The refusal names each
+N's cached fixtures. An injured player "Expected back" on the day of the
+club's last gameweek-N kickoff reads `N=` and is refused: none of the injured
+players in that position in GW1–15 started. A suspension that ends on a match
+day does not cover that match and reads N. Later gameweeks are not checked. The refusal names each
 row with its status, chance, `back_gw` and news. `backtest` and `objective`
 do not apply it: they replay or re-score inputs already decided.
 `--allow-ruled-out-ids <ids>` keeps the listed rows and names them in a
 warning; it exists for replaying decided inputs (the squad-optimizer eval
-harness) and a live cycle never passes it.
+harness) and a live cycle never passes it. Once gw N is decided, a run with
+`--out` (the late pass) also keeps, with a `kept as decided` warning, a row of
+a player outside the decided 15 whose value still equals the one in
+data/decisions/gw{N}/predictions.lock.json: the weekly bootstrap can be
+refreshed after the decision, and a flag on a player we do not own must not
+stop the late pass. A changed value, and any of the 15, are still refused.
 
 ### fixtures.json — written by `fpl fixtures-rate`
 

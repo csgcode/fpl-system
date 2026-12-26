@@ -1047,8 +1047,9 @@ footer { font-size: 13px; color: var(--muted); }
   "rules": [
    "At most 10 tool calls per position, one ep rerun and one summaries fetch included; REOPEN mode at most 6.",
    "Coverage: every player of the position priced above £4.5m with status a or d needs a row, or `fpl ep` refuses and lists them. Cheaper or unavailable players left out are excluded and counted.",
-   "Availability limits from the news line: status i, s, u or n, or chance 0, sets p_start_gw[0] = 0 unless back_gw is N or N*. 'Expected back D' or 'Suspended until D' sets 0 for every gameweek before back_gw; `>M` sets 0 for the whole window. Status d with X% caps p_start_gw[0] at X/100.",
+   "Availability limits from the news line: status i, s, u or n, or chance 0, sets p_start_gw[0] = 0 unless back_gw is N or N*; `N=` (an injured player expected back on the match day) is 0. 'Expected back D' or 'Suspended until D' sets 0 for every gameweek before back_gw; `>M` sets 0 for the whole window. Status d with X% caps p_start_gw[0] at X/100.",
    "An unknown return date means 0 for GW N; any later value is a guess, ramped no faster than dated returns, and the notes say 'guess'.",
+   "Limits applied last: injured with no date, at most 0.10 / 0.20 / 0.30 / 0.40 / 0.50 in GW N+1 to N+5; injured with a date, at most 0.40 / 0.50 / 0.65 in the return gameweek and the two after it; doubtful (d), GW N+1 to N+5 × 0.9 once, with the values before it kept in the notes; GW N keeps only the X/100 cap.",
    "New signings with no PL history are capped at p_start 0.7 until two consecutive starts of 60+ minutes.",
    "With p_start_gw present, p_start must equal p_start_gw[0], or `ep` warns that it was ignored.",
    "Minutes risk lives only in p_start; the uncertainty tag is rate risk only and never enters the arithmetic or any decision multiplier.",
