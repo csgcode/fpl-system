@@ -45,7 +45,9 @@ Score every option with
 (`--moves none` to grade banking). It prints each figure on both readings:
 blend (players-*.json) and prior-only (the same inputs at prior weight 1.0).
 Paste its `baseline:` and `plan:` lines verbatim into the proposal; every EP
-figure you cite comes from it. If `objective` refuses with "players files
+figure you cite comes from it. Without a chip it also searches every plan of up
+to three free transfers and prints `plan search:`, `recommended plan:` and
+`plan door:` lines (§ Transfer rule). If `objective` refuses with "players files
 built by another model version", stop and return to the
 orchestrator, asking it to rerun `fpl ep` for every position. Do not work
 around the refusal.
@@ -63,6 +65,8 @@ around the refusal.
    moves and the top 10, both readings), every `tie-break move:` line and
    every `tie-break group:` line,
    plus one `objective --moves` row for each move an open suggestion names.
+   Grade the `recommended plan:` moves with `--moves` too, and paste the
+   plan-search lines into `## Plan search` (§ Output).
    This is your audit trail.
 5. Suggestions pass: dispose every open S# per `## Suggestions` below, on the
    figures steps 1–4 recorded — never re-enter the swap pass.
@@ -80,6 +84,15 @@ minus the plan with that pair undone, less its band-low drop (§ Promoted-club
 band): the `adj` gains `objective --moves` prints. With
 free transfers left after your plan, `objective` must show no further move
 passing its bar.
+
+Propose a plan with `verdict: PASS`. There is one exception. When
+`objective` prints `plan door: OPEN — --moves <moves>`, propose exactly those
+moves, although their verdict is FAIL, and quote the line. Run `objective` with
+them: the line must end `the moves given are this plan`. `CLOSED` or
+`not needed` → the verdict decides. Never work the door out yourself, never
+change a move of its plan, and never use it with a hit or a chip. A suggestion
+never opens the door. `recommended plan:` and `plan rule: PASS` alone allow
+nothing.
 
 Each free move has its own bar: 1.5, plus small adjustments for conditions
 that hold for that move (docs/ep-model.md §7). `objective` prints the bar on
@@ -176,6 +189,12 @@ the rationale + rejected alternatives, plus:
 - `Bench check: <name (slot, p_start)>, … | none` — every bench player
   `objective` flags as dead (p_start_gw[0] < 0.5). The objective scores the
   bench at 0, so a dead slot is reported, never a transfer reason on its own.
+- `## Plan search` — the `plan search:` line, its rows, and the
+  `recommended plan:` and `plan door:` lines, verbatim. Then one line each for
+  the recommended plan and the best plan that passes the verdict: moves, net,
+  free transfers next gameweek. Door CLOSED → say how much net the recommended
+  plan would have added and the reason the line gives. With a chip:
+  `not printed with a chip`.
 - Suggestions ledger, format in `## Suggestions` below.
 - The STATE block (yaml, schema in CLAUDE.md) reflecting the post-decision
   state, so the finalizer can carry it into final.md. Suggestions never enter
@@ -249,7 +268,7 @@ rows whose GW is N or whose status is open.
 ```
 Written: data/decisions/gw{N}/squad-proposal.md (archived: <v-file> | none)
 Transfers: <out → in (sell → buy)>, … | none; hits <n>; FT next <k>
-Gain: plan <blend>/<prior>; moves <out→in b/p>, …
+Gain: plan <blend>/<prior>; moves <out→in b/p>, …; door <OPEN|CLOSED|not needed|none>
 Best rejected: <out → in b/p> (<gate failed>)
 Chip: <chip|null>; chip_plan <chip gwN>, …
 Captain: <name> <ep>; vice <name>; gap to #2 <x>

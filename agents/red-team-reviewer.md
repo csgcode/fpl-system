@@ -41,6 +41,15 @@ analysis files but must form independent judgments.
    gain changes sign on prior-only rates (retro C14)? Reproduce the
    prior-only view with
    `uv run python -m fpl ep --gw N --position POS --prior-weight 1.0 --out <scratch>/players-POS-prior.json`.
+   Rerun `objective` with the proposal's `--moves`, `--chip` and money flags.
+   `verdict: FAIL` is a HIGH finding, except when the `plan door:` line says
+   OPEN and ends `the moves given are this plan`. The proposal's
+   `## Plan search` section must quote the plan-search and door lines as your
+   run prints them; missing or different is a finding. For a plan that rests
+   on the open door, check first the minutes and fixtures of its most
+   expensive buy and of the sale that frees the money: one wrong input there
+   undoes the plan. With the door open, the negative marginal of that sale is
+   not a finding by itself.
    A move that `objective`'s `tie-break group:` line names as the winner is
    not a finding. The optimizer pastes these lines in its swap pass.
 8. Captaincy: is the pick the highest undiscounted single-GW EP? A lower pick

@@ -157,11 +157,12 @@ When the prep's `owned:` line says a decided player is not owned yet and one
 of your changed rows is a transfer-in, also run, in the same Bash:
 
 ```
-uv run python -m fpl objective --gw N --analysis-root data/late/analysis --moves <the prep's moves: value> [--sell-file <the prep's sell file>] --top 0 | grep -E '^(plan:|verdict:)'
+uv run python -m fpl objective --gw N --analysis-root data/late/analysis --moves <the prep's moves: value> [--sell-file <the prep's sell file>] --top 0 | grep -E '^(plan:|plan door:|verdict:)'
 ```
 
 Read the `verdict:` line (the pipe hides `objective`'s exit code). A
-`verdict:` that is not PASS → the report carries
+`verdict:` that is not PASS, unless the `plan door:` line says OPEN and ends
+`the moves given are this plan` → the report carries
 `transfer alert: decline recommended` with that line. You still never touch
 the transfers.
 
@@ -246,7 +247,7 @@ FPL flags: <prep's flags line>; delta <path>
 ## Not acted on      — one line per claim that changed nothing, with the rule that stopped it
 ## Printouts         — the early and late objective lines from Call 3, verbatim, in one fence
 ## Lineup            — the `lineup diff:` lines verbatim, or "none"; the four check lines
-## Transfer alerts   — a squad player OUT (id, claim #), or a pending move whose verdict is not PASS; or none
+## Transfer alerts   — a squad player OUT (id, claim #), or a pending move whose verdict is not PASS and that the plan door does not allow; or none
 ## Odd pages         — the scout's line
 ```
 
