@@ -213,8 +213,10 @@ class PlayerInput(_Contract):
                 raise ValueError("overrides need a reason")
         return self
 
-    def start_probabilities(self) -> list[float]:
-        return list(self.p_start_gw) if self.p_start_gw is not None else [self.p_start] * HORIZON
+    def start_probabilities(self, horizon: int = HORIZON) -> list[float]:
+        """One per gameweek; past the judged HORIZON the last one is carried."""
+        judged = self.p_start_gw if self.p_start_gw is not None else [self.p_start] * HORIZON
+        return [*judged, *judged[-1:] * (horizon - HORIZON)][:horizon]
 
 
 def _parse_position(value: Any) -> Any:
@@ -957,7 +959,11 @@ def build_predictions(
     allow_missing: frozenset[int] = frozenset(),
     config: ModelConfig = DEFAULT_CONFIG,
     history_from: HistorySource = DEFAULT_HISTORY_SOURCE,
+    horizon: int = HORIZON,
 ) -> EpResult:
+    """`horizon` past HORIZON only lengthens the per-gameweek lists: rates
+    stay flat, the last judged start probability is carried, and the totals
+    and terms still cover the first HORIZON gameweeks."""
     if inputs.gw != gw:
         raise ValueError(f"inputs document is for gw{inputs.gw}, not gw{gw}")
     if fixtures.gw != gw:
@@ -970,7 +976,7 @@ def build_predictions(
     _check_clubs(fixtures, clubs)
     _check_fixture_rows(fixtures)
     by_id = bootstrap.player_by_id()
-    window = [g for g in range(gw, gw + HORIZON) if g <= MAX_GW]
+    window = [g for g in range(gw, gw + horizon) if g <= MAX_GW]
     fixtures_by_club_gw = fixtures.by_club_gw()
     warnings: list[str] = []
 
@@ -1030,7 +1036,7 @@ def build_predictions(
         p_hit = 0.0
         if points.defcon_threshold is not None:
             p_hit = _defcon_probability(summary, rates, points.defcon_threshold)
-        starts = entry.start_probabilities()[: len(window)]
+        starts = entry.start_probabilities(horizon)[: len(window)]
         ep_gw: list[float] = []
         p4_gw: list[float] = []
         labels: list[str] = []
@@ -1058,11 +1064,12 @@ def build_predictions(
                 gw_terms = gw_terms.plus(fixture_terms)
                 gw_means.append(means)
             weighted = gw_terms.scaled(starts[index])
-            terms = terms.plus(weighted)
+            if index < HORIZON:
+                terms = terms.plus(weighted)
             ep_gw.append(weighted.total())
             p4_gw.append(p_at_least(gw_means, starts[index], RETURN_POINTS))
             labels.append("+".join(f.label() for f in rows_for_gw))
-        ep_total = sum(ep_gw)
+        ep_total = sum(ep_gw[:HORIZON])
         rows.append(
             EpRow(
                 id=player.id,

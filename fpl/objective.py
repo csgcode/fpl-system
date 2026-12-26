@@ -31,7 +31,7 @@ from __future__ import annotations
 import bisect
 import json
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -41,12 +41,20 @@ from fpl.ep import (
     DEFAULT_CONFIG,
     POINTS,
     FixturesDocument,
+    InputsDocument,
     build_predictions,
     force_prior_weight,
     load_fixtures,
     load_inputs,
 )
-from fpl.models import PLAYING_POSITIONS, Bootstrap, PlayerStatus, Position
+from fpl.models import (
+    PLAYING_POSITIONS,
+    Bootstrap,
+    ElementSummary,
+    HistorySource,
+    PlayerStatus,
+    Position,
+)
 from fpl.season_store import History
 from fpl.service import load_cached_bootstrap, load_cached_summaries
 from fpl.store import SnapshotStore
@@ -1021,16 +1029,20 @@ def rows_from_documents(documents: Iterable[Mapping], bootstrap: Bootstrap) -> d
     return rows
 
 
-def prior_documents(store: SnapshotStore, analysis_root: Path, gw: int,
-                    bootstrap: Bootstrap, history: History | None = None) -> list[dict]:
-    """The prior-only reading: every inputs-*.json at prior weight 1.0, scored
-    and rounded exactly as `fpl ep` writes players-*.json."""
-    analysis_dir = analysis_root / f"gw{gw}"
-    fixtures = load_fixtures(analysis_dir / "fixtures.json")
-    documents: list[dict] = []
+@dataclass(frozen=True)
+class PositionInputs:
+    """One position's analyst inputs with the history that scores them."""
+
+    inputs: InputsDocument
+    summaries: Mapping[int, ElementSummary]
+    unjudged: frozenset[int]
+    source: HistorySource
+
+
+def position_inputs(store: SnapshotStore, analysis_root: Path, gw: int, bootstrap: Bootstrap,
+                    history: History | None = None) -> Iterator[PositionInputs]:
     for position in sorted(PLAYING_POSITIONS):
-        inputs = force_prior_weight(load_inputs(analysis_dir / f"inputs-{position.name}.json"),
-                                    1.0)
+        inputs = load_inputs(analysis_root / f"gw{gw}" / f"inputs-{position.name}.json")
         judged = {entry.id for entry in inputs.players}
         members = [p for p in bootstrap.elements if p.element_type == position]
         unjudged = frozenset(p.id for p in members if p.id not in judged
@@ -1039,9 +1051,20 @@ def prior_documents(store: SnapshotStore, analysis_root: Path, gw: int,
         wanted = [p.id for p in members] + sorted(judged)
         summaries = (history.summaries(gw, wanted, pinned=judged) if history is not None
                      else load_cached_summaries(store, gw, wanted))
-        source = history.source if history is not None else "summaries"
-        result = build_predictions(bootstrap, summaries, fixtures, inputs, gw=gw,
-                                   allow_missing=unjudged, history_from=source)
+        yield PositionInputs(inputs, summaries, unjudged,
+                             history.source if history is not None else "summaries")
+
+
+def prior_documents(store: SnapshotStore, analysis_root: Path, gw: int,
+                    bootstrap: Bootstrap, history: History | None = None) -> list[dict]:
+    """The prior-only reading: every inputs-*.json at prior weight 1.0, scored
+    and rounded exactly as `fpl ep` writes players-*.json."""
+    fixtures = load_fixtures(analysis_root / f"gw{gw}" / "fixtures.json")
+    documents: list[dict] = []
+    for scored in position_inputs(store, analysis_root, gw, bootstrap, history):
+        result = build_predictions(bootstrap, scored.summaries, fixtures,
+                                   force_prior_weight(scored.inputs, 1.0), gw=gw,
+                                   allow_missing=scored.unjudged, history_from=scored.source)
         documents += result.to_documents()
     return documents
 
