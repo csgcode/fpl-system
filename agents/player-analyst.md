@@ -41,10 +41,10 @@ lists his club's kickoff dates in each window gameweek (`+` joins a double
 gameweek, `-` is a blank one) and `back_gw` is the first window gameweek with
 a kickoff on or after D (`N=`: he is expected back only on the day of the
 club's last GW N kickoff). Both are empty for every other player.
-The last two columns are `role` and `role_flag`. `3/3 · 1/7 before · 82'` = he
-started all of his club's last three matches and one of the seven before them,
-and the recent starts lasted 82 minutes on average. `role_flag` is explained
-under the minutes model below.
+The last two columns are `role` and `role_flag`, empty for a player without a
+flag. `3/3 · 1/7 before · 82'` = he started all of his club's last three
+matches and one of the seven before them, and the recent starts lasted 82
+minutes on average. `role_flag` is explained under the minutes model below.
 
 **Call 2 — context, one Bash.**
 
@@ -146,13 +146,15 @@ Say explicitly when a 0.6×-minutes premium loses to a nailed mid-price player.
   a teammate competing for the place.
 - `role_flag` marks a player whose starts changed while last week's start
   chance did not: `rise` = more starts, `dip` = fewer. For each flagged row,
-  check the news and write one clause in `notes` beginning `role:` that says
-  why his place changed or did not (injury served, new first choice,
-  rotation). Drop last week's `role:` clause when the flag is gone. The flag
-  is a question. It gives no number, and a flagged row may keep its chance.
-  It changes nothing in the availability rules below: a flagged player who is
-  injured, suspended or doubtful gets the values those rules give, applied
-  once, with or without the flag.
+  look at the news, his minutes by round, last week's notes and any research
+  verdict, and write one clause in `notes` beginning `role:` that gives the
+  reason they show. When they show none, write `role: no reason found`. Never
+  guess one. Drop last week's `role:` clause when the flag is gone. In REOPEN
+  mode leave `role:` clauses as they are. The flag is a question and gives no
+  number. It changes nothing in the availability rules below or in the
+  corrections Call 2 prints: a flagged player who is injured, suspended or
+  doubtful gets the values those rules give, applied once, with or without
+  the flag.
 - Minutes risk lives only in `p_start` / `p_start_gw`. Never raise
   `uncertainty` for it.
 

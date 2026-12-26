@@ -1727,13 +1727,14 @@ The rest of this section holds plans that have no code.
 ### The `role` reading
 
 `fpl players --role` prints two columns for the player analyst (`fpl/role.py`).
+Both are empty for a player without a flag.
 Take the matches the player's present club has played before GW N, in kickoff
 order. A blank gameweek adds none and a double adds two.
 
 - `role`: `3/3 · 1/7 before · 82'` means that he started all of the club's
   last three matches and one of the seven before them, and that his recent
   starts lasted 82 minutes on average (`-` when he started none of the last
-  three). It is empty until the club has played seven matches. A start for a
+  three). There is no reading until the club has played seven matches. A start for a
   former club does not count, so a signing's earlier matches read as not
   started.
 - `role_flag`: set when his starts changed and last week's start chance for
@@ -1767,6 +1768,10 @@ written here first, so that they are fixed before any test.
   their match rows of rounds before N with minutes above 0 and a threat value.
 - In each of those rows, `xG' = (1 − 0.5) × xG + 0.5 × c × threat` replaces xG
   before the recency weights, the opponent adjustment and the blend.
+- The season store does not hold threat, so building this includes a new
+  column there, read from the event-live files, and a new schema version. With
+  `--history-from summaries` it comes from the element summaries.
+- Club ratings (§6) are also built from players' xG. They keep the plain xG.
 - Unchanged: a player whose `penalties_order` is 1, because threat counts a
   penalty as an ordinary shot and would lower his rate for a wrong reason; a
   row with no threat value; a position whose threat sums to 0; xA; past
@@ -1778,9 +1783,11 @@ written here first, so that they are fixed before any test.
 It may enter the gate under these conditions:
 
 1. No version of it has ever been scored on the results of any round. That is
-   what the basis `prior` requires (§8). At the time of writing the
-   repository holds no gate record, review or ledger that compares threat
-   with results. If one is made, this candidate cannot be `prior`.
+   what the basis `prior` requires (§8). The repository holds one table that
+   shows threat near results: `data/analysis/gw12/research-bank-value.md`
+   prints threat per 90 beside goals plus assists for two players over rounds
+   6–11. It describes those players and scores no value of `threat_share`. If
+   a value is ever scored, this candidate cannot be `prior`.
 2. The code, switched off, and the manifest entry are committed together,
    after the first look has closed and between two gameweek cycles.
 3. The entry has `basis = "prior"`, `scored_from = 3` and `fresh_from = 19`,
@@ -1805,7 +1812,9 @@ The design:
 - It applies to a player with status `a` and no chance below 100 in the gw N
   bootstrap. His given chance `p` becomes `min(p, max(p, 0.85) × m)`. A chance
   of 0.85 or more is multiplied by `m`, and a lower one is capped at
-  `0.85 × m`, so two players never change places. GW N does not change.
+  `0.85 × m`, so two unflagged players never change places. A flagged player
+  keeps his chance, so he can move above an unflagged one. GW N does not
+  change.
 - It is refused together with week weights that are not equal (§7): both
   would lower the later weeks for the same reason.
 - The `chip` and `chip-window` lines use the chances without it, because the
@@ -1844,14 +1853,30 @@ in it are judgement.
 - **True alarm**: the mean record over his club's next four matches is on the
   alarm's side of the midpoint of `L(N−3)` and `L(N)`. Otherwise the alarm is
   false.
-- **Lateness**: take each player whose mean record over four club matches
-  differs by 1.0 or more from the four before, and stays on the far side of
-  the midpoint for the next four. Count the gameweeks until `L` crosses that
-  midpoint, up to 8.
+- **Lateness**: take a player's club matches in order, and a point between two
+  of them. The record changed there when the mean record of the four matches
+  after the point differs by 1.0 or more from that of the four before it, and
+  the mean of the next four is still on the new side of the midpoint of the
+  two. When neighbouring points qualify in the same direction, only the one
+  with the largest difference counts, or the earliest of equals. Let S be the
+  gameweek of the first match after the point. The count starts at S, whose
+  `L(S)` has seen only matches before the change. The lateness is N − S for
+  the first GW N, from S on, whose `L(N)` is on the new side of the midpoint.
+  It is 0 when `L(S)` already is, and 8 when `L` has not crossed by GW S+8.
 - **Comparing two models**: at the same number of alarms, by moving the 0.5
   line of one of them. Otherwise a restless model always looks early.
-- **Chance level**: count the alarms again with the order of each player's
-  matches shuffled, 200 times.
+- **Chance level**: how many alarms come up when a player's matches have no
+  order. This cannot be made exact. `L` contains `p_start`, which the analyst
+  chose after seeing the matches in their real order, and nobody can say what
+  he would have chosen after another order. So the chance level covers the
+  rates only. In both orders, `p_start` and the analyst's overrides keep their
+  GW N−3 values in `L(N−3)` and in `L(N)`. Shuffle which of the player's
+  matches falls in which of his club's match slots, 200 times, each match
+  keeping its own minutes, xG and xA. Rebuild `xg90`, `xa90` and
+  `minutes_per_start` with the formula of §2 from the slots before each
+  gameweek, and count the alarms. Compare that count with the alarms of the
+  real order counted in the same way, not with the alarms above. There is no
+  chance level for alarms that come from a changed `p_start`.
 - Print rises, dips, the share of false alarms and the lateness, with
   intervals by player. There is no verdict.
 - Run it only on rounds that a look of the gate has released: after the first

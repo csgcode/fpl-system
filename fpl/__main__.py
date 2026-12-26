@@ -686,7 +686,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     players.add_argument(
         "--role", action="store_true",
-        help="append role and role_flag, a reading only: starts in the club's last "
+        help="append role and role_flag, a reading only, both empty for a player "
+             "without a flag. role = starts in the club's last "
              "three matches, starts in the matches before them and mean minutes of the "
              "recent starts ('3/3 · 1/7 before · 82'', empty until the club has "
              "played seven); role_flag = 'rise' or 'dip' when the starts changed and the "

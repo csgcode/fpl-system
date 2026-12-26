@@ -76,7 +76,7 @@ def test_a_player_who_lost_the_place_is_a_dip():
 
 def test_no_start_in_the_last_three_prints_a_dash_for_the_minutes():
     own = [*(played(r) for r in range(1, 5)), played(6, started=False, minutes=45)]
-    assert read(club_season(7), own, 8).role == "0/3 · 4/4 before · -"
+    assert read(club_season(7), own, 8, last_chance=0.9).role == "0/3 · 4/4 before · -"
 
 
 @pytest.mark.parametrize("last_three, before, last_chance", [
@@ -86,10 +86,10 @@ def test_no_start_in_the_last_three_prints_a_dash_for_the_minutes():
     ((True, True, True), 3, 0.45),      # 3 of 5 before is above 40%
     ((False, False, False), 3, 0.90),   # 3 of 5 before is below 80%
 ])
-def test_neither_pattern_gives_no_flag(last_three, before, last_chance):
+def test_neither_pattern_prints_nothing(last_three, before, last_chance):
     own = [played(r) for r in range(1, before + 1)]
     own += [played(6 + i) for i, started in enumerate(last_three) if started]
-    assert read(club_season(8), own, 9, last_chance).flag == ""
+    assert read(club_season(8), own, 9, last_chance) == ("", "")
 
 
 @pytest.mark.parametrize("before, started_recently, last_chance, flag", [
@@ -99,18 +99,19 @@ def test_neither_pattern_gives_no_flag(last_three, before, last_chance):
 def test_the_edges_of_the_rule(before, started_recently, last_chance, flag):
     own = [played(r) for r in range(1, before + 1)]
     own += [played(r) for r in (6, 7, 8) if started_recently]
-    assert read(club_season(8), own, 9, last_chance).flag == flag
+    got = read(club_season(8), own, 9, last_chance)
+    assert got.flag == flag and bool(got.role) == bool(flag)
 
 
 def test_fewer_than_four_matches_before_the_last_three_gives_nothing():
-    own = [played(r) for r in range(1, 4)]
-    assert read(club_season(6), own, 7, last_chance=0.9) == ("", "")
-    assert read(club_season(7), own, 8, last_chance=0.9) == ("0/3 · 3/4 before · -", "")
+    own = [played(r) for r in range(1, 5)]
+    assert read(club_season(6), own[:3], 7, last_chance=0.9) == ("", "")
+    assert read(club_season(7), own, 8, last_chance=0.9) == ("0/3 · 4/4 before · -", "dip")
 
 
-def test_a_player_without_a_row_last_week_gets_the_reading_and_no_flag():
+def test_a_player_without_a_row_last_week_gets_nothing():
     own = [played(r) for r in (8, 9, 10)]
-    assert read(club_season(10), own, 11, last_chance=None) == ("3/3 · 0/7 before · 90'", "")
+    assert read(club_season(10), own, 11, last_chance=None) == ("", "")
 
 
 def test_starts_for_a_former_club_do_not_count_even_in_a_match_against_the_new_one():
@@ -132,7 +133,7 @@ def test_a_double_gameweek_counts_two_matches_in_kickoff_order():
                                 opponent_team=OPPONENT)]
     matches = club_matches([Fixture.model_validate(f) for f in fixtures], 9)
     assert [m.fixture for m in matches[CLUB]] == [2, 3, 4, 5, 6, 7, 8, 1]
-    assert read(fixtures, own, 9).role == "1/3 · 5/5 before · 70'"
+    assert read(fixtures, own, 9, last_chance=0.9).role == "1/3 · 5/5 before · 70'"
 
 
 def test_a_blank_gameweek_adds_nothing():
@@ -201,7 +202,7 @@ def test_the_flag_is_set_against_last_weeks_chance_for_this_gameweek(tmp_path, c
     rows, err = rows_of(argv, capsys)
     reading = "0/3 · 7/7 before · -"
     assert rows == [{"id": "1", "role": reading, "role_flag": "dip"},
-                    {"id": "2", "role": reading, "role_flag": ""},
+                    {"id": "2", "role": "", "role_flag": ""},
                     {"id": "3", "role": reading, "role_flag": "dip"}]
     assert err == ""
 
@@ -213,10 +214,10 @@ def test_an_injured_player_is_flagged_like_any_other(tmp_path, capsys):
     assert rows[0]["role_flag"] == "dip"
 
 
-def test_a_missing_inputs_file_keeps_the_reading_and_says_no_flags(tmp_path, capsys):
+def test_a_missing_inputs_file_says_no_flags(tmp_path, capsys):
     argv = seed(tmp_path, {1: ({}, LOST_HIS_PLACE)}, None)
     rows, err = rows_of(argv, capsys)
-    assert rows == [{"id": "1", "role": "0/3 · 7/7 before · -", "role_flag": ""}]
+    assert rows == [{"id": "1", "role": "", "role_flag": ""}]
     assert "inputs-MID.json" in err and "no role_flag" in err
 
 

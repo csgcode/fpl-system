@@ -3,7 +3,7 @@ Code persists Bash output above about 30,000 characters, and a persisted
 output costs the agent extra calls to page through. The Call 1 and Call 2
 commands are taken from agents/player-analyst.md itself; Call 4 is a single
 `ep` command, written out here with `--out` because GW6 is decided. All run
-on the committed GW6 data. The `role` column of Call 1 is empty until a club has
+on the committed GW6 data. The `role` columns of Call 1 are empty until a club has
 played seven matches, so Call 1 is also measured on the committed GW16 data."""
 
 from __future__ import annotations
@@ -20,7 +20,9 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 SPEC = (REPO / "agents" / "player-analyst.md").read_text(encoding="utf-8")
 LIMIT = 20_000
-LATE_SEASON_LIMIT = 28_000  # with the role column filled; still below the 30,000
+# GW16 midfielders with the role cell on flagged rows only; a cell on every row
+# would add about 5,600 characters.
+LATE_SEASON_LIMIT = 22_000
 CALL_1 = ("uv run python -m fpl players --gw N --position POS --status a,d,i,s,n --minutes "
           "--minutes-last 6 --kickoffs --role --fields "
           "id,name,team,price,status,chance_of_playing,news,minutes,"
@@ -75,11 +77,12 @@ def test_call_1_fits_inline(pos, season_store):
 
 
 @pytest.mark.parametrize("pos", ["GKP", "DEF", "MID", "FWD"])
-def test_call_1_with_the_role_column_filled_stays_inline(pos, season_store):
+def test_call_1_with_role_flags_stays_inline(pos, season_store):
     command = concrete(spec_block(1), pos).replace("--gw 6", "--gw 16")
     out = run_block(f"{command} --store {season_store}")
     assert out.splitlines()[0].endswith(",role,role_flag")
-    assert "/12 before · " in out
+    rows = list(csv.DictReader(out.splitlines()))
+    assert all(bool(r["role"]) == bool(r["role_flag"]) for r in rows)
     assert len(out) < LATE_SEASON_LIMIT
 
 

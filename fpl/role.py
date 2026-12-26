@@ -64,7 +64,9 @@ def role_reading(
     """`matches` are the player's present club's; `last_chance` is the start
     chance last week's inputs gave him for this gameweek, None without a row.
     A match he started for another club is not a start here, so a signing's
-    earlier matches read as not started."""
+    earlier matches read as not started. Without a flag the reading is empty:
+    the text is evidence for the flag, and a cell per player would crowd the
+    analyst's view."""
     if not has_reading(matches):
         return NO_READING
     recent, earlier = matches[-RECENT_MATCHES:], matches[:-RECENT_MATCHES]
@@ -72,11 +74,12 @@ def role_reading(
                if row.starts and row.opponent_team != club}
     recent_minutes = [minutes[m.fixture] for m in recent if m.fixture in minutes]
     starts, before = len(recent_minutes), sum(m.fixture in minutes for m in earlier)
+    flag = _flag(starts, 100 * before / len(earlier), last_chance)
+    if not flag:
+        return NO_READING
     mean = f"{sum(recent_minutes) / starts:.0f}'" if starts else "-"
     return RoleReading(
-        f"{starts}/{RECENT_MATCHES} · {before}/{len(earlier)} before · {mean}",
-        _flag(starts, 100 * before / len(earlier), last_chance),
-    )
+        f"{starts}/{RECENT_MATCHES} · {before}/{len(earlier)} before · {mean}", flag)
 
 
 def _flag(recent_starts: int, earlier_pct: float, last_chance: float | None) -> str:
