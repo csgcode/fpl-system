@@ -1720,6 +1720,169 @@ Two cautions when reading the measurement:
 - `objective`'s prior-only reading builds predictions at prior weight 1, so
   a form term would be 0 there by construction.
 
+No setting for player form is ready for the first look of the gate (§8), and
+none is entered. What exists is one printed reading for the player analyst.
+The rest of this section holds plans that have no code.
+
+### The `role` reading
+
+`fpl players --role` prints two columns for the player analyst (`fpl/role.py`).
+Both are empty for a player without a flag.
+Take the matches the player's present club has played before GW N, in kickoff
+order. A blank gameweek adds none and a double adds two.
+
+- `role`: `3/3 · 1/7 before · 82'` means that he started all of the club's
+  last three matches and one of the seven before them, and that his recent
+  starts lasted 82 minutes on average (`-` when he started none of the last
+  three). There is no reading until the club has played seven matches. A start for a
+  former club does not count, so a signing's earlier matches read as not
+  started.
+- `role_flag`: set when his starts changed and last week's start chance for
+  this gameweek did not follow. That chance is the second `p_start_gw` value
+  in gw N−1's inputs, or `p_start` for a row without the array. A player with
+  no row there gets no flag.
+
+| `role_flag` | Last three matches | Matches before them | Last week's chance for GW N |
+|---|---|---|---|
+| `rise` | started all three | started at most 40% | below 0.70 |
+| `dip` | started at most one | started at least 80% | 0.70 or more |
+
+The flag is a question for the analyst, not a number. The limits in the table
+are judgement and have not been compared with results. `ep`, `objective`, the
+red team, the finalizer and the late check do not read it. It may become a
+rule or a number only after a test on rounds whose results are released (§8).
+
+### Planned, not built: `threat_share`
+
+FPL's `threat` rises with a player's shots and touches near goal. It is the
+closest thing to a shot count in the FPL data. The planned setting mixes it
+into xG, to make the recent rate steadier. It would not make the model react
+faster. The code does not have this setting. The formula and the value are
+written here first, so that they are fixed before any test.
+
+- `threat_share` is a number above 0 and at most 1, or none. The default is
+  none. The value to be tested is 0.5.
+- For GW N and a position, take the players of that position in the gw N
+  bootstrap whose `penalties_order` is not 1, shortlisted or not. The ratio
+  `c` is the sum of their xG divided by the sum of their threat, over all
+  their match rows of rounds before N with minutes above 0 and a threat value.
+- In each of those rows, `xG' = (1 − 0.5) × xG + 0.5 × c × threat` replaces xG
+  before the recency weights, the opponent adjustment and the blend.
+- The season store does not hold threat, so building this includes a new
+  column there, read from the event-live files, and a new schema version. With
+  `--history-from summaries` it comes from the element summaries.
+- Club ratings (§6) are also built from players' xG. They keep the plain xG.
+- Unchanged: a player whose `penalties_order` is 1, because threat counts a
+  penalty as an ordinary shot and would lower his rate for a wrong reason; a
+  row with no threat value; a position whose threat sums to 0; xA; past
+  seasons; the league means; the prior-only reading; everything after the
+  rate.
+- When the season store has one threat figure for a double gameweek, it is
+  split between the two matches by minutes, as xG is.
+
+It may enter the gate under these conditions:
+
+1. No version of it has ever been scored on the results of any round. That is
+   what the basis `prior` requires (§8). The repository holds one table that
+   shows threat near results: `data/analysis/gw12/research-bank-value.md`
+   prints threat per 90 beside goals plus assists for two players over rounds
+   6–11. It describes those players and scores no value of `threat_share`. If
+   a value is ever scored, this candidate cannot be `prior`.
+2. The code, switched off, and the manifest entry are committed together,
+   after the first look has closed and between two gameweek cycles.
+3. The entry has `basis = "prior"`, `scored_from = 3` and `fresh_from = 19`,
+   so its first verdict comes at the second look, at the 5% level.
+4. Nobody compares it with results before that look, by hand included, and
+   its code does not change afterwards. A changed formula or value is a new
+   candidate with `basis = "developed"`.
+
+### Designed, not built: lower start chances for later weeks
+
+Regulars who are not flagged are given nearly the same start chance for all
+six gameweeks, but they start less often the further ahead the week is. On
+rounds 1–15, those given 0.85 or more started 0.939, 0.906, 0.887, 0.896 and
+0.874 times as often as predicted in GW N+1 to N+5. The gate cannot judge a
+correction, because it scores GW N only and the correction leaves GW N alone.
+So only the user can switch it on, and it waits for the user's answer.
+
+The design:
+
+- `start_decay` is five factors `m` for GW N+1 to N+5, or none. The default is
+  none. The value is 0.94, 0.90, 0.89, 0.89, 0.87.
+- It applies to a player with status `a` and no chance below 100 in the gw N
+  bootstrap. His given chance `p` becomes `min(p, max(p, 0.85) × m)`. A chance
+  of 0.85 or more is multiplied by `m`, and a lower one is capped at
+  `0.85 × m`, so two unflagged players never change places. A flagged player
+  keeps his chance, so he can move above an unflagged one. GW N does not
+  change.
+- It is refused together with week weights that are not equal (§7): both
+  would lower the later weeks for the same reason.
+- The `chip` and `chip-window` lines use the chances without it, because the
+  squad can be repaired before the week in which a chip is played.
+- Its basis is `developed`: the factors come from rounds 1–15.
+
+The reading that goes to the user. It is run once, when round 26 is
+data-checked, and switches nothing on:
+
+- Rows: decisions of GW11 to GW25, their weeks N+1 to N+5 that fall in rounds
+  16 to 26, unflagged players, and only rows that the formula changes. Blank
+  gameweeks are left out.
+- For each row, `s` is 1 when the player started in that round, else 0, and
+  `d = (s − new chance)² − (s − given chance)²`.
+- The correction is supported when the mean of `d` plus `t` times its standard
+  error is below 0 (one-sided 5%, by round and by club as in the gate), and
+  the mean of `d` over players in our squad at the decision is not above 0.
+- Also printed, not judged: the mean by week ahead, the same reading for rows
+  given 0.60 to 0.85, the squared error of the points, and how many
+  single-move verdicts of GW19 to GW25 would change.
+
+### Do we notice a change in form early, and how often wrongly?
+
+This definition is fixed before any run. No command computes it. The numbers
+in it are judgement.
+
+- **Level** of a player at GW N, from his row in the committed players file:
+  `L = p_start × (2 + minutes_per_start ÷ 90 × (g × xg90 + 3 × xa90))`, with
+  `g` = 10, 6, 5, 4 for GKP, DEF, MID, FWD.
+- **Record** of one club match: 0 when he did not play. Otherwise 2 when he
+  started and played 60 minutes, else 1, plus `g × xG + 3 × xA` of that match.
+  DefCon is left out of both, because the players file does not hold the
+  chance of the DefCon points.
+- **Alarm** at GW N: `L` moved by 0.5 or more since GW N−3. Rises and dips are
+  counted apart.
+- **True alarm**: the mean record over his club's next four matches is on the
+  alarm's side of the midpoint of `L(N−3)` and `L(N)`. Otherwise the alarm is
+  false.
+- **Lateness**: take a player's club matches in order, and a point between two
+  of them. The record changed there when the mean record of the four matches
+  after the point differs by 1.0 or more from that of the four before it, and
+  the mean of the next four is still on the new side of the midpoint of the
+  two. When neighbouring points qualify in the same direction, only the one
+  with the largest difference counts, or the earliest of equals. Let S be the
+  gameweek of the first match after the point. The count starts at S, whose
+  `L(S)` has seen only matches before the change. The lateness is N − S for
+  the first GW N, from S on, whose `L(N)` is on the new side of the midpoint.
+  It is 0 when `L(S)` already is, and 8 when `L` has not crossed by GW S+8.
+- **Comparing two models**: at the same number of alarms, by moving the 0.5
+  line of one of them. Otherwise a restless model always looks early.
+- **Chance level**: how many alarms come up when a player's matches have no
+  order. This cannot be made exact. `L` contains `p_start`, which the analyst
+  chose after seeing the matches in their real order, and nobody can say what
+  he would have chosen after another order. So the chance level covers the
+  rates only. In both orders, `p_start` and the analyst's overrides keep their
+  GW N−3 values in `L(N−3)` and in `L(N)`. Shuffle which of the player's
+  matches falls in which of his club's match slots, 200 times, each match
+  keeping its own minutes, xG and xA. Rebuild `xg90`, `xa90` and
+  `minutes_per_start` with the formula of §2 from the slots before each
+  gameweek, and count the alarms. Compare that count with the alarms of the
+  real order counted in the same way, not with the alarms above. There is no
+  chance level for alarms that come from a changed `p_start`.
+- Print rises, dips, the share of false alarms and the lateness, with
+  intervals by player. There is no verdict.
+- Run it only on rounds that a look of the gate has released: after the first
+  look for the current model, and for a candidate only after its first
+  verdict. A value chosen with its help is `developed`.
+
 ## 11. Do our transfers pay off? (`fpl calibrate`)
 
 `calibrate --round R` ends with a `transfers` block (`fpl/payoff.py`, inputs

@@ -79,3 +79,32 @@ def test_the_limits_stay_with_the_analyst():
                    for name in ("late-check.md", "retro-analyst.md"))
     assert "never its × 0.9 or its ceilings for injured players" in late
     assert "Judge a shortfall of expected starts against actual starts, and C21, on unflagged" in retro
+
+
+# --- the role flag ----------------------------------------------------------
+
+
+def role_paragraph() -> str:
+    start = SPEC.index("- `role_flag` marks a player")
+    return " ".join(SPEC[start:SPEC.index("\n- ", start)].split())
+
+
+def test_the_role_flag_neither_lifts_nor_repeats_a_rule_or_a_correction():
+    minutes_model, availability = SPEC.split("\nAvailability rules —")
+    assert "role_flag" in minutes_model and "role_flag" not in availability
+    text = role_paragraph()
+    assert "gives no number" in text and "may keep" not in text
+    assert ("It changes nothing in the availability rules below or in the corrections "
+            "Call 2 prints: a flagged player who is injured, suspended or doubtful gets the "
+            "values those rules give, applied once, with or without the flag.") in text
+
+
+def test_a_role_clause_states_only_a_reason_the_evidence_shows():
+    text = role_paragraph()
+    assert ("look at the news, his minutes by round, last week's notes and any research "
+            "verdict") in text
+    assert "When they show none, write `role: no reason found`. Never guess one." in text
+
+
+def test_reopen_mode_leaves_role_clauses_alone():
+    assert "In REOPEN mode leave `role:` clauses as they are." in role_paragraph()
