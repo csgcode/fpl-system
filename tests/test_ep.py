@@ -703,7 +703,8 @@ def test_a_fixtures_file_rated_at_another_half_life_refuses(rated, wanted):
         message = str(refused.value)
         assert f"rated with club half-life {'none' if rated is None else f'{rated:g}'}" in message
         assert f"uses club half-life {'none' if wanted is None else f'{wanted:g}'}" in message
-        assert f"fixtures-rate --gw {GW}" in message
+        assert f"'fixtures-rate --gw {GW}'" in message
+        assert f"'fixtures-rate --gw {GW} --analysis-root <that root>'" in message
 
 
 def test_a_fixtures_file_rated_at_the_models_half_life_scores():
@@ -713,8 +714,13 @@ def test_a_fixtures_file_rated_at_the_models_half_life_scores():
     assert len(result.rows) == 1
 
 
-@pytest.mark.parametrize("value", [0, -1, "x"])
-def test_fixtures_contract_refuses_a_half_life_that_is_not_positive(value):
+def test_fixtures_contract_takes_a_whole_number_half_life():
+    raw = {**fixtures_doc().model_dump(mode="json"), "club_half_life_matches": 5}
+    assert parse_fixtures(raw).club_half_life_matches == 5.0
+
+
+@pytest.mark.parametrize("value", [0, -1, "x", "5", True])
+def test_fixtures_contract_refuses_a_half_life_that_is_not_a_positive_number(value):
     raw = {**fixtures_doc().model_dump(mode="json"), "club_half_life_matches": value}
     with pytest.raises(ValueError, match="club_half_life_matches"):
         parse_fixtures(raw)

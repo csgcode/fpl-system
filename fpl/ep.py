@@ -285,7 +285,8 @@ class FixturesDocument(_Contract):
     schema_version: Literal[SCHEMA_VERSION]  # type: ignore[valid-type]
     gw: int = Field(ge=MIN_GW, le=MAX_GW)
     base_lambda: BaseLambda
-    club_half_life_matches: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    club_half_life_matches: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, strict=True)
     ratings: dict[str, ClubRating]
     fixtures: list[FixtureRow]
 
@@ -742,7 +743,9 @@ def check_club_half_life(fixtures: FixturesDocument, config: ModelConfig) -> Non
         raise ValueError(
             f"fixtures.json for gw{fixtures.gw} was rated with club half-life {rated}, but the "
             f"model uses club half-life {wanted} — rate it again with "
-            f"'fixtures-rate --gw {fixtures.gw}'")
+            f"'fixtures-rate --gw {fixtures.gw}'; for a file under another --analysis-root, "
+            f"'fixtures-rate --gw {fixtures.gw} --analysis-root <that root>', or the weekly "
+            "file is rewritten instead")
 
 
 def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: int,

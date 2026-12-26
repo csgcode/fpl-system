@@ -3,9 +3,10 @@
 Each played match yields an implied rating per side: the side's xG over what
 a 1.00 club would expect against that opponent's GW1 prior. The season's
 implied values are blended with the club's prior, recent matches weighing more
-when a half-life is given, and renormalised to a league mean of 1.00. Rows for the six-gameweek window then follow from the rounded
-ratings, so fixtures.json is a pure function of the cached snapshots plus
-data/analysis/club-priors.json. Formula and constants: docs/ep-model.md §6.
+when a half-life is given, and renormalised to a league mean of 1.00. Rows for
+the six-gameweek window then follow from the rounded ratings, so fixtures.json
+is a pure function of the cached snapshots plus data/analysis/club-priors.json.
+Formula and constants: docs/ep-model.md §6.
 """
 
 from __future__ import annotations
