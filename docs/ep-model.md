@@ -511,8 +511,10 @@ included, and never recomputes them.
 ## 7. Squad objective (`fpl objective`)
 
 The squad optimizer, the red-team and the eval score squads with one tested
-function, `fpl/objective.py`. Searching for a plan is the agent's job; scoring
-it is code.
+function, `fpl/objective.py`. Scoring is code, and so is the search for the best
+plans of up to three free transfers (`fpl/plan_search.py`, Plan search below).
+The agent still searches for plans with a hit, a wildcard or a free hit, and
+decides which plan to propose.
 
 - **Objective:** the sum over GW N..N+5 of the best XI's EP plus the
   captain's EP. The captain is the XI's highest `ep_gw[k]`, so it counts
@@ -732,7 +734,8 @@ it is code.
 
   The reference depends on the order in which moves are taken, so it is a
   lower bound on the best plan the transfer rule allows, not the best plan
-  itself; the MILP optimizer planned for Phase 2 replaces it. GW16 example:
+  itself. The plan search below is exact, but it applies the plan rule, not
+  this one. GW16 example:
   Tavernier → Groß passes alone (+3.063 / −2.758). Van Hecke → Muharemović
   then passes alone too, but beside it Groß's marginal reads +2.684 /
   −2.711, below blend + prior-only ≥ 0, so the reference takes Van Hecke →
@@ -779,9 +782,11 @@ it is code.
   ends later is not expiring, and the 6.0 rule above applies to it.
 - **Free transfers next GW:** min(5, free − used + 1) when used ≤ free,
   else 1. Each transfer beyond the free ones costs 4.
-- **Reported, never priced:** near-tie XI↔bench pairs (formation-legal swaps
-  within 0.25 GW-N EP, with each player's DefCon share of EP6) and dead bench
-  slots (`p_start_gw[0]` < 0.5).
+- **Reported, never priced in the objective:** near-tie XI↔bench pairs
+  (formation-legal swaps within 0.25 GW-N EP, with each player's DefCon share
+  of EP6) and dead bench slots (`p_start_gw[0]` < 0.5). The plan search does
+  charge for a weaker bench (Bench charge below), and the plan door stays
+  closed for a plan that adds a dead slot.
 - **Moves the bank blocks (printed, never graded; not printed with a chip):**
   - *Bank unlock:* every single that is club-legal but costs more than the
     bank plus its sale, and that would pass its bar if it were
@@ -798,6 +803,7 @@ it is code.
     together only because of the club limit, are not searched.
   - These lines change no gate. The transfer rule still judges each move on
     its own marginal, so the money-freeing move of a pair usually fails it.
+    The plan search below judges such a pair as one plan.
   - *Search:* each upgrade and each money-freeing single is first scored
     alone. For each outgoing player, a single is left out of the pair search
     when three other singles with that outgoing player cost no more and each
@@ -807,6 +813,117 @@ it is code.
     GW4–7 and GW9–12 this search printed the same top ten as scoring every
     pair, in at most about half the time in the early weeks, when more
     upgrades gain.
+- **Plan search** (`fpl/plan_search.py`; printed without a chip, after the
+  lines above): the best plans of one, two and three free transfers, never
+  more than the free transfers held. A plan is a set of sales and a set of
+  buys, as many of each per position. Which buy replaces which sale makes no
+  difference: it is the same squad, the same money and the same bars. For each
+  number of transfers `objective` prints the best plan that passes the plan
+  rule: its moves, its blend and prior-only gains over doing nothing after the
+  band-low drop and the bench charge, the drop, the charge, the change in bench
+  value, the summed bars, the net, the bank, the dead bench slots it creates
+  and the free transfers next gameweek. `recommended plan:` then names one of
+  them with its reason and its `--moves` text. The JSON carries all of it as
+  `plan_search`.
+  - *Plan rule:* a plan passes when it beats every smaller choice of its own
+    sales and buys that is affordable and within the club limit, and beats
+    doing nothing. To beat one, its blend gain must be higher by at least the
+    bars of the extra transfers, and blend + prior-only of the difference must
+    be at least 0. A sale that only frees money therefore counts together with
+    the buy it pays for. If the buy is affordable without that sale, the
+    smaller plan is compared too, and the sale has to earn its own bar.
+    With `--moves`, a `plan rule:` line judges that plan. It must pass the
+    rule, and its net must be within 0.5 of the best passing plan's. Plans
+    with a hit are not judged.
+  - *Ranking:* net is the blend gain less the summed bars. Among the passing
+    plans within 0.5 net of the best (`RANK_BAND`), the recommended plan is the
+    one with the fewest transfers, then the highest prior-only gain. A free
+    transfer left over has no price in the ranking, because no value has been
+    measured for it; the count is printed instead.
+  - *The search is exact:* it finds the plans that scoring every plan would
+    find. It fixes the sales, then adds buys one at a time. A player adds no
+    more to a larger squad than he adds to a part of it, and the bench charge
+    only lowers a score. So the squad so far, plus what each missing buy would
+    add to it alone, is never below the finished plan's score. A branch is
+    dropped only when that figure is too low to matter. The tests compare the
+    search with scoring every plan on several hundred small random pools.
+  - *A stopped search:* after 300,000 branches (`MAX_NODES`) the search stops
+    and prints `STOPPED`. It then recommends nothing, and the plan door is
+    closed.
+- **Bench charge:** the objective gives the bench no points, so selling a
+  playing substitute looks free. The plan search takes the lost bench value off
+  a plan's gain, on each reading:
+
+  `bench value = Σ over GW k and j = 1..3 of P(at least j starters play 0 minutes) × EP_k(j-th outfield substitute, best first)`
+
+  `charge = max(0, bench value of the owned squad − bench value of the squad after the plan)`
+
+  - The chances come from the outfield starters of the owned squad, each absent
+    independently, and stay the same for every plan. So a plan pays for a
+    weaker bench, never for selling or buying a doubtful starter. A better
+    bench earns nothing. Goalkeepers are left out, and the formation limits on
+    a substitution are ignored.
+  - A nailed starter's chance of 0 minutes in GW N..N+5 is 0.01, 0.02, 0.04,
+    0.06, 0.08 and 0.11 (`ABSENT_BY_WEEK`). It was measured on our own fielded
+    outfielders of GW3–16, followed for five more weeks.
+  - A lower start probability raises it to at least 0.10 below 0.85, 0.17 below
+    0.70, 0.30 below 0.50, 0.50 below 0.25 and 0.80 below 0.05
+    (`ABSENT_BY_START`), read from all players' calibration ledgers of GW3–16.
+    A gameweek with 0 EP counts as certain absence.
+  - The charge is part of the plan search, the plan rule and the plan door
+    only. The verdict and every other gain are printed without it.
+- **Plan door:** the `verdict:` line still judges each move on its own, so it
+  refuses every plan with a sale that only frees money. The `plan door:` line
+  is the one exception. It is about the recommended plan and does not depend on
+  `--moves`:
+
+  | Line | Meaning |
+  |---|---|
+  | `OPEN — --moves <X>; …` | exactly these moves may be proposed although the verdict fails them. With `--moves`, the line ends by saying whether the moves given are this plan; when they are, the exit code is 0 |
+  | `CLOSED — <reason>; …` | only a plan with `verdict: PASS` may be proposed |
+  | `not needed — …` | the recommended plan passes the verdict |
+
+  It is open only when the search finished, the recommended plan fails the
+  verdict, and all of these hold:
+  1. The plan creates no dead bench slot.
+  2. Its net is at least 1.5 (`DOOR_MARGIN`) above the default's. The default
+     is the best net among doing nothing, the free moves of the greedy
+     references, and the printed plans that pass the verdict. It can miss a
+     better plan the verdict would accept, so it is a lower bound.
+  3. With 10% (`DOOR_CUT`) taken off the EP of every player we do not own, on
+     both readings, the plan still passes the plan rule and is still within 0.5
+     net of the best plan of a second search on those figures. The EP of owned
+     players and the band-low drops stay as they are.
+  4. On those cut figures, its net is at least 1.5 above the best of the
+     default's candidates.
+
+  The line prints the net of the recommended plan and of the default, before
+  and under the cut, and the free transfers next gameweek after each. The
+  verdict line never changes. `PLAN_DOOR = False` removes the line and the
+  exception; `PLAN_RULE_BINDING = True` makes the plan rule the verdict and
+  removes the door.
+- **What was measured for the plan rule and the door:** a replay of GW5–17 from
+  the squad owned each week, on the predictions of that week.
+  - Over the ten weeks without a wildcard or free hit, the recommended plans
+    gained 6 squad points over doing nothing, the plans actually made 55 and
+    the greedy reference 24. The recommended plans less the plans made is −49,
+    with a 95% interval of −133 to +30. Every interval includes zero, so the
+    replay does not say which is better.
+  - Taking 10% off the EP of bought players changed 7 of the 8 recommended
+    plans, and all 8 of the greedy reference's. That is why the plan rule is
+    not the verdict, and why the door asks for the cut.
+  - In the replay the door is open only at GW17, for Gabriel → Thiaw, E.Le Fée →
+    B.Fernandes and Isak → Calvert-Lewin: net +11.24, and +3.03 under the cut,
+    against +6.14 and −0.54 for the best plan the verdict allows. The door was
+    designed after these results were seen, and GW17 had not been played, so
+    no result supports it yet.
+  - Review it at the GW24 deadline and again at GW30, on the plans, defaults
+    and points of the weeks in which the door was open or the recommended plan
+    differed from the plan made. Set `PLAN_DOOR` to False if a door plan breaks
+    a limit, or if three or more were made and together trail their defaults by
+    more than 10 points. Set `PLAN_RULE_BINDING` to True only after eight weeks
+    in which the two plans differed, with the whole 95% interval of the
+    difference above zero.
 
 ## 8. Backtest
 
