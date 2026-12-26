@@ -1,10 +1,16 @@
 """The squad optimizer's objective, scored in code (docs/ep-model.md §7).
 
-Objective: Σ over the horizon of the best XI's EP plus the captain's EP (the
-XI maximum, so the captain is counted twice). The best XI is exact: it is
-the best of every legal formation, each filled by the top players per
-position, and the squad's maximum is always in it, so the captain term never
-changes which XI wins.
+Objective: Σ over the horizon of the gameweek's weight × (the best XI's EP
+plus the captain's EP, the XI maximum, so the captain is counted twice). The
+best XI is exact: it is the best of every legal formation, each filled by the
+top players per position, and the squad's maximum is always in it, so the
+captain term never changes which XI wins.
+
+HORIZON_WEIGHTS is the one place that says how much each gameweek counts.
+`load_views` and `load_band_low` stamp it on the rows and the band-low table,
+and every sum over the horizon reads it from there. `Row.ep` and
+`BandLow.week` stay unweighed: the XI, captain, bench order and chip readings
+of one gameweek never see a weight.
 
 Two singles with the same outgoing player whose blend gains are within
 NEAR_TIE_MOVE are a near tie: the reference takes the steadier incoming
@@ -39,6 +45,7 @@ from typing import NamedTuple
 
 from fpl.ep import (
     DEFAULT_CONFIG,
+    MAX_GW,
     POINTS,
     FixturesDocument,
     InputsDocument,
@@ -61,6 +68,11 @@ from fpl.store import SnapshotStore
 from fpl.transfer_bar import BASE_BAR, FREE_COMBINED_FLOOR, Bar, TransferBar
 
 HORIZON = 6
+EQUAL_WEIGHTS = (1.0,) * HORIZON
+# What GW N, N+1, … N+5 count in a transfer reading. They sum to HORIZON, so the
+# bars and gates, set in points over six gameweeks, keep their meaning.
+HORIZON_WEIGHTS: tuple[float, ...] = EQUAL_WEIGHTS
+_WEIGHT_SUM_TOLERANCE = 1e-6
 HIT_GATE = 6.0
 CHIP_GATE = 6.0
 HIT_COST = 4
@@ -101,8 +113,28 @@ _EPS = 1e-9
 _ORDER_DP = 9
 
 
+def week_weights(gw: int, weights: Sequence[float] | None = None) -> tuple[float, ...]:
+    """The weights of GW `gw`..`gw`+5 (default: HORIZON_WEIGHTS). When the
+    season ends inside the horizon, the gameweeks left keep their proportions
+    and sum to their number, and the rest weigh 0: the last gameweek alone
+    counts once, whatever the setting."""
+    chosen = tuple(HORIZON_WEIGHTS if weights is None else weights)
+    if len(chosen) != HORIZON or min(chosen) <= 0 \
+            or abs(sum(chosen) - HORIZON) > _WEIGHT_SUM_TOLERANCE:
+        raise ValueError(f"week weights must be {HORIZON} positive numbers that sum to "
+                         f"{HORIZON}, got {chosen}")
+    left = MAX_GW - gw + 1
+    if left >= HORIZON:
+        return chosen
+    total = sum(chosen[:left])
+    return (*(weight * left / total for weight in chosen[:left]), *(0.0,) * (HORIZON - left))
+
+
 @dataclass(frozen=True)
 class Row:
+    """`ep_gw` is unweighed; `week_weights` is what each gameweek counts in a
+    sum over the horizon."""
+
     id: int
     name: str
     position: Position
@@ -118,6 +150,7 @@ class Row:
     xgi90: float | None = None
     dc90: float | None = None
     p_start_gw: tuple[float, ...] = ()
+    week_weights: tuple[float, ...] = EQUAL_WEIGHTS
 
     def ep(self, k: int) -> float:
         return self.ep_gw[k] if k < len(self.ep_gw) else 0.0
@@ -131,13 +164,16 @@ class BandLow:
     """Each player's band-low drop per gameweek offset k (GW N+k): over his
     club's banded fixture rows that gameweek, clean-sheet points ×
     min(BAND_LOW_CAP, p_cs) × p_start_gw[k]. A player with no banded week is
-    absent and drops nothing."""
+    absent and drops nothing. `total` and `net` weigh the gameweeks by
+    `week_weights`, as the objective does; `week` and `week_net` do not."""
 
     weeks: Mapping[int, tuple[float, ...]] = field(default_factory=dict)
+    week_weights: tuple[float, ...] = EQUAL_WEIGHTS
 
     @classmethod
     def from_fixtures(cls, documents: Iterable[Mapping], fixtures: FixturesDocument,
-                      bootstrap: Bootstrap, gw: int) -> BandLow:
+                      bootstrap: Bootstrap, gw: int,
+                      weights: tuple[float, ...] = EQUAL_WEIGHTS) -> BandLow:
         """`documents` are players-*.json rows (their `p_start_gw`)."""
         clubs = {team.id: team.short_name for team in bootstrap.teams}
         by_id = bootstrap.player_by_id()
@@ -159,19 +195,23 @@ class BandLow:
                 for k in range(HORIZON))
             if any(drops):
                 weeks[player.id] = drops
-        return cls(weeks)
+        return cls(weeks, weights)
 
     def week(self, pid: int, k: int) -> float:
         drops = self.weeks.get(pid, ())
         return drops[k] if k < len(drops) else 0.0
 
-    def total(self, pid: int, horizon: int = HORIZON) -> float:
-        return sum(self.week(pid, k) for k in range(horizon))
+    def total(self, pid: int) -> float:
+        return sum(weight * self.week(pid, k) for k, weight in enumerate(self.week_weights))
 
-    def net(self, moves: Iterable[Move], horizon: int = HORIZON) -> float:
+    def net(self, moves: Iterable[Move]) -> float:
         """Σ over the moves of the bought player's drop less the sold
-        player's, over GW N..N+horizon−1."""
-        return sum(self.total(m.into, horizon) - self.total(m.out, horizon) for m in moves)
+        player's, over the horizon."""
+        return sum(self.total(m.into) - self.total(m.out) for m in moves)
+
+    def week_net(self, moves: Iterable[Move], k: int) -> float:
+        """`net` in gameweek N+k alone, unweighed."""
+        return sum(self.week(m.into, k) - self.week(m.out, k) for m in moves)
 
 
 NO_BAND = BandLow()
@@ -380,9 +420,14 @@ def best_lineup(squad: Sequence[int], view: View, k: int) -> Lineup:
     return Lineup(xi, tuple(keepers + outfield_bench), formation, captain, total)
 
 
-def objective(squad: Sequence[int], view: View, *, start: int = 0,
-              horizon: int = HORIZON) -> float:
-    return sum(_points(squad, view, k) for k in range(start, start + horizon))
+def horizon_weights(squad: Sequence[int], view: View) -> tuple[float, ...]:
+    """The week weights `view` was loaded with; every row carries the same."""
+    return view[squad[0]].week_weights
+
+
+def objective(squad: Sequence[int], view: View) -> float:
+    return sum(weight * _points(squad, view, k)
+               for k, weight in enumerate(horizon_weights(squad, view)))
 
 
 def _points(squad: Sequence[int], view: View, k: int) -> float:
@@ -747,10 +792,11 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     each free move faces its own bar (fpl/transfer_bar.py); the hit moves
     are the lowest-gain ones. With free transfers left, no further single
     may pass its bar while leaving every move of the plan passing. A free
-    hit scores GW N only. A transfer chip must beat the greedy no-chip plan,
-    net of its hits, by CHIP_GATE on blend without losing on prior-only; an
-    `expiring` chip (fpl/chips.py says play it now) needs only a positive
-    blend edge. Both bars are the blend-only greedy reference. Without a
+    hit scores GW N only, unweighed; a wildcard scores the weighed horizon
+    like the greedy plan it must beat. A transfer chip must beat the greedy
+    no-chip plan, net of its hits, by CHIP_GATE on blend without losing on
+    prior-only; an `expiring` chip (fpl/chips.py says play it now) needs only a
+    positive blend edge. Both bars are the blend-only greedy reference. Without a
     chip, a plan that takes any other move of a near tie whose final winner
     is not its blend-best move fails; a plan that takes that winner may fall
     short of the bar by the winner's gap to the blend-best move. A plan that
@@ -761,15 +807,20 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
     if chip is not None and chip not in TRANSFER_CHIPS:
         raise ValueError(f"unknown transfer chip {chip!r}; use {' or '.join(TRANSFER_CHIPS)}")
     bar_of = _bar_lookup(bar or TransferBar(), blend, market.free_transfers)
-    horizon = 1 if chip == "freehit" else HORIZON
+    one_week = chip == "freehit"
 
     def score(ids: Sequence[int]) -> tuple[float, float]:
-        return objective(ids, blend, horizon=horizon), objective(ids, prior, horizon=horizon)
+        if one_week:
+            return _points(ids, blend, 0), _points(ids, prior, 0)
+        return objective(ids, blend), objective(ids, prior)
+
+    def dropped(made: Sequence[Move]) -> float:
+        return band_low.week_net(made, 0) if one_week else band_low.net(made)
 
     baseline = score(squad)
     plan, bank = apply_moves(squad, moves, market, blend, buyable=pool(blend, prior))
     after = score(plan)
-    drop = band_low.net(moves, horizon)
+    drop = dropped(moves)
     gain = (after[0] - baseline[0] - drop, after[1] - baseline[1] - drop)
     used = len(moves)
 
@@ -778,7 +829,7 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         for scored in taken:
             ids = _swap(ids, scored.move.out, scored.move.into)
         ref_after = score(ids)
-        ref_drop = band_low.net((s.move for s in taken), horizon)
+        ref_drop = dropped([s.move for s in taken])
         return ref_after[0] - baseline[0] - ref_drop, ref_after[1] - baseline[1] - ref_drop
 
     reference, groups, reference_grade = _greedy(squad, market, blend, prior, calibrated,
@@ -887,7 +938,7 @@ def evaluate_plan(squad: Sequence[int], moves: Sequence[Move], market: Market,
         squad_after=tuple(plan), tie_groups=groups,
         blend_reference_gain=blend_reference_gain, move_bars=move_bars,
         reference_bars=reference_grade.bars, next_best_bar=next_best_bar,
-        drop=drop, reference_drop=band_low.net((s.move for s in reference), horizon),
+        drop=drop, reference_drop=dropped([s.move for s in reference]),
         next_best_breaks=next_best_breaks, unplayable_references=unplayable,
     )
 
@@ -1073,7 +1124,8 @@ def dead_bench(lineup: Lineup, view: View) -> list[int]:
 # ------------------------------------------------------------- loading
 
 
-def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping) -> Row:
+def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping,
+         weights: tuple[float, ...]) -> Row:
     player = bootstrap_rows[player_id]
     p_start_gw = document.get("p_start_gw") or []
     total = float(document.get("ep_total6") or 0.0)
@@ -1093,6 +1145,7 @@ def _row(player_id: int, document: Mapping, bootstrap_rows: Mapping) -> Row:
                if rates.get("xg90") is not None else None),
         dc90=float(rates["dc90"]) if rates.get("dc90") is not None else None,
         p_start_gw=tuple(float(p) for p in p_start_gw),
+        week_weights=weights,
     )
 
 
@@ -1100,14 +1153,15 @@ def _mean(values: Sequence[float]) -> float:
     return sum(float(v) for v in values) / len(values)
 
 
-def rows_from_documents(documents: Iterable[Mapping], bootstrap: Bootstrap) -> dict[int, Row]:
+def rows_from_documents(documents: Iterable[Mapping], bootstrap: Bootstrap,
+                        weights: tuple[float, ...] = EQUAL_WEIGHTS) -> dict[int, Row]:
     by_id = bootstrap.player_by_id()
     rows = {}
     for document in documents:
         player_id = int(document["id"])
         if player_id not in by_id:
             raise ValueError(f"id {player_id} is not in the bootstrap")
-        rows[player_id] = _row(player_id, document, by_id)
+        rows[player_id] = _row(player_id, document, by_id, weights)
     return rows
 
 
@@ -1181,25 +1235,26 @@ def load_views(store: SnapshotStore, analysis_root: Path, gw: int,
     reading rebuilt in memory from the same inputs. `check_digest=False`
     is for reading historical files, whose stamps may predate this code's
     model; the prior view is then rebuilt with this code regardless, at the
-    club half-life the files were rated with."""
+    club half-life the files were rated with. The rows carry `week_weights(gw)`."""
     bootstrap = load_cached_bootstrap(store, gw)
+    weights = week_weights(gw)
     blend_documents, digests = _players_documents(analysis_root / f"gw{gw}")
     if check_digest:
         _check_model_digests(digests)
-    blend = rows_from_documents(blend_documents, bootstrap)
+    blend = rows_from_documents(blend_documents, bootstrap, weights)
     prior = rows_from_documents(
         prior_documents(store, analysis_root, gw, bootstrap, history,
-                        historical=not check_digest), bootstrap)
+                        historical=not check_digest), bootstrap, weights)
     return blend, prior
 
 
 def load_band_low(store: SnapshotStore, analysis_root: Path, gw: int) -> BandLow:
     """The band-low table of gw{N}: fixtures.json's banded rows and each
-    players-*.json row's p_start_gw."""
+    players-*.json row's p_start_gw, weighed as `load_views` weighs the EP."""
     analysis_dir = analysis_root / f"gw{gw}"
     documents, _ = _players_documents(analysis_dir)
     return BandLow.from_fixtures(documents, load_fixtures(analysis_dir / "fixtures.json"),
-                                 load_cached_bootstrap(store, gw), gw)
+                                 load_cached_bootstrap(store, gw), gw, week_weights(gw))
 
 
 def _players_documents(analysis_dir: Path) -> tuple[list[dict], dict[Path, set[str]]]:

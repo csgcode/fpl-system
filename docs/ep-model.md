@@ -571,8 +571,34 @@ The agent still searches for plans with a hit, a wildcard or a free hit, and
 decides which plan to propose.
 
 - **Objective:** the sum over GW N..N+5 of the best XI's EP plus the
-  captain's EP. The captain is the XI's highest `ep_gw[k]`, so it counts
-  twice.
+  captain's EP, each gameweek times its week weight. The captain is the XI's
+  highest `ep_gw[k]`, so it counts twice.
+- **Week weights** (`HORIZON_WEIGHTS` in `fpl/objective.py`): how much each of
+  the six gameweeks counts in a transfer reading. This is the only place they
+  are set. They are positive and must sum to 6, so a gain stays in points over
+  six gameweeks and the 1.5 bar, the 6.0 gates and the tie margins keep their
+  meaning. When every weight is 1, all gameweeks count the same and the report
+  says nothing about them. Otherwise `objective` prints a `week weights:` line
+  under its first line, and the JSON adds `week_weights`.
+  - *Weighed:* every sum over the six gameweeks, on both readings. That is the
+    single moves, the marginals, the greedy reference, the blend margin that
+    makes two of its moves a near tie, the band-low drop, the bank unlocks, the
+    linked pairs, the plan search with its bench charge, the plan rule and the
+    plan door. The bars themselves do not change.
+  - *Not weighed:* every reading of one gameweek. That is the XI, the captain,
+    the bench order, the near-tie XI↔bench pairs, a free hit plan (scored on GW N
+    alone), and the `chip` and `chip-window` lines. The P(4+) and return rate
+    that settle a near tie are not weighed either.
+  - *Wildcard:* weighed. It is judged by its lead over the greedy plan, which
+    was chosen and scored with the weights, so both sides must use the same
+    ones. Its new players are also transfers, and rest on the same six
+    forecasts as any other. The 6.0 gate stays, because the weights sum to 6.
+  - *Near GW38:* when fewer than six gameweeks are left, the weights of those
+    left keep their proportions and are scaled to sum to their number. At GW38
+    the one gameweek left counts once.
+  - *Search:* weighing a gameweek is the same as multiplying every player's EP
+    in it by one number, so the plan search stays exact at any weights.
+  - The worked examples in this section are at equal weights.
 - **Best XI for GW k:** for each formation, in the order 3-4-3, 3-5-2, 4-3-3,
   4-4-2, 4-5-1, 5-2-3, 5-3-2, 5-4-1, take the top goalkeeper and the top
   players per position, sorted by EP then id. The best total wins; a tie goes
@@ -635,7 +661,8 @@ decides which plan to propose.
 
   The drop is netted on both sides of a move: a move's drop is the bought
   player's drop minus the sold player's, summed over the window its gain is
-  scored on (GW N..N+5, or GW N alone for a free hit plan). Selling a player
+  scored on (GW N..N+5 with the week weights, or GW N alone for a free hit
+  plan). Selling a player
   with banded weeks therefore earns back what he would have lost. A plan's,
   a pair's or a reference's drop is the sum over its moves. The same figure
   comes off both readings, so the adjusted gains are raw gain − drop on
@@ -1001,7 +1028,7 @@ decides which plan to propose.
   playing substitute looks free. The plan search takes the lost bench value off
   a plan's gain, on each reading:
 
-  `bench value = Σ over GW k and j = 1..3 of P(at least j starters play 0 minutes) × EP_k(j-th outfield substitute, best first)`
+  `bench value = Σ over GW k and j = 1..3 of week weight_k × P(at least j starters play 0 minutes) × EP_k(j-th outfield substitute, best first)`
 
   `charge = max(0, bench value of the owned squad − bench value of the squad after the plan)`
 

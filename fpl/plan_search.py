@@ -6,10 +6,11 @@ parts are every smaller choice of its sales with a same-shape choice of its
 buys, doing nothing included. Which buy replaces which sale never matters.
 
 score(squad) = objective − bench charge − band-low drop, on the blend and on
-the prior-only view. A plan passes when, against every part that is itself
-affordable and club-legal (doing nothing always counts), it gains at least the
-summed bars of the extra moves on blend, and blend + prior-only of the
-difference is at least FREE_COMBINED_FLOOR.
+the prior-only view, each a sum over the horizon at the week weights the views
+carry (fpl/objective.py HORIZON_WEIGHTS). A plan passes when, against every
+part that is itself affordable and club-legal (doing nothing always counts), it
+gains at least the summed bars of the extra moves on blend, and blend +
+prior-only of the difference is at least FREE_COMBINED_FLOOR.
 
 The bars of `TransferBar` add up from one amount per sold player, one per
 bought player and one per deadline, so a set of moves has one bar sum however
@@ -56,6 +57,7 @@ from fpl.objective import (
     evaluate_plan,
     ft_next,
     greedy_reference,
+    horizon_weights,
     pool,
 )
 from fpl.transfer_bar import FREE_COMBINED_FLOOR, TransferBar, _num
@@ -124,13 +126,14 @@ def bench_weights(owned: Sequence[int], view: View) -> list[tuple[float, float, 
 def bench_value(squad: Sequence[int], view: View,
                 weights: Sequence[tuple[float, float, float]]) -> float:
     """The value of the outfield bench over the horizon: each week's
-    substitutes in EP order, each at his EP times that week's weight for his
-    place. The formation limits on a substitution are ignored."""
+    substitutes in EP order, each at his EP times that week's chance (`weights`)
+    that his place is needed, then the week at its week weight. The formation
+    limits on a substitution are ignored."""
     total = 0.0
-    for k in range(HORIZON):
+    for k, counts in enumerate(horizon_weights(squad, view)):
         bench = [view[pid].ep(k) for pid in best_lineup(squad, view, k).bench
                  if view[pid].position != Position.GKP]
-        total += sum(weight * ep for weight, ep in zip(weights[k], bench))
+        total += counts * sum(weight * ep for weight, ep in zip(weights[k], bench))
     return total
 
 
@@ -257,7 +260,7 @@ class _Scorer:
         self.sell = {pid: _sell_price(pid, market, blend) for pid in squad}
         self.drop = {pid: band_low.total(pid) for pid in ids}
         self.eps = tuple(self._shifted(view, ids) for view in (blend, prior))
-        self.weights = tuple(bench_weights(squad, view) for view in (blend, prior))
+        self.weights = tuple(self._bench_weights(squad, view) for view in (blend, prior))
         self.owned_clubs = Counter(self.club[pid] for pid in squad)
         self.sold_bar, self.bought_bar = self._bar_parts(ids)
         self._cache: dict[tuple[_Outs, _Ins], _Score] = {}
@@ -265,13 +268,23 @@ class _Scorer:
         self._nothing = _Score(0.0, 0.0, 0.0, (0.0, 0.0), (0.0, 0.0))
 
     @staticmethod
+    def _bench_weights(squad: Sequence[int], view: View) -> list[tuple[float, ...]]:
+        """`bench_weights`, each week times its week weight."""
+        return [tuple(counts * chance for chance in chances) for counts, chances in
+                zip(horizon_weights(squad, view), bench_weights(squad, view))]
+
+    @staticmethod
     def _shifted(view: View, ids: Iterable[int]) -> dict[int, tuple[float, ...]]:
-        """EP per week, raised by one amount per week when any is negative.
-        Every full squad fields as many players, so gains are unchanged,
-        while an empty place is never better than a player."""
+        """EP per week times the week's weight, raised by one amount per week
+        when any EP is negative. Every full squad fields as many players, so
+        gains are unchanged, while an empty place is never better than a
+        player. Every score and every bound of the search is built from these
+        figures, so the bounds hold at any weights that are not negative."""
         ids = list(ids)
+        counts = horizon_weights(ids, view)
         raise_by = [max(0.0, -min(view[pid].ep(k) for pid in ids)) for k in range(HORIZON)]
-        return {pid: tuple(view[pid].ep(k) + raise_by[k] for k in range(HORIZON)) for pid in ids}
+        return {pid: tuple(counts[k] * (view[pid].ep(k) + raise_by[k]) for k in range(HORIZON))
+                for pid in ids}
 
     def _bar_parts(self, ids: Iterable[int]) -> tuple[dict[int, float], dict[int, float]]:
         """bar(o → i) = sold[o] + bought[i], the deadline part and the base

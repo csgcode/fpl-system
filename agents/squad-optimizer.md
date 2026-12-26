@@ -36,7 +36,7 @@ Branch on which cycle you are in:
 | Weekly | STATE block of the latest data/decisions/*/final.md. When it played `chip: freehit`, the squad, `bank` and `team_value` come from the final.md before it (the owned squad), and the chips and free transfers stay the free hit week's (CLAUDE.md § final.md STATE block). `objective`'s first line names the final.md it took the squad from | the sell file's budget when the brief names one; else `team_value` from that squad's STATE block — it already includes the bank; never add `bank` to it. `objective`'s `sell basis:` line prints the figure it grades on |
 
 ## Objective
-maximize Σ over 6 GWs of: starting-XI EP + captain EP (doubled)
+maximize Σ over 6 GWs of: (starting-XI EP + captain EP (doubled)) × the GW's week weight
 subject to: budget, 2/5/5/3 squad, max 3 per club, valid XI formation.
 
 Score every option with
@@ -44,7 +44,8 @@ Score every option with
 — never with your own script. Add `--moves <out:in,…>` to grade a plan
 (`--moves none` to grade banking). It prints each figure on both readings:
 blend (players-*.json) and prior-only (the same inputs at prior weight 1.0).
-Paste its `baseline:` and `plan:` lines verbatim into the proposal; every EP
+Paste its `baseline:` and `plan:` lines verbatim into the proposal, and its
+`week weights:` line when it prints one (no line: every GW counts 1); every EP
 figure you cite comes from it. Without a chip it also searches every plan of up
 to three free transfers and prints `plan search:`, `recommended plan:` and
 `plan door:` lines (§ Transfer rule). If `objective` refuses with "players files
@@ -277,7 +278,8 @@ to its next-best week that no other chip holds, `status: provisional`. The
 steps above settle it again if both could be played when that week comes.
 
 ## Output → data/decisions/gw{N}/squad-proposal.md
-Squad table (player, price, EP6), XI + formation, captain + vice, bench
+Squad table (player, price, EP6: his plain six-GW sum, which does not add up
+to `objective`'s figures when it prints `week weights:`), XI + formation, captain + vice, bench
 order, remaining bank, transfers made (weekly), predicted GW points total,
 the rationale + rejected alternatives, plus:
 

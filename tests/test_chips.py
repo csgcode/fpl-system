@@ -23,7 +23,6 @@ from fpl.objective import (
     Market,
     apply_moves,
     best_lineup,
-    objective,
     squad_violations,
 )
 from fpl.state import ChipUse
@@ -33,7 +32,7 @@ G, D, M, F = Position.GKP, Position.DEF, Position.MID, Position.FWD
 
 
 def one_week(squad, view, k=0) -> float:
-    return objective(squad, view, start=k, horizon=1)
+    return best_lineup(squad, view, k).points
 
 
 def legal_squads(view, ids, budget, cost):
