@@ -20,8 +20,11 @@ Ranking: among the passing plans within RANK_BAND net of the best, the fewest
 transfers, then the higher prior-only gain, then blend, then ids.
 
 Bench charge: the bench scores zero in the objective, so a sale of a playing
-substitute looks free. charge(squad) is the expected value of automatic
-substitutions the squad has lost against the owned one, never a credit.
+substitute looks free. Each bench place is worth the EP of the player in it
+times the chance he is needed, a chance read once from the owned squad's own
+starters and then held for every squad. charge(squad) is the bench value the
+squad has lost against the owned one, never a credit; so only a weaker bench
+is charged, never a more doubtful starter, whose EP already carries his doubt.
 """
 
 from __future__ import annotations
@@ -91,27 +94,33 @@ def absence(row: Row, k: int) -> float:
     return max(ABSENT_BY_WEEK[k], floor)
 
 
-def _bench_week(absent: Iterable[float], bench_eps: Sequence[float]) -> float:
-    """Σ over the bench in order of P(at least j starters absent) × EP."""
-    none, one, two = 1.0, 0.0, 0.0
-    for q in absent:
-        two = two * (1 - q) + one * q
-        one = one * (1 - q) + none * q
-        none *= 1 - q
-    at_least = (1 - none, 1 - none - one, 1 - none - one - two)
-    return sum(p * ep for p, ep in zip(at_least, bench_eps))
+def bench_weights(owned: Sequence[int], view: View) -> list[tuple[float, float, float]]:
+    """Per week, the chance that at least one, two and three of the owned
+    squad's outfield starters play 0 minutes, each independently."""
+    weights = []
+    for k in range(HORIZON):
+        none, one, two = 1.0, 0.0, 0.0
+        for pid in best_lineup(owned, view, k).xi:
+            if view[pid].position == Position.GKP:
+                continue
+            q = absence(view[pid], k)
+            two = two * (1 - q) + one * q
+            one = one * (1 - q) + none * q
+            none *= 1 - q
+        weights.append((1 - none, 1 - none - one, 1 - none - one - two))
+    return weights
 
 
-def bench_value(squad: Sequence[int], view: View) -> float:
-    """The expected points of automatic substitutions over the horizon.
-    Outfield only, starters absent independently, substitutes in EP order;
-    the formation limits on a substitution are ignored."""
+def bench_value(squad: Sequence[int], view: View,
+                weights: Sequence[tuple[float, float, float]]) -> float:
+    """The value of the outfield bench over the horizon: each week's
+    substitutes in EP order, each at his EP times that week's weight for his
+    place. The formation limits on a substitution are ignored."""
     total = 0.0
     for k in range(HORIZON):
-        lineup = best_lineup(squad, view, k)
-        total += _bench_week(
-            (absence(view[pid], k) for pid in lineup.xi if view[pid].position != Position.GKP),
-            [view[pid].ep(k) for pid in lineup.bench if view[pid].position != Position.GKP])
+        bench = [view[pid].ep(k) for pid in best_lineup(squad, view, k).bench
+                 if view[pid].position != Position.GKP]
+        total += sum(weight * ep for weight, ep in zip(weights[k], bench))
     return total
 
 
@@ -230,8 +239,7 @@ class _Scorer:
         self.sell = {pid: _sell_price(pid, market, blend) for pid in squad}
         self.drop = {pid: band_low.total(pid) for pid in ids}
         self.eps = tuple(self._shifted(view, ids) for view in (blend, prior))
-        self.absent = tuple({pid: tuple(absence(view[pid], k) for k in range(HORIZON))
-                             for pid in ids} for view in (blend, prior))
+        self.weights = tuple(bench_weights(squad, view) for view in (blend, prior))
         self.owned_clubs = Counter(self.club[pid] for pid in squad)
         self.sold_bar, self.bought_bar = self._bar_parts(ids)
         self._cache: dict[tuple[_Outs, _Ins], _Score] = {}
@@ -320,7 +328,7 @@ class _Scorer:
         from one sort of each week."""
         groups = [[pid for pid in squad if self.position[pid] == position] for position in _ORDER]
         found = []
-        for eps, absent, view in zip(self.eps, self.absent, (self.blend, self.prior)):
+        for eps, weights, view in zip(self.eps, self.weights, (self.blend, self.prior)):
             points = value = 0.0
             for k in range(HORIZON):
                 keepers, defs, mids, fwds = (
@@ -330,15 +338,8 @@ class _Scorer:
                 bench = rest[_FLEX:]
                 points -= (sum(ep for ep, _ in xi) + keepers[0][0]
                            + min(keepers[0][0], defs[0][0], mids[0][0], fwds[0][0]))
-                starters = [pid for _, pid in xi]
-                subs = [pid for _, pid in bench]
-                if bench[0][0] - rest[_FLEX - 1][0] < _SLACK:
-                    # A tie for the last place: take the XI best_lineup names.
-                    lineup = best_lineup(squad, view, k)
-                    starters = [pid for pid in lineup.xi if self.position[pid] != Position.GKP]
-                    subs = [pid for pid in lineup.bench if self.position[pid] != Position.GKP]
-                value += _bench_week((absent[pid][k] for pid in starters),
-                                     [view[pid].ep(k) for pid in subs])
+                value += sum(weight * view[pid].ep(k)
+                             for weight, (_, pid) in zip(weights[k], bench))
             found.append((points, value))
         return found[0], found[1]
 

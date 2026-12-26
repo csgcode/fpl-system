@@ -28,6 +28,7 @@ from fpl.plan_search import (
     ABSENT_BY_WEEK,
     absence,
     bench_value,
+    bench_weights,
     grade_plan,
     read_plans,
     search_plans,
@@ -96,25 +97,29 @@ class Brute:
         self.weeks = [k for k in range(HORIZON)
                       if any(v[pid].ep(k) for v in self.views for pid in v)]
         self.cache = {}
+        self.weights = [{k: self.owned_weights(view, k) for k in self.weeks}
+                        for view in self.views]
         self.owned = self.raw(frozenset(squad))
+
+    def owned_weights(self, view, k):
+        chances = [1.0] + [0.0] * 10
+        for pid in best_lineup(self.squad, view, k).xi:
+            if view[pid].position == G:
+                continue
+            q = self.absent(view[pid], k)
+            chances = [chances[n] * (1 - q) + (chances[n - 1] * q if n else 0.0)
+                       for n in range(11)]
+        return [sum(chances[j:]) for j in (1, 2, 3)]
 
     def raw(self, ids):
         found = []
-        for view in self.views:
+        for view, weights in zip(self.views, self.weights):
             points = bench = 0.0
             for k in self.weeks:
                 lineup = best_lineup(sorted(ids), view, k)
                 points += lineup.points
-                chances = [1.0] + [0.0] * 10
-                for pid in lineup.xi:
-                    if view[pid].position == G:
-                        continue
-                    q = self.absent(view[pid], k)
-                    chances = [chances[n] * (1 - q) + (chances[n - 1] * q if n else 0.0)
-                               for n in range(11)]
                 subs = [pid for pid in lineup.bench if view[pid].position != G]
-                for j, pid in enumerate(subs, start=1):
-                    bench += sum(chances[j:]) * view[pid].ep(k)
+                bench += sum(w * view[pid].ep(k) for w, pid in zip(weights[k], subs))
             found.append((points, bench))
         return found
 
@@ -493,31 +498,60 @@ def test_absence_falls_back_to_the_first_week_without_weekly_probabilities():
     assert absence(short, 1) == 0.30
 
 
-def test_bench_value_is_the_chance_of_each_substitution_times_his_points():
-    """One starter always absent and nine never: only the first substitute
-    counts, at his full EP."""
+def test_bench_weights_are_the_chances_of_one_two_and_three_absent_starters():
+    """Everyone nailed but P13 (0.80) and P12 (0.17)."""
     view = view_of()
-    rates = {pid: 0.0 for pid in SQUAD}
-    rates[13] = 1.0
-    original = plan_search.absence
-    try:
-        plan_search.absence = lambda r, k: rates[r.id]
-        assert bench_value(SQUAD, view) == pytest.approx(6 * 4)
-    finally:
-        plan_search.absence = original
+    view[12] = row(12, M, 5, p=0.6)
+    view[13] = row(13, F, 6, p=0.02)
+    q = [0.8, 0.17] + [0.01] * 8
+    none = one = 0.0
+    for size in (0, 1):
+        for gone in combinations(range(10), size):
+            chance = 1.0
+            for n, rate in enumerate(q):
+                chance *= rate if n in gone else 1 - rate
+            none, one = (none + chance, one) if size == 0 else (none, one + chance)
+    weights = bench_weights(SQUAD, view)
+    assert len(weights) == HORIZON
+    assert weights[0][:2] == pytest.approx((1 - none, 1 - none - one))
+    assert weights[0][0] > weights[0][1] > weights[0][2] > 0
+
+
+def test_bench_value_is_each_weight_times_the_substitutes_points_in_ep_order():
+    view = view_of(eps=[5, 1, 4, 4, 4, 3, 2, 5, 5, 5, 5, 5, 6, 5, 1])
+    assert bench_value(SQUAD, view, [(0.5, 0.2, 0.1)] * 6) == pytest.approx(
+        6 * (0.5 * 3 + 0.2 * 2 + 0.1 * 1))
 
 
 def test_a_backup_goalkeeper_has_no_bench_value():
     view = view_of()
     better = {**view, 2: row(2, G, 4.9)}
-    assert bench_value(SQUAD, better) == pytest.approx(bench_value(SQUAD, view))
+    weights = bench_weights(SQUAD, view)
+    assert bench_value(SQUAD, better, weights) == pytest.approx(
+        bench_value(SQUAD, view, weights))
+
+
+@pytest.mark.parametrize("sold", [0.95, 0.6, 0.3, 0.02])
+@pytest.mark.parametrize("bought", [0.95, 0.6, 0.3, 0.02])
+def test_a_change_of_starter_alone_is_never_charged(sold, bought):
+    """The bench is the same before and after, so nothing was lost, however
+    doubtful the player sold or bought."""
+    view = view_of(row(16, M, 6, p=bought))
+    view[8] = row(8, M, 5, p=sold)
+    plan = grade(view, [Move(8, 16)]).plan
+    assert plan.charge == (0.0, 0.0)
+    assert plan.bench_change == pytest.approx((0.0, 0.0))
+    # MID 5 → 6; the armband stays at 6.
+    assert plan.blend == pytest.approx(6.0)
 
 
 def test_a_plan_is_charged_for_bench_value_it_destroys_and_never_credited():
     view = view_of(row(16, D, 0.1, p=0.02, price=40), row(17, D, 4, price=50),
                    row(18, F, 3, price=50))
     gutted = grade(view, [Move(7, 16)]).plan
-    lost = bench_value(SQUAD, view) - bench_value([16 if p == 7 else p for p in SQUAD], view)
+    weights = bench_weights(SQUAD, view)
+    lost = (bench_value(SQUAD, view, weights)
+            - bench_value([16 if p == 7 else p for p in SQUAD], view, weights))
     assert lost > 0
     assert gutted.charge == pytest.approx((lost, lost))
     assert gutted.bench_change == pytest.approx((-lost, -lost))
@@ -544,7 +578,7 @@ def test_the_fast_scorer_agrees_with_the_lineup_functions_on_ties():
         scorer = plan_search._Scorer(SQUAD, owned, blend, prior, bar, band, ())
         for (points, value), view in zip(scorer._totals(SQUAD), (blend, prior)):
             assert points == pytest.approx(objective(SQUAD, view))
-            assert value == pytest.approx(bench_value(SQUAD, view))
+            assert value == pytest.approx(bench_value(SQUAD, view, bench_weights(SQUAD, view)))
 
 
 # ------------------------------------------------------------- the bound
