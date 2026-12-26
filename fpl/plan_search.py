@@ -17,7 +17,8 @@ it is paired. With net = blend gain − summed bars, passing is the same as
 "no part has a higher net or a higher blend + prior-only gain".
 
 Ranking: among the passing plans within RANK_BAND net of the best, the fewest
-transfers, then the higher prior-only gain, then blend, then ids.
+transfers, then the higher prior-only gain, then blend, then the larger
+change in bench value on blend, then ids.
 
 Bench charge: the bench scores zero in the objective, so a sale of a playing
 substitute looks free. Each bench place is worth the EP of the player in it
@@ -407,14 +408,31 @@ class _Scorer:
         return len(dead_bench(best_lineup(squad, self.blend, 0), self.blend))
 
 
+def reused_player(moves: Sequence[Move], view: View) -> str | None:
+    """Why the moves are not one plan of separate sales and buys: a player on
+    both sides, or twice on one. Such moves are refused, not shortened."""
+    sold, bought = Counter(m.out for m in moves), Counter(m.into for m in moves)
+    for pid in sorted({*sold, *bought}):
+        name = view[pid].name if pid in view else str(pid)
+        use = ("bought and sold" if sold[pid] and bought[pid] else
+               "sold twice" if sold[pid] > 1 else "bought twice" if bought[pid] > 1 else None)
+        if use:
+            return f"{name} is {use} in one plan"
+    return None
+
+
 def grade_plan(squad: Sequence[int], moves: Sequence[Move], market: Market, blend: View,
                prior: View, *, bar: TransferBar | None = None,
                band_low: BandLow = NO_BAND) -> PlanGrade:
     """The plan rule applied to one plan of free moves; an illegal move
-    refuses as `apply_moves` does. A plan with hits is not judged here."""
+    refuses as `apply_moves` does, and so does a player used twice. A plan
+    with hits is not judged here."""
     if len(moves) > market.free_transfers:
         raise ValueError(f"{len(moves)} moves with {market.free_transfers} free transfers: the "
                          f"plan rule judges free moves only")
+    reused = reused_player(moves, blend)
+    if reused:
+        raise ValueError(f"plan rule: {reused}")
     after, _ = apply_moves(squad, moves, market, blend, buyable=pool(blend, prior))
     outs = tuple(sorted(set(squad) - set(after)))
     ins = tuple(sorted(set(after) - set(squad)))
@@ -810,7 +828,8 @@ def search_plans(squad: Sequence[int], market: Market, blend: View, prior: View,
 
 def _by_prior(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
     score = scorer.score(*found)
-    return (-round(score.prior, _ORDER_DP), -round(score.blend, _ORDER_DP), *found)
+    return (-round(score.prior, _ORDER_DP), -round(score.blend, _ORDER_DP),
+            -round(score.bench[0], _ORDER_DP), *found)
 
 
 def _by_net(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
@@ -864,7 +883,7 @@ def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Marke
     plan passes when it passes `grade_plan` and its net is within RANK_BAND
     of the best passing plan's; making no transfer passes only when no plan
     does. A stopped search knows neither, so it can only fail a plan that
-    one of its own parts beats."""
+    one of its own parts beats. A plan that uses a player twice fails."""
     search = search_plans(squad, market, blend, prior, bar=bar, band_low=band_low,
                           max_nodes=max_nodes)
     free = market.free_transfers
@@ -873,6 +892,9 @@ def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Marke
     hits = max(0, len(moves) - free)
     if hits:
         return PlanReading(search, free, hits=hits)
+    reused = reused_player(moves, blend)
+    if reused:
+        return PlanReading(search, free, reasons=(reused,))
     grade = grade_plan(squad, moves, market, blend, prior, bar=bar, band_low=band_low)
     reasons = tuple(_rule_reasons(search, grade, blend))
     return PlanReading(search, free, grade,
@@ -962,7 +984,7 @@ def _plan_text(plan: Plan, view: View) -> str:
 
 def plan_document(reading: PlanReading, view: View) -> dict:
     search, grade = reading.search, reading.grade
-    judged = grade is not None or reading.hits > 0
+    judged = grade is not None or reading.reasons is not None or reading.hits > 0
     return {
         "binding": PLAN_RULE_BINDING, "sizes": list(search.sizes), "space": search.space,
         "scored": search.scored, "truncated": search.truncated,

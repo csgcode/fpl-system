@@ -190,7 +190,9 @@ class Brute:
 
         def by_prior(plan):
             blend, prior, _ = self.score(plan)
-            return -round(prior, 9), -round(blend, 9), sorted(plan[0]), sorted(plan[1])
+            bench = self.raw((frozenset(self.squad) - plan[0]) | plan[1])[0][1]
+            return (-round(prior, 9), -round(blend, 9), -round(bench - self.owned[0][1], 9),
+                    sorted(plan[0]), sorted(plan[1]))
 
         def net(plan):
             blend, _, bars = self.score(plan)
@@ -414,6 +416,29 @@ def test_the_result_does_not_depend_on_the_order_of_the_inputs():
     assert (again.space, again.scored) == (first.space, first.scored)
 
 
+CHAINS = {
+    "bought and sold": [Move(8, 16), Move(16, 17)],
+    "sold and bought back": [Move(8, 16), Move(9, 8)],
+    "sold twice": [Move(8, 16), Move(8, 17)],
+    "bought twice": [Move(8, 16), Move(9, 16)],
+}
+
+
+@pytest.mark.parametrize("moves", CHAINS.values(), ids=CHAINS.keys())
+def test_a_plan_that_uses_a_player_twice_is_refused_not_collapsed(moves):
+    view = view_of(row(16, M, 8), row(17, M, 9))
+    with pytest.raises(ValueError, match=r"plan rule: P(8|16) is (bought and sold|sold twice|"
+                                         r"bought twice) in one plan"):
+        grade(view, moves)
+    reading = read_plans(SQUAD, moves, market(), view, view)
+    assert reading.verdict == "FAIL" and reading.grade is None
+    assert "in one plan" in reading.reasons[0]
+    assert list(plan_lines(reading, view))[-1].startswith("plan rule: FAIL — P")
+    assert plan_document(reading, view)["graded"]["verdict"] == "FAIL"
+    stopped = read_plans(SQUAD, moves, market(), view, view, max_nodes=0)
+    assert stopped.verdict == "FAIL"
+
+
 def test_never_more_moves_than_free_transfers():
     view = view_of(row(16, M, 9), row(17, M, 9), row(18, D, 9), row(19, F, 9))
     assert search(view, free=2).sizes == (1, 2)
@@ -477,6 +502,17 @@ def test_making_no_transfer_passes_only_when_no_plan_does():
     assert read_plans(SQUAD, [], market(), better, better).verdict == "FAIL"
     assert read_plans(SQUAD, [], market(), level, level).verdict == "PASS"
     assert read_plans(SQUAD, None, market(), better, better).verdict is None
+
+
+def test_an_exact_tie_goes_to_the_plan_that_keeps_the_better_bench():
+    """P16 gains the same whether he replaces P11 or P12, both substitutes; the
+    one sold should be the weaker P12, not P11 with the lower id."""
+    view = view_of(row(16, M, 7), eps=[5, 1, 4, 4, 4, 4, 4, 5, 5, 5, 3, 1, 6, 5, 5])
+    keeps, sells = (grade(view, [Move(out, 16)], free=1).plan for out in (12, 11))
+    assert (keeps.net, keeps.prior) == pytest.approx((sells.net, sells.prior))
+    assert keeps.bench_change[0] > sells.bench_change[0]
+    found = search(view, free=1)
+    assert sides(found.best[1]) == sides(found.recommended) == ({12}, {16})
 
 
 # ---------------------------------------------------------- bench charge

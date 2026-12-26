@@ -841,6 +841,17 @@ def test_the_plan_rule_names_the_part_that_beats_a_plan(repo, capsys):
     assert rule.startswith("plan rule: FAIL — no transfer made while a plan of up to 1 move passes: ")
 
 
+def test_a_player_bought_and_sold_in_one_plan_fails_the_plan_rule_only(repo, capsys, monkeypatch):
+    extra = ("--moves", "11:16,16:17", "--free-transfers", "2")
+    code = run(*extra)
+    out = capsys.readouterr().out
+    assert plan_lines_of(out)[-1] == "plan rule: FAIL — P16 is bought and sold in one plan"
+    monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
+    assert run(*extra) == 1
+    assert "verdict: FAIL: P16 is bought and sold in one plan" in capsys.readouterr().out
+    assert code in (0, 1) and "verdict: " in out
+
+
 def test_no_free_transfer_recommends_nothing_and_a_hit_is_not_judged(repo, capsys):
     run("--free-transfers", "0", "--moves", "11:16")
     lines = plan_lines_of(capsys.readouterr().out)
