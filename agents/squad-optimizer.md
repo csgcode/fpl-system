@@ -33,7 +33,7 @@ Branch on which cycle you are in:
 | Branch | Squad state | Budget |
 |---|---|---|
 | GW1 / Wildcard | none — no prior final.md exists at GW1 | £100.0m |
-| Weekly | STATE block of the latest data/decisions/*/final.md. When it played `chip: freehit`, the squad, `bank` and `team_value` come from the final.md before it (the owned squad), and the chips and free transfers stay the free hit week's (CLAUDE.md § final.md STATE block). `objective`'s first line names the final.md it took the squad from | the sell file's budget when the brief names one; else `team_value` from that squad's STATE block — it already includes the bank; never add `bank` to it. `objective`'s `sell basis:` line prints the figure it grades on |
+| Weekly | STATE block of the latest data/decisions/*/final.md. When it played `chip: freehit`, the squad, `bank` and `team_value` come from the final.md before it (the owned squad), and the chips and free transfers stay the free hit week's (CLAUDE.md § final.md STATE block). After a wildcard week with a late swap made on the entry, they come from data/late/swap/gw{N-1}/final.md. `objective`'s first line names the final.md it took the squad from | the sell file's budget when the brief names one; else `team_value` from that squad's STATE block — it already includes the bank; never add `bank` to it. `objective`'s `sell basis:` line prints the figure it grades on |
 
 ## Objective
 maximize Σ over 6 GWs of: (starting-XI EP + captain EP (doubled)) × the GW's week weight

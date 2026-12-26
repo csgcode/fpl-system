@@ -31,6 +31,7 @@ Call 1 — one message holding two tool uses, sent together:
     uv run python -m fpl corrections --gw N --round M
     grep -n '^def \|^class \|^[A-Z][A-Z0-9_]* = ' fpl/ep.py
     [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro --no-transfers | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses|auto-subs:| +[0-9]+ (XI|bench))'
+    [ -f data/late/swap/gwM/plan.json ] && ! grep -q '^## CORRECTION' data/decisions/gwM/final.md && grep '"command": "make-transfers"' data/executor/gwM/runs.jsonl | grep '"outcome": "\(applied\|already-applied\)"' | tail -1 | grep -qF "$(shasum -a 256 data/late/swap/gwM/plan.json | cut -c1-64)" && echo "late swap made" && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/swap --retro-root data/late/swap-retro --no-transfers | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses|auto-subs:| +[0-9]+ (XI|bench))'
     [ -f data/late/decisions/gwM/late.md ] && sed -n '1,6p;/^## Rows changed/,/^## Printouts/p;/^## Lineup/,$p' data/late/decisions/gwM/late.md; grep 'data/late/decisions/gwM/plan.json' data/executor/gwM/runs.jsonl | grep -c '"command": "set-lineup".*"outcome": "\(applied\|already-applied\)"'
 
 (b) Read data/decisions/gwM/final.md.
@@ -156,7 +157,9 @@ The squad section is built from final.md's `picks:` block. Compare it with
 the `picks` output (ids, captain, vice). If they differ, say so: the ledger's
 squad numbers then describe the plan, not the fielded team. When the late
 plan was applied (the runs.jsonl count in Call 1 is above 0), compare
-`picks` with the late ledger's squad rows instead.
+`picks` with the late ledger's squad rows instead. When the output says
+`late swap made`, the fielded 15 is that of data/late/swap/gwM/final.md: compare
+`picks` with the squad rows printed below that line.
 
 ## Off limits
 - data/retro/*-calibration.json — any read (cat, python, jq)

@@ -61,7 +61,7 @@ from fpl.persistence import RETRO_ROOT
 from fpl.season_store import History
 from fpl.sell_file import load_sell_file
 from fpl.service import load_cached_bootstrap
-from fpl.squad_base import SquadBase, latest_final, squad_base
+from fpl.squad_base import FREE_HIT, SquadBase, fielded_squad, latest_final, squad_base
 from fpl.state import ChipUse, DecisionState
 from fpl.store import SnapshotStore
 from fpl.transfer_bar import (
@@ -93,6 +93,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--from-final", type=Path,
                         help=f"the squad's STATE block (default: the latest "
                              f"{DECISIONS_ROOT}/gw{{M}}/final.md with M < N)")
+    parser.add_argument("--fielded", action="store_true",
+                        help="score the 15 that --from-final fields in gameweek N itself, a "
+                             "free hit 15 included; for the late pass's lineup lines")
     parser.add_argument("--sell-file", type=Path,
                         help="data/executor/gw{N}/sell-prices.json from `auth-check`: "
                              "selling prices, bank and free transfers read from my-team "
@@ -118,7 +121,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(data_root: Path, args: argparse.Namespace) -> int:
     gw = args.gw
-    base = squad_base(args.from_final or latest_final(gw, DECISIONS_ROOT))
+    if args.fielded:
+        if args.from_final is None:
+            raise ValueError("--fielded needs --from-final, the final.md of gameweek N")
+        base = fielded_squad(args.from_final, gw=gw)
+    else:
+        base = squad_base(args.from_final or latest_final(gw, DECISIONS_ROOT))
     state = base.state
     if state.picks is None:
         raise ValueError(f"{base.squad_path} has no picks: in its STATE block")
@@ -208,8 +216,10 @@ class Blocked:
 def _state_note(base: SquadBase) -> str:
     if base.squad_path == base.path:
         return ""
-    return (f" (gw{base.state.gw} played {base.state.chip}; chips and free transfers "
-            f"from {base.path})")
+    why = [f"gw{base.state.gw} played {base.state.chip}"] if base.state.chip == FREE_HIT else []
+    if base.swapped:
+        why.append("with the late swap made")
+    return f" ({', '.join(why)}; chips and free transfers from {base.path})"
 
 
 @dataclass(frozen=True)

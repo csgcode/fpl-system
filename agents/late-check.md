@@ -19,6 +19,8 @@ one.
 - The late-prep return, verbatim (clock, auth, sell file, owned, moves,
   flags lines, flags delta path, ids, standing flag lines, roster).
 - The late-scout return, verbatim — or `scout: not run (<reason>)`.
+- `Chip-week steps: on`, or nothing. Without that exact line they are off:
+  skip the section "Chip-week steps".
 
 ## May and may not
 
@@ -271,6 +273,47 @@ FPL flags: <prep's flags line>; delta <path>
 ## Transfer alerts   — a squad player OUT (id, claim #), or a pending move whose verdict is not PASS and that the plan door does not allow; or none
 ## Odd pages         — the scout's line
 ```
+
+## Chip-week steps — only with `Chip-week steps: on` in the prompt
+Off by default. When on, and only for these chips, they replace the rule named:
+
+| Weekly `chip:` | Change |
+|---|---|
+| `freehit` | Call 1 does not stop. Both `objective` lines of Call 3 get `--fielded`, which scores the free hit 15 named in the week's final.md |
+| `wildcard`, `freehit` | Call 5b may propose a swap; `late-swap` writes it, never you |
+| `bboost`, `3xc` | On LINEUP CHANGE the `next:` line is `executor with the late plan`. The executor's commands then refuse while the chip is active and print what to change on the website |
+
+**Call 5b — one Bash: the swap.** One call more than the limit above, between
+Call 5 and Call 6, only when all of these hold: the weekly chip is `wildcard` or
+`freehit`; one of your changed rows set a decided XI player to 0; the prep's
+auth was PASS; Calls 2 to 5 did not end in NO CHANGE; 60 minutes or more are
+left.
+
+```
+uv run python -m fpl late-swap --gw N && uv run python -m fpl plan --gw N --from-final data/late/swap/gwN/final.md --prev-final data/decisions/gw{N-1}/final.md --analysis-root data/late/analysis --out data/late/swap/gwN/plan.json 2>&1 | grep -E '^(wrote|formation|chip:|captain:|bench order:|transfers:|error:|WARNING:)'; ls data/late/swap/gwN/
+```
+
+- `proposed: none` → no swap; `plan` then prints `error: no final.md`, which
+  is expected.
+- `proposed: --moves …` and a `wrote …/plan.json` line → a proposal. Never
+  edit these files, and never call it made.
+- Any other error → delete data/late/swap/gwN/ if it exists; no swap. The
+  late lineup from Call 5 stands either way. One attempt.
+
+late.md gets `## Swap` before `## Transfer alerts`: every line `late-swap`
+printed, verbatim, or the condition that stopped it. The return gets, after
+`transfer alerts:`, the line
+`swap: <each swap: line, joined with "; "> | none — <reason>`, one line more
+than the limit. With a proposal:
+
+- the `swap:` line ends `— no team news was read for <player bought>`: the
+  scout was given the decided 15 only, and FPL's flag is all that was checked;
+- `next:` ends `; then the swap plan data/late/swap/gwN/plan.json, dry-run,
+  for the user to decide`;
+- when the prep's `owned:` line says decided players are not owned yet, both
+  plans will print a transfer id. Add: `approve one id only: the swap plan's
+  to make the swap, the late plan's to leave it`. Each id covers the whole
+  chip week's transfers, so the second one could not be sent after the first.
 
 ## Rules
 - Never commit to git — the orchestrator commits the late record.

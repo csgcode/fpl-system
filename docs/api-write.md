@@ -258,6 +258,33 @@ already active, which is what re-running an applied gameweek looks like.
 `apply_transfers` and `apply_lineup` both verify after writing that the chip
 came back active.
 
+### When the chip is already active
+
+A command that still has something to change sends the plan's chip again. How
+FPL answers that is **not known**: no audit record shows a second POST of
+either kind in a chip week. Leaving the chip out instead might cancel it.
+
+`--refuse-active-chip`, on both write commands, sends nothing in that case. It
+refuses, dry run included, when `my-team` shows a chip that the command
+activates as `active`, or lists the plan's chip without a status, and names
+the captain, vice, slots or players to change on the website. A run with
+nothing left to change still prints "already applied". Only the late pass's
+chip-week steps pass the option, and those are off by default
+(agents/late-check.md § Chip-week steps).
+
+What would settle it, observed in the browser in a chip week whose chip is
+active, with devtools open on the Network tab:
+
+- Lineup: swap two bench players and save. Read the `chip` value sent, the
+  response, and whether `auth-check` still prints the chip as `(active)`.
+- Transfers: make one more transfer you want anyway. Read the points cost shown
+  before confirming, the `chip` value sent, and later `event_transfers_cost`
+  in the round's `picks` file.
+
+A lineup POST with `chip: null` did not cancel the active wildcard in GW8 or
+the free hit in GW14 (data/executor, and `active_chip` in the later `picks`
+files).
+
 Payload sources, in order of preference:
 
 | Flag | Source | Notes |
