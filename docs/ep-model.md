@@ -820,6 +820,9 @@ it is code.
     Free Hit's is its GW N figure less its highest other one. The gains
     themselves are not compared: a Wildcard's covers six weeks and the others'
     one. These losses are estimates, and a gap of under about 2 EP is noise.
+    A `play now` that appears only in the Wildcard's own run does not count:
+    the Wildcard is played. A Wildcard against an expiring Free Hit told to
+    play now is settled the same way, and a tie goes to the Free Hit.
   - *Evidence.* This rule has not been replayed on past gameweeks. What was
     replayed on GW3–GW17 with today's model, before the rule existed, is the
     weekly readings and a simpler policy of holding a chip for a double. A far

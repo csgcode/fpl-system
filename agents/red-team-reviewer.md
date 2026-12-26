@@ -74,7 +74,10 @@ analysis files but must form independent judgments.
    a week the run without a chip says `play now`, work out both losses from the
    lines the squad optimizer names (§ Chips, "Same week as a wildcard"): the
    larger loss takes the week, and a tie goes to the Triple Captain or Bench
-   Boost. HIGH when the other chip took it, or when the losses are missing.
+   Boost. An expiring free hit told to play now is compared with a wildcard
+   the same way, and a tie goes to the free hit. HIGH when the other chip took
+   it, or when the losses are missing. When only the wildcard's own run says
+   `play now`, the wildcard is played and that is not a finding.
    When the clash is in a later week, the Triple Captain or Bench Boost keeps
    the week its `chip-window` line names, a fallback included, and the wildcard
    or free hit earmark moves. HIGH when both keep it.

@@ -221,8 +221,19 @@ hit passes its 6.0 gate this gameweek.
    or Bench Boost for the week of its highest later reading, a free hit for
    the week of its highest other figure, a wildcard for GW N+1. If another
    chip holds that week, take the next best one, or for a wildcard the next
-   free one.
+   free one. No week left before its window ends → no row.
 6. Write both losses and the lines they came from in the proposal.
+
+**`play now` only in the wildcard's run.** When a wildcard passes its gate and
+the run without a chip does not say `play now` for a Triple Captain or Bench
+Boost, play the wildcard. Ignore a GW N `play now` for either in the
+wildcard's own run, and earmark that chip as in step 5.
+
+**An expiring free hit told to play now, and a wildcard.** When a wildcard
+passes its gate in the same gameweek, compare them with steps 2 to 6: the
+free hit's loss is step 3's, and a tie goes to the free hit. First check that
+the free hit passes its own gate; if it fails, use the
+`chip-window if the free hit fails its gate, <name>:` lines instead.
 
 **A later week.** When the week a `chip-window` line gives a Triple Captain or
 Bench Boost is already earmarked for a wildcard or such a free hit, the
