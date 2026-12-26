@@ -965,3 +965,57 @@ def test_the_document_carries_the_doors_figures():
     assert closed["door"] == {"state": "CLOSED", "reason": "no plan passes the plan rule",
                               "given_is_plan": None, "moves_arg": None, "net": None,
                               "cut_net": None, "ft_next": None, "default": None, "best_cut": None}
+
+
+def test_the_cut_is_taken_off_the_prior_only_reading_too():
+    """Uncut, P16 loses less on prior-only than he gains on blend. With his EP
+    cut on both he loses more; with only the blend cut he would not."""
+    blend = funding_view(9)
+    mids = dict.fromkeys(range(8, 13), 14.3)
+    prior = {pid: replace(r, ep_gw=(mids.get(pid, r.ep(0)),) * 6) for pid, r in blend.items()}
+    prior[16] = replace(blend[16], ep_gw=(10.0,) * 6)
+    door = read_plans(SQUAD, None, market(free=2), blend, prior).door
+    assert door.plan.moves == tuple(FUNDED) and door.plan.combined > 0 > door.cut.combined
+    assert door.cut.blend + door.plan.prior > 0
+    assert door.state == "CLOSED" and "it fails the plan rule" in door.reason
+
+
+def test_the_default_can_be_a_plan_of_the_search_the_greedy_reference_misses():
+    """The greedy reference spends the bank on P18, the best single. P19 with
+    P20 is better, passes the verdict, and leaves the funded star too little
+    lead. P16, P18 and P19 share a club with room for one more."""
+    view = view_of(row(16, M, 9.125, price=110, club=99), row(17, F, 1, price=30),
+                   row(18, M, 8.65, price=70, club=99), row(19, M, 8.6, price=60, club=99),
+                   row(20, F, 5.65, price=60), row(21, D, 4, price=30))
+    for keeper in (1, 2):
+        view[keeper] = replace(view[keeper], club=99)
+    reading = read_plans(SQUAD, None, market(bank=20), view, view)
+    door = reading.door
+    assert sides(door.plan)[1] == {16, 17, 21}
+    assert sides(door.default)[1] == {19, 20}
+    greedy = grade(view, [Move(8, 18)], bank=20).plan
+    assert greedy.net + 1.5 < door.plan.net < door.default.net + 1.5
+    assert door.state == "CLOSED" and "above the default's" in door.reason
+
+
+def test_the_lead_under_the_cut_is_over_the_best_candidate_not_the_default():
+    """P8 → P18 is the default, and worse than doing nothing once cut."""
+    view = {**funding_view(5.6 / 0.9), 18: row(18, M, 5.5)}
+    door = door_of(view)
+    assert door.default.moves == (Move(8, 18),) and door.best_cut.moves == ()
+    assert door.default_cut.net + 1.5 < door.cut.net < door.best_cut.net + 1.5
+    assert door.state == "CLOSED" and "of the default's best" in door.reason
+
+
+def test_the_prior_only_bench_is_weighed_by_the_prior_only_starters():
+    """P15 starts only on prior-only, and is likely to play 0 minutes."""
+    blend = view_of(row(16, D, 0.1, price=40))
+    blend[15] = row(15, F, 1, p=0.02)
+    prior = {**blend, 15: row(15, F, 7, p=0.02)}
+    weights = [bench_weights(SQUAD, view)[0][0] for view in (blend, prior)]
+    assert weights[0] < 0.2 and weights[1] > 0.8
+    plan = grade(blend, [Move(7, 16)], prior).plan
+    after = [16 if pid == 7 else pid for pid in SQUAD]
+    lost = (bench_value(SQUAD, prior, bench_weights(SQUAD, prior))
+            - bench_value(after, prior, bench_weights(SQUAD, prior)))
+    assert plan.charge[1] == pytest.approx(lost)
