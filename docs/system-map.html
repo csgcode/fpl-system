@@ -414,7 +414,7 @@ footer { font-size: 13px; color: var(--muted); }
       <dt>Freshness gate</dt><dd><code>fpl flags</code> re-checks injury and news for the squad and every buy just before the decision is written. Any change forces a REOPEN.</dd>
       <dt>Predictions lock</dt><dd>The EP files frozen before the deadline, so the retro scores what was actually decided.</dd>
       <dt>Corrections</dt><dd>Rules the retro writes for one agent (C1, C2…), active until a later retro retires them. Code fixes go to the backlog instead.</dd>
-      <dt>Backtest gate</dt><dd>A model change ships switched off. It is switched on only if re-scoring past rounds passes all five rules. None has passed so far.</dd>
+      <dt>Backtest gate</dt><dd>A model change ships switched off. It is switched on only by a PASS at one of three fixed looks, after rounds 18, 26 and 34, judged on squared error (docs/ep-model.md §8). None has passed so far.</dd>
       <dt>Suggestions ledger</dt><dd>Each of your steers gets a status every cycle: followed, rejected, deferred, standing, expired or withdrawn.</dd>
       <dt>Backlog</dt><dd>One triage list for findings outside any agent's remit. Agents only append to it during a cycle.</dd>
     </dl>
@@ -1230,7 +1230,7 @@ footer { font-size: 13px; color: var(--muted); }
    "`objective` refuses players files whose model digest differs from the code's ('players files built by another model version'); the fix is to rerun `ep` for every position.",
    "The uncertainty tag is passed through and never used in the arithmetic. There is no form term.",
    "The share check is a reading aid only; when there is no event-live snapshot to measure club xG it prints `share check skipped` and still writes the file.",
-   "A model change lands as a ModelConfig field switched off by default. It is switched on only when `fpl backtest` passes all five rules: CI upper bound < 0, bias no worse than +0.05, every position ΔMAE ≤ +0.02, ΔMAE ≤ −0.01, and wins in at least M − 1 of M rounds."
+   "A model change lands as a ModelConfig field switched off by default. It is switched on only by a PASS at a look of the backtest gate, after round 18, 26 or 34. On squared error, the change must beat the current model over all scored rounds with the upper bound below 0, be no worse on the 50 highest predictions and on the rounds nobody had used, and beat the current model moved to the change's own average and spread."
   ],
   "files": [
    "data/analysis/gw{N}/inputs-{pos}.json",
@@ -1250,7 +1250,7 @@ footer { font-size: 13px; color: var(--muted); }
    "uv run python -m fpl ep --gw 11 --position MID --share-detail",
    "uv run python -m fpl ep --gw 11 --check",
    "uv run python -m fpl ep --gw 11 --position DEF --prior-weight 1.0 --out /tmp/players-DEF-prior.json",
-   "uv run python -m fpl backtest --gw 8 --rounds 3-7 --manifest data/model/gates/manifest.toml --record-all",
+   "uv run python -m fpl backtest --gw 19 --rounds 3-18 --manifest data/model/gates/manifest.toml --record-all",
    "uv run python -m fpl gates --gw 8 --summary"
   ],
   "example": {
@@ -1265,7 +1265,7 @@ footer { font-size: 13px; color: var(--muted); }
     "For contrast: Trafford (GKP) gets 4.99 of his 22.53 from saves; Haaland (FWD) gets 17.23 of his 34.90 from attack."
    ]
   },
-  "status": "Every model change tested over rounds 3–7 (blend K, recency, opponent adjustment, finishing and others) failed its backtest gate, so combined.json ships the baseline. Production also weights recent matches (half-life 3 played matches), a user override of 2 December 2026 recorded in data/model/gates/overrides.toml. Players files up to GW14 carry model 64ad9c9c, which weighs every match equally; later ones carry 818bf3ed."
+  "status": "Every model change tested over rounds 3–7 (blend K, recency, opponent adjustment, finishing and others) failed the earlier gate, which judged on absolute error, so combined.json ships the baseline. Production also weights recent matches (half-life 3 played matches), a user override of 2 December 2026 recorded in data/model/gates/overrides.toml. Players files up to GW14 carry model 64ad9c9c, which weighs every match equally; later ones carry 818bf3ed."
  },
  "proposal": {
   "summary": "The squad optimizer agent (Fable) chooses this gameweek's transfers, captain, vice, bench order and any chip. It searches for plans, but every figure comes from `fpl objective`, which scores a squad as the six-gameweek sum of the best XI's EP plus the captain's EP, on two readings: blend and prior-only. A move is made only when it clears the transfer rule on both readings. `objective` also searches every plan of up to three free transfers and recommends one; an open plan door is the one exception to the rule.",
@@ -2070,7 +2070,7 @@ footer { font-size: 13px; color: var(--muted); }
    },
    {
     "name": "Decide on model changes",
-    "detail": "A CODE correction ships as a ModelConfig field switched off by default, with tests; its fpl backtest gate record decides whether it is switched on.",
+    "detail": "A CODE correction ships as a ModelConfig field switched off by default, with tests; only a PASS at a look of the backtest gate switches it on.",
     "where": "docs/ep-model.md § 5, § 8"
    },
    {
@@ -2426,7 +2426,7 @@ footer { font-size: 13px; color: var(--muted); }
    {
     "name": "CODE corrections",
     "to": "you",
-    "detail": "The orchestrator escalates them; a model change lands as a ModelConfig field switched off by default, and its fpl backtest gate decides whether it is switched on."
+    "detail": "The orchestrator escalates them; a model change lands as a ModelConfig field switched off by default, and only a PASS at a look of the backtest gate switches it on."
    }
   ],
   "rules": [
@@ -2437,7 +2437,7 @@ footer { font-size: 13px; color: var(--muted); }
    "An arithmetic correction (coefficient, anchor, blend constant, points value) targets fpl/ep.py as CODE, with a Premise sentence; an analyst is never asked to imitate arithmetic through its inputs.",
    "Small samples: level corrections are withheld on power grounds; an error persisting 3+ gameweeks becomes a rule.",
    "The heavy-selling line and the user's suggestions ledger are never used for attribution or corrections.",
-   "A backtest gate passes a model change only when all five rules hold: CI upper bound < 0, bias no worse by 0.05, no position worse by 0.02, ΔMAE ≤ −0.01, and wins in at least M − 1 of M rounds.",
+   "A backtest gate gives verdicts only at three looks, after rounds 18, 26 and 34, and on squared error: PASS, NOT SHOWN or FAIL. Only PASS switches a change on. NOT SHOWN proves nothing either way.",
    "The agent never runs git commit."
   ],
   "files": [

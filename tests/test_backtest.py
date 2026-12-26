@@ -14,12 +14,13 @@ import pytest
 
 from fpl.backtest import (
     BacktestLine,
+    _look_baseline,
     code_drift,
     compare,
     cross_validate,
-    hypothesis,
     load_round,
     p4_calibration,
+    predict_round,
     round_fixtures,
     score_round,
     ship_value,
@@ -27,6 +28,7 @@ from fpl.backtest import (
     strip_attack_mult,
 )
 from fpl.ep import DEFAULT_CONFIG, InputsDocument, build_predictions, parse_fixtures
+from fpl.gate_protocol import Terms
 from fpl.models import Position
 from fpl.store import ARCHIVE_STAMP_FORMAT, SnapshotStore
 from tests.factories import (
@@ -178,6 +180,19 @@ def test_load_round_refuses_without_actuals(world):
     (raw / f"gw{GW + 1}" / f"event-live-e{GW}.json").unlink()
     with pytest.raises(ValueError, match=str(raw / f"gw{GW + 1}" / f"event-live-e{GW}.json")):
         _load(raw, analysis)
+
+
+def test_a_round_loaded_without_results_is_predicted_but_never_scored(world):
+    root, raw, analysis = world
+    scored = score_round(_load(raw, analysis))
+    for path in raw.rglob("*event-live*"):
+        path.unlink()
+    data = _load(raw, analysis, outcomes=False)
+    assert data.live is None and data.final_basis is None
+    predicted = {p.id: p.predicted for p in predict_round(data).predictions}
+    assert {line.id: line.predicted for line in scored.lines}.items() <= predicted.items()
+    with pytest.raises(ValueError, match="loaded without its results"):
+        score_round(data)
 
 
 def test_load_round_refuses_non_final_actuals(world):
@@ -660,120 +675,42 @@ def _alternating(n: int, magnitude: float) -> list[float]:
     return [magnitude if i % 2 == 0 else -magnitude for i in range(n)]
 
 
-def _reason_keys(comparison) -> list[str]:
-    return [reason.split(":", 1)[0] for reason in comparison.reasons]
-
-
-def test_compare_reports_paired_delta_and_gate():
-    clubs = {1: ("TST", "MID", True, False), 2: ("TST", "MID", False, True),
-             3: ("OPP", "DEF", False, False), 4: ("OPP", "DEF", False, False)}
-
-    def side(errors):
-        return [_line(e, id=i, club=clubs[i][0], position=clubs[i][1],
-                      promoted=clubs[i][2], no_history=clubs[i][3])
-                for i, e in zip(clubs, errors)]
-
-    result = compare(side([2, -2, 4, -4]), side([1, -1, 2, -2]))
-    se = math.sqrt(2) / 4
-    assert result.n == 4
-    assert result.delta_mae == -1.5
-    assert result.se == pytest.approx(se)
-    assert result.ci == pytest.approx((-1.5 - 1.96 * se, -1.5 + 1.96 * se))
-    assert result.round_deltas == {3: -1.5}
-    assert result.round_wins == (1, 1)
-    assert result.beats is True
-    assert result.reasons == ()
-    assert (result.baseline.mae, result.variant.mae) == (3.0, 1.5)
-    mid, defenders = result.by_position["MID"], result.by_position["DEF"]
-    assert (mid.n, mid.baseline.mae, mid.variant.mae, mid.delta_mae) == (2, 2.0, 1.0, -1.0)
-    assert (defenders.n, defenders.baseline.bias, defenders.variant.mae) == (2, 0.0, 2.0)
-    assert set(result.slices) == {"promoted", "no_history"}
-    assert (result.slices["promoted"].n, result.slices["promoted"].variant.bias) == (1, 1.0)
-    assert (result.slices["no_history"].n, result.slices["no_history"].delta_mae) == (1, -1.0)
-
-
-def test_compare_reports_the_squared_error_change_with_its_clustered_interval():
-    clubs = {1: "TST", 2: "TST", 3: "OPP", 4: "OPP"}
-
-    def side(errors):
-        return [_line(e, id=i, club=clubs[i]) for i, e in zip(clubs, errors)]
-
-    result = compare(side([2, -2, 4, -4]), side([1, -1, 2, -3]))
-    # e_v² − e_b² = −3, −3, −12, −7: mean −6.25; cluster sums 6.5 and −6.5
-    se = math.sqrt(2 * 6.5 ** 2) / 4
-    assert result.squared.delta == pytest.approx(-6.25)
-    assert result.squared.se == pytest.approx(se)
-    assert result.squared.ci == pytest.approx((-6.25 - 1.96 * se, -6.25 + 1.96 * se))
-
-
-def test_the_squared_error_never_decides_the_verdict():
-    """The absolute error improves on every line, so the five rules pass,
-    while one large miss growing makes the squared error worse."""
-    baseline = [_line(e, id=i) for i, e in enumerate([2.0] * 9 + [1.0], start=1)]
-    variant = [_line(e, id=i) for i, e in enumerate([1.0] * 9 + [6.5], start=1)]
+def test_compare_pairs_the_lines_and_reads_both_errors_without_a_verdict():
+    baseline, variant = _sides([1.0, -2.0, 3.0], [0.5, -2.0, 2.0])
     result = compare(baseline, variant)
-    assert result.squared.delta > 0 > result.delta_mae
-    assert not any("squared" in reason for reason in result.reasons)
-    improving = compare(*_sides([2, -2], [1, -1]))
-    assert improving.beats and improving.squared.delta < 0
+    assert result.n == 3
+    assert result.delta_mae == pytest.approx((0.5 - 1 + 2 - 3) / 3)
+    assert result.reading.all_players.mean == pytest.approx((0.25 - 1 + 4 - 9) / 3)
+    assert result.by_position["MID"].delta_mse == pytest.approx((0.25 - 1 + 4 - 9) / 3)
+    assert result.round_wins == (1, 1)
+    assert result.judgment is None and not result.beats
+
+
+def _scored_rounds(share: float) -> tuple[list[BacktestLine], list[BacktestLine]]:
+    """Rounds 3-18, five clubs of four players, the variant's errors `share`
+    of the baseline's."""
+    errors = [(r, i, (1.0 + 0.1 * ((r + 3 * i) % 5)) * (-1) ** (r + i))
+              for r in range(3, 19) for i in range(20)]
+    return tuple([_line(e * scale, id=i + 1, round=r, club=f"C{i % 5}", actual=i % 7)
+                  for r, i, e in errors] for scale in (1.0, share))
+
+
+def test_compare_judges_only_the_scored_rounds_of_its_terms():
+    baseline, variant = _scored_rounds(0.5)
+    worse_early = [line if line.round > 4 else line.model_copy(
+        update={"error": 9.0, "predicted": line.actual - 9.0}) for line in variant]
+    terms = Terms("model", 0.05, tuple(range(5, 19)), (16, 17, 18))
+    result = compare(baseline, worse_early, terms=terms)
+    assert result.judgment.verdict == "PASS" and result.beats
+    assert set(result.reading.by_round) == set(range(5, 19))
+    everything = Terms("model", 0.05, tuple(range(3, 19)), (16, 17, 18))
+    assert not compare(baseline, worse_early, terms=everything).beats
 
 
 def test_compare_slice_with_no_lines_is_none():
     baseline, variant = _sides([2, -2], [1, -1])
     result = compare(baseline, variant)
     assert result.slices == {"promoted": None, "no_history": None}
-
-
-def test_gate_fails_on_ci_only():
-    result = compare(*_sides([4, 0.1], [1, 3.0]))
-    assert result.delta_mae == pytest.approx(-0.05)
-    assert _reason_keys(result) == ["ci"]
-    assert result.reasons == (f"ci: upper {signed(result.ci[1], 3)} ≥ 0",)
-    assert result.reasons[0].startswith("ci: upper +")
-    assert result.beats is False
-
-
-def test_gate_fails_on_bias_only():
-    result = compare(*_sides([2, -2, 2, -2], [1.06, -0.94, 1.06, -0.94]))
-    assert result.delta_mae == pytest.approx(-1.0)
-    assert result.se == pytest.approx(0.03)
-    assert _reason_keys(result) == ["bias"]
-    assert result.reasons == ("bias: |b_v| 0.060 > |b_b| 0.000 + 0.05",)
-
-
-def test_gate_fails_on_position_only():
-    mids = _alternating(20, 2), _alternating(20, 1)
-    baseline = [_line(e, id=i) for i, e in enumerate(mids[0], start=1)]
-    variant = [_line(e, id=i) for i, e in enumerate(mids[1], start=1)]
-    baseline += [_line(e, id=100 + i, position="DEF") for i, e in enumerate([1, -1])]
-    variant += [_line(e, id=100 + i, position="DEF") for i, e in enumerate([1.05, -1.05])]
-    result = compare(baseline, variant)
-    assert result.delta_mae == pytest.approx(-19.9 / 22)
-    assert result.by_position["DEF"].delta_mae == pytest.approx(0.05)
-    assert _reason_keys(result) == ["position DEF"]
-    assert result.reasons == ("position DEF: ΔMAE +0.050 > +0.02",)
-
-
-def test_gate_fails_on_effect_only():
-    result = compare(*_sides(_alternating(100, 2), _alternating(100, 1.995)))
-    assert result.delta_mae == pytest.approx(-0.005)
-    assert result.se == pytest.approx(0.0, abs=1e-12)
-    assert _reason_keys(result) == ["effect"]
-    assert result.reasons == ("effect: ΔMAE \u22120.0050 > \u22120.01",)
-
-
-def test_gate_fails_on_round_wins_only():
-    baseline, variant = [], []
-    for r, (before, after) in {3: (2, 1), 4: (1, 1.01), 5: (1, 1.01)}.items():
-        for i, (b, v) in enumerate(zip(_alternating(10, before), _alternating(10, after))):
-            baseline.append(_line(b, id=i, round=r, club=f"C{r}-{i}"))
-            variant.append(_line(v, id=i, round=r, club=f"C{r}-{i}"))
-    result = compare(baseline, variant)
-    assert result.delta_mae == pytest.approx(-9.8 / 30)
-    assert result.round_wins == (1, 3)
-    assert result.round_deltas == pytest.approx({3: -1.0, 4: 0.01, 5: 0.01})
-    assert _reason_keys(result) == ["rounds"]
-    assert result.reasons == ("rounds: won 1 of 3, need 2",)
 
 
 def test_signed_uses_the_minus_sign():
@@ -866,132 +803,6 @@ def test_loro_ignores_float_noise_between_decimal_equal_maes():
     }
     assert (0.1 + 0.2) / 2 != (0.3 + 0.0) / 2
     assert cross_validate(lines_by_value)[1] == {3: "a", 4: "a"}
-
-
-def _slice_sides(groups) -> tuple[list[BacktestLine], list[BacktestLine]]:
-    """`groups`: (count, position, promoted, baseline error, variant error);
-    every line in its own club."""
-    baseline, variant = [], []
-    i = 0
-    for count, position, promoted, before, after in groups:
-        for _ in range(count):
-            i += 1
-            kwargs = dict(id=i, club=f"C{i}", position=position, promoted=promoted)
-            baseline.append(_line(before, **kwargs))
-            variant.append(_line(after, **kwargs))
-    return baseline, variant
-
-
-def test_slice_gate_and_hypothesis_fields():
-    baseline, variant = _slice_sides([(40, "MID", True, 2.0, 1.0),
-                                      (20, "MID", False, 2.0, 2.0),
-                                      (20, "MID", False, -2.0, -2.0)])
-    assert compare(baseline, variant).slice_gate is None
-    result = compare(baseline, variant, gate_slice="promoted")
-    assert result.beats
-    gate = result.slice_gate
-    assert (gate.name, gate.n, gate.verdict, gate.reasons) == ("promoted", 40, "PASS", ())
-    assert gate.delta_mae == pytest.approx(-1.0)
-    assert (gate.baseline_bias, gate.variant_bias) == pytest.approx((2.0, 1.0))
-    assert gate.pooled_positions is False
-    assert hypothesis(result, policy=False) == "supported"
-
-
-def test_slice_gate_pools_positions_below_the_minimum():
-    baseline, variant = _slice_sides([(36, "MID", True, 2.0, 1.0),
-                                      (4, "DEF", True, 2.0, 2.5),
-                                      (40, "MID", False, 2.0, 2.0)])
-    gate = compare(baseline, variant, gate_slice="promoted").slice_gate
-    assert gate.pooled_positions is True
-    assert gate.verdict == "PASS"
-
-    baseline, variant = _slice_sides([(10, "MID", True, 2.0, 1.95),
-                                      (30, "DEF", True, 2.0, 2.05),
-                                      (40, "MID", False, 2.0, 1.0)])
-    gate = compare(baseline, variant, gate_slice="promoted").slice_gate
-    assert gate.pooled_positions is True
-    assert [reason.split(":", 1)[0] for reason in gate.reasons] == [
-        "ci", "position pooled", "effect"]
-
-
-def test_slice_gate_is_not_applicable_below_the_minimum_lines():
-    baseline, variant = _slice_sides([(39, "MID", True, 2.0, 1.0),
-                                      (41, "MID", False, 2.0, 2.0)])
-    result = compare(baseline, variant, gate_slice="promoted")
-    assert (result.slice_gate.n, result.slice_gate.verdict) == (39, "n/a")
-    assert result.slice_gate.reasons == ()
-    assert hypothesis(result, policy=False) == "supported"
-
-    baseline, variant = _slice_sides([(40, "MID", False, 2.0, 1.0)])
-    result = compare(baseline, variant, gate_slice="promoted")
-    assert (result.slice_gate.n, result.slice_gate.verdict) == (0, "n/a")
-    assert hypothesis(result, policy=False) == "not supported"
-
-
-def test_hypothesis_needs_under_rating_a_smaller_bias_and_both_gates():
-    over_rated = _slice_sides([(40, "MID", True, -2.0, -1.0), (40, "MID", False, 2.0, 2.0)])
-    assert hypothesis(compare(*over_rated, gate_slice="promoted"), policy=False) == "not supported"
-
-    bias_flips = _slice_sides([(40, "MID", True, 1.0, -1.0), (40, "MID", False, 2.0, 1.0)])
-    assert hypothesis(compare(*bias_flips, gate_slice="promoted"), policy=False) == "not supported"
-
-    overall_fails = _slice_sides([(40, "MID", True, 2.0, 1.0), (40, "MID", False, 2.0, 3.5)])
-    result = compare(*overall_fails, gate_slice="promoted")
-    assert not result.beats and result.slice_gate.verdict == "PASS"
-    assert hypothesis(result, policy=False) == "not supported"
-
-    slice_fails = _slice_sides([(40, "MID", True, 2.0, 1.995), (40, "MID", False, 2.0, 1.0)])
-    result = compare(*slice_fails, gate_slice="promoted")
-    assert result.beats and result.slice_gate.verdict == "FAIL"
-    assert hypothesis(result, policy=False) == "not supported"
-
-
-def test_policy_hypothesis_is_judged_on_its_slice_without_harm_overall():
-    """User decision 2026-10-23: a policy is `supported` when the baseline
-    under-rates the slice, the variant shrinks its |bias|, the slice gate
-    passes and the overall ΔMAE is not worse; the overall gate need not pass."""
-    overall_unproven = _slice_sides([(40, "MID", True, 2.0, 1.0), (40, "MID", False, 2.0, 2.9)])
-    result = compare(*overall_unproven, gate_slice="promoted")
-    assert not result.beats and result.delta_mae <= 0
-    assert result.slice_gate.verdict == "PASS"
-    assert hypothesis(result, policy=True) == "supported"
-    assert hypothesis(result, policy=False) == "not supported"
-
-    no_harm = _slice_sides([(40, "MID", True, 2.0, 1.0), (40, "MID", False, 2.0, 3.0)])
-    result = compare(*no_harm, gate_slice="promoted")
-    assert result.delta_mae == 0
-    assert hypothesis(result, policy=True) == "supported"
-
-    harm = _slice_sides([(40, "MID", True, 2.0, 1.0), (40, "MID", False, 2.0, 3.5)])
-    result = compare(*harm, gate_slice="promoted")
-    assert result.delta_mae > 0 and result.slice_gate.verdict == "PASS"
-    assert hypothesis(result, policy=True) == "not supported"
-
-
-def test_policy_hypothesis_needs_a_slice_pass_and_an_under_rated_slice():
-    too_few = _slice_sides([(39, "MID", True, 2.0, 1.0), (41, "MID", False, 2.0, 2.0)])
-    result = compare(*too_few, gate_slice="promoted")
-    assert result.slice_gate.verdict == "n/a"
-    assert hypothesis(result, policy=True) == "not supported"
-    assert hypothesis(result, policy=False) == "supported"
-
-    slice_fails = _slice_sides([(40, "MID", True, 2.0, 1.995), (40, "MID", False, 2.0, 1.0)])
-    result = compare(*slice_fails, gate_slice="promoted")
-    assert result.slice_gate.verdict == "FAIL" and result.delta_mae < 0
-    assert hypothesis(result, policy=True) == "not supported"
-
-    over_rated = _slice_sides([(40, "MID", True, -2.0, -1.0), (40, "MID", False, 2.0, 2.0)])
-    result = compare(*over_rated, gate_slice="promoted")
-    assert result.slice_gate.verdict == "PASS"
-    assert hypothesis(result, policy=True) == "not supported"
-
-    bias_flips = _slice_sides([(40, "MID", True, 1.0, -1.5), (40, "MID", False, 2.0, 1.0)])
-    assert hypothesis(compare(*bias_flips, gate_slice="promoted"), policy=True) == "not supported"
-
-
-def test_compare_refuses_an_unknown_slice():
-    with pytest.raises(ValueError, match="slice"):
-        compare(*_sides([2, -2], [1, -1]), gate_slice="nope")
 
 
 def _p4_lines(rows, *, p_start: float = 0.9) -> list[BacktestLine]:
@@ -1090,65 +901,28 @@ def test_compare_carries_the_variants_p4_calibration():
     assert result.p4["MID"].p4_brier == pytest.approx(0.01)
 
 
-COMMITTED_BASELINE = Path(__file__).resolve().parent.parent / "data/model/gates/baseline.json"
+COMMITTED_GATES = Path(__file__).resolve().parent.parent / "data/model/gates"
 
 
-COMMITTED_OVERRIDES = COMMITTED_BASELINE.parent / "overrides.toml"
-
-
-def _baseline_record_without(tmp_path: Path, *missing: str) -> Path:
-    """The committed baseline record, less the named config fields, beside
+def _combined_record_without(tmp_path: Path, *missing: str) -> Path:
+    """The committed combined record, less the named shipped settings, beside
     the committed user overrides."""
-    record = json.loads(COMMITTED_BASELINE.read_text(encoding="utf-8"))
+    record = json.loads((COMMITTED_GATES / "combined.json").read_text(encoding="utf-8"))
     for name in missing:
-        record["baseline_config"].pop(name, None)
-    _write_json(tmp_path / "baseline.json", record)
-    (tmp_path / "overrides.toml").write_bytes(COMMITTED_OVERRIDES.read_bytes())
+        record["shipped_config"].pop(name, None)
+    _write_json(tmp_path / "combined.json", record)
+    (tmp_path / "overrides.toml").write_bytes((COMMITTED_GATES / "overrides.toml").read_bytes())
     return tmp_path
 
 
-def test_a_baseline_recorded_before_an_off_setting_existed_reproduces_with_it_off(tmp_path):
-    from fpl.backtest import _recorded_baseline
-
-    root = _baseline_record_without(tmp_path, "saves_club_normalise")
-    assert _recorded_baseline(root) == DEFAULT_CONFIG
+def test_a_look_is_judged_against_the_model_production_runs(tmp_path):
+    assert _look_baseline(_combined_record_without(tmp_path)) == DEFAULT_CONFIG
 
 
-def test_a_record_older_than_a_setting_reads_it_as_off_once_the_code_switches_it_on(
-        tmp_path, monkeypatch):
-    from fpl import backtest, gates
-    from tests.test_ep import _switched_on
-
-    switched = _switched_on("club_half_life_matches", 5.0)
-    monkeypatch.setattr(backtest, "ModelConfig", switched)
-    monkeypatch.setattr(gates, "ModelConfig", switched)
-    root = _baseline_record_without(tmp_path, "club_half_life_matches")
-    assert backtest._recorded_baseline(root).club_half_life_matches is None
-    combined = gates.read_record(COMMITTED_BASELINE.parent, gates.COMBINED)
-    assert "club_half_life_matches" not in combined.shipped_config
-    assert gates.production_config(combined, ()).club_half_life_matches is None
+def test_a_look_reads_a_setting_older_records_do_not_name_as_off(tmp_path):
+    root = _combined_record_without(tmp_path, "saves_club_normalise")
+    assert _look_baseline(root) == DEFAULT_CONFIG
 
 
-def test_the_recorded_baseline_takes_the_user_overrides(tmp_path):
-    from fpl.backtest import _recorded_baseline
-
-    root = _baseline_record_without(tmp_path)
-    recorded = json.loads(COMMITTED_BASELINE.read_text(encoding="utf-8"))["baseline_config"]
-    assert recorded["half_life_matches"] is None
-    assert _recorded_baseline(root).half_life_matches == 3.0
-    (root / "overrides.toml").unlink()
-    assert _recorded_baseline(root) == replace(DEFAULT_CONFIG, half_life_matches=None)
-
-
-def test_with_no_baseline_record_production_is_the_baseline(tmp_path):
-    from fpl.backtest import _recorded_baseline
-
-    assert _recorded_baseline(tmp_path) == DEFAULT_CONFIG
-
-
-def test_a_baseline_lacking_a_digest_named_setting_still_refuses(tmp_path):
-    from fpl.backtest import _recorded_baseline
-
-    root = _baseline_record_without(tmp_path, "finishing_k")
-    with pytest.raises(ValueError, match="lacks finishing_k"):
-        _recorded_baseline(root)
+def test_without_a_combined_record_the_codes_own_model_is_the_baseline(tmp_path):
+    assert _look_baseline(tmp_path) == DEFAULT_CONFIG

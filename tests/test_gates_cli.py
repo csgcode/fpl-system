@@ -57,6 +57,33 @@ FAILING = _record(
     recorded_at="2026-10-21T09:00:02+00:00")
 
 
+def _reading(mean: float, upper: float) -> dict:
+    return {
+        "n": 7000, "baseline": {"n": 7000, "bias": 0.19, "mae": 1.53},
+        "variant": {"n": 7000, "bias": 0.18, "mae": 1.52},
+        "reading": {
+            "n": 7000, "level": 0.05,
+            "all_players": {"mean": mean, "se": 0.01, "upper": upper},
+            "top": {"n": 800, "mean": -0.02},
+            "control": {"mean": -0.012, "se": 0.004, "upper": -0.005},
+            "level_part": -0.003, "by_round": {"3": mean},
+            "baseline_bias": 0.19, "variant_bias": 0.18},
+        "fresh": {"n": 1400, "mean": -0.01}, "notes": [], "delta_mae": 0.002,
+        "round_deltas": {"3": 0.002}, "round_wins": [7, 16], "by_position": {},
+        "slices": {}, "p4": {}}
+
+
+RULES = {"version": "mse-1", "digest": "0123456789ab"}
+NEW_RECORD = _record(
+    "k300-gw18", ship={"blend_k": 300.0}, comparison=_reading(-0.03, -0.01), verdict="PASS",
+    recorded_at="2026-12-29T09:00:00+00:00", schema_version=3, rules=RULES, entry="k300",
+    look=18, level=0.05, attempt=1, basis="prior", scored_rounds=list(range(3, 19)),
+    fresh_rounds=[16, 17, 18])
+COMBINED_NEW = _record(
+    "combined", kind="combined", ship={}, shipped_config=asdict(DEFAULT_CONFIG), reverted=[],
+    schema_version=3, rules=RULES, look=18, entries={})
+
+
 @pytest.fixture
 def gates_root(tmp_path) -> Path:
     root = tmp_path / "gates"
@@ -71,9 +98,10 @@ def test_gates_summary_prints_report_and_status_lines(gates_root, capsys):
     lines = capsys.readouterr().out.splitlines()
     passing = lines.index("k450: PASS ship blend_k=450 — ΔMAE −0.0123 "
                           "[CI −0.020, −0.004], bias 0.18→0.17, wins 5/5")
-    assert lines[passing + 1].strip() == "shipped"
+    assert lines[passing + 1].strip() == (
+        "old rules (mae-5): passed, which switches nothing on")
     failing = next(i for i, line in enumerate(lines) if line.startswith("k300: FAIL"))
-    assert lines[failing + 1].strip() == "rejected: ΔMAE −0.0043 > −0.01 (effect)"
+    assert lines[failing + 1].strip() == "old rules (mae-5): rejected: ΔMAE −0.0043 > −0.01 (effect)"
 
 
 def test_gates_summary_adds_the_squared_error_to_records_that_hold_it(gates_root, capsys):
@@ -86,17 +114,17 @@ def test_gates_summary_adds_the_squared_error_to_records_that_hold_it(gates_root
     lines = capsys.readouterr().out.splitlines()
     failing = next(i for i, line in enumerate(lines) if line.startswith("k300: FAIL"))
     assert lines[failing + 1].strip() == (
-        "rejected: ΔMAE −0.0043 > −0.01 (effect) · squared error (not a gate rule): "
+        "old rules (mae-5): rejected: ΔMAE −0.0043 > −0.01 (effect) · squared error (not a gate rule): "
         "Δ −0.0312 [CI −0.051, −0.012]")
 
 
 def test_gates_summary_marks_a_pass_reverted_by_combined(gates_root, capsys):
-    combined = _record("combined", kind="combined", ship={}, shipped_config=asdict(DEFAULT_CONFIG),
-                       reverted=["k450"], recorded_at="2026-10-21T09:00:03+00:00")
+    (gates_root / "k300-gw18.json").write_text(json.dumps(NEW_RECORD), encoding="utf-8")
+    combined = {**COMBINED_NEW, "reverted": ["k300"]}
     (gates_root / "combined.json").write_text(json.dumps(combined), encoding="utf-8")
     assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(gates_root)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    passing = next(i for i, line in enumerate(lines) if line.startswith("k450: PASS"))
+    passing = next(i for i, line in enumerate(lines) if line.startswith("k300-gw18: PASS"))
     assert lines[passing + 1].strip().startswith("reverted")
     assert any(line.startswith("combined: ") for line in lines)
 
@@ -149,7 +177,8 @@ def test_records_follow_manifest_order_with_combined_last(tmp_path):
     ):
         (root / f"{record['name']}.json").write_text(json.dumps(record), encoding="utf-8")
     (root / gates.MANIFEST).write_text(
-        "".join(f'[[gate]]\nname = "{name}"\nkind = "model"\nargv = {argv}\n\n'
+        "".join(f'[[gate]]\nname = "{name}"\nkind = "model"\nargv = {argv}\n'
+                + ("" if name == "baseline" else 'retired = "settled"\n')
                 for name, argv in (("baseline", "[]"), ("k450", '["--set", "blend_k=450"]'),
                                    ("k300", '["--set", "blend_k=300"]'))),
         encoding="utf-8")
@@ -179,7 +208,8 @@ def test_gates_summary_shows_policy_slice_and_hypothesis(tmp_path, capsys):
     assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(root)]) == 0
     lines = capsys.readouterr().out.splitlines()
     status = lines[lines.index(next(l for l in lines if l.startswith("drop-promoted:"))) + 1]
-    assert status.strip() == "passed (a policy never ships) · slice PASS · hypothesis supported"
+    assert status.strip() == (
+        "old rules (mae-5): passed, which switches nothing on · slice PASS · hypothesis supported")
 
 
 P4_CALIBRATION = _record("p4", kind="calibration", comparison={"p4": {
@@ -203,7 +233,7 @@ def test_calibration_record_summarises_and_renders_p4_skill(tmp_path, capsys):
                         "skill +0.100 (starters n 900 Brier 0.210 v base 0.220 skill +0.0120); "
                         "DEF n 1500 Brier 0.250 v base 0.200 skill −0.250")
     assert lines[1].strip() == "calibration"
-    [row] = gates.render(gates.load_records(root)).splitlines()[2:]
+    [row] = gates.render(gates.load_records(root)).splitlines()[4:]
     assert row.startswith("| p4 | calibration |")
     assert "p4 skill MID +0.100 (starters +0.0120), DEF −0.250" in row
 
@@ -217,7 +247,7 @@ def test_calibration_record_with_no_likely_starters_says_none(tmp_path, capsys):
     assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(root)]) == 0
     assert "DEF n 1500 Brier 0.250 v base 0.200 skill −0.250 (starters none)" in (
         capsys.readouterr().out)
-    [row] = gates.render(gates.load_records(root)).splitlines()[2:]
+    [row] = gates.render(gates.load_records(root)).splitlines()[4:]
     assert "DEF −0.250 (starters none)" in row
 
 
@@ -240,7 +270,7 @@ def test_policy_headline_never_reads_as_shipping(verdict, word):
 def test_render_shows_slice_verdict_and_hypothesis():
     policy = gates.GateRecord.model_validate(_policy("PASS"))
     plain = gates.GateRecord.model_validate(PASSING)
-    [policy_row, plain_row] = gates.render([policy, plain]).splitlines()[2:]
+    [policy_row, plain_row] = gates.render([policy, plain]).splitlines()[4:]
     cells = [cell.strip() for cell in policy_row.split("|")[1:-1]]
     assert cells[gates.RENDER_HEADER.index("Verdict")] == (
         "PASS · slice PASS · hypothesis supported")
@@ -276,7 +306,7 @@ def test_persistence_record_summarises_and_renders_its_windows(tmp_path, capsys)
         "slope +0.034 [CI −0.095, +0.162] (cluster), r +0.020",
         "  no form term: clustered lower −0.095 ≤ 0 (ci)",
     ]
-    [row] = gates.render(gates.load_records(root)).splitlines()[2:]
+    [row] = gates.render(gates.load_records(root)).splitlines()[4:]
     assert row == (
         "| persistence | persistence | 3-7 | — | — | — | — | — | — | not significant | "
         "window 3: n 711, slope +0.034 [−0.095, +0.162], r +0.020; "
@@ -314,12 +344,12 @@ def _sliced_policy() -> dict:
 
 def test_summary_shows_slice_delta_ci_and_bias():
     [_, status] = gates.summary_lines([gates.GateRecord.model_validate(_sliced_policy())])
-    assert status.strip() == ("rejected: ΔMAE +0.0043 > −0.01 (effect) · "
+    assert status.strip() == ("old rules (mae-5): rejected: ΔMAE +0.0043 > −0.01 (effect) · "
                               f"{SLICE_TEXT} · hypothesis not supported")
 
 
 def test_render_shows_slice_delta_ci_and_bias():
-    [row] = gates.render([gates.GateRecord.model_validate(_sliced_policy())]).splitlines()[2:]
+    [row] = gates.render([gates.GateRecord.model_validate(_sliced_policy())]).splitlines()[4:]
     cells = [cell.strip() for cell in row.split("|")[1:-1]]
     assert cells[gates.RENDER_HEADER.index("Verdict")] == (
         f"FAIL · {SLICE_TEXT} · hypothesis not supported")
@@ -336,7 +366,7 @@ def test_an_empty_slice_shows_its_verdict_without_statistics():
 
 
 def _ship_cell(record: dict) -> str:
-    [row] = gates.render([gates.GateRecord.model_validate(record)]).splitlines()[2:]
+    [row] = gates.render([gates.GateRecord.model_validate(record)]).splitlines()[4:]
     return [cell.strip() for cell in row.split("|")[1:-1]][gates.RENDER_HEADER.index("Ship value")]
 
 
@@ -371,7 +401,7 @@ def test_write_record_archives_a_combined_record_only_when_its_content_changes(t
 def test_render_shows_a_tiny_negative_starter_skill_with_its_sign():
     record = json.loads(json.dumps(P4_CALIBRATION))
     record["comparison"]["p4"]["MID"]["starters"]["skill"] = -0.0001
-    [row] = gates.render([gates.GateRecord.model_validate(record)]).splitlines()[2:]
+    [row] = gates.render([gates.GateRecord.model_validate(record)]).splitlines()[4:]
     assert "MID +0.100 (starters −0.0001)" in row
 
 
@@ -426,12 +456,57 @@ def test_summary_shows_a_tiny_negative_starter_skill_with_its_sign(tmp_path, cap
     assert "(starters n 900 Brier 0.210 v base 0.220 skill −0.0001)" in capsys.readouterr().out
 
 
-def test_new_records_are_written_at_schema_version_2_and_version_1_still_reads():
-    assert gates.SCHEMA_VERSION == 2
+def test_new_records_name_their_rules_and_older_versions_still_read():
+    assert gates.SCHEMA_VERSION == 3
+    gates.GateRecord.model_validate(NEW_RECORD)
+    gates.GateRecord.model_validate(COMBINED_NEW)
+    for missing in ("rules", "look", "level", "attempt", "basis", "scored_rounds",
+                    "fresh_rounds"):
+        with pytest.raises(ValueError, match=missing):
+            gates.GateRecord.model_validate(
+                {k: v for k, v in NEW_RECORD.items() if k != missing})
+    with pytest.raises(ValueError, match="carries no rules"):
+        gates.GateRecord.model_validate({**NEW_RECORD, "schema_version": 2})
     gates.GateRecord.model_validate({**_record("x"), "schema_version": 2})
     gates.GateRecord.model_validate({**_record("x"), "schema_version": 1})
     with pytest.raises(ValueError, match="schema_version"):
-        gates.GateRecord.model_validate({**_record("x"), "schema_version": 3})
+        gates.GateRecord.model_validate({**_record("x"), "schema_version": 4})
+
+
+def test_a_pass_under_the_old_rules_switches_nothing_on():
+    old = _record("combined", kind="combined", ship={"blend_k": 450.0}, reverted=[],
+                  shipped_config=asdict(replace(DEFAULT_CONFIG, blend_k=450.0)))
+    with pytest.raises(ValueError, match="old rules"):
+        gates.production_config(gates.GateRecord.model_validate(old), ())
+    new = gates.GateRecord.model_validate({**COMBINED_NEW, "ship_value": {"blend_k": 450.0},
+                                           "shipped_config": old["shipped_config"]})
+    assert gates.production_config(new, ()).blend_k == 450.0
+
+
+def test_summary_words_the_verdicts_under_the_present_rules():
+    not_shown = {**NEW_RECORD, "verdict": "NOT SHOWN",
+                 "reasons": ["all players: ΔMSE −0.0300, upper bound +0.0100 not below 0"]}
+    level = {**NEW_RECORD, "kind": "level", "basis": "developed"}
+    info = {**NEW_RECORD, "kind": "info", "verdict": None}
+    lines = gates.summary_lines([gates.GateRecord.model_validate(r)
+                                 for r in (NEW_RECORD, not_shown, level, info)])
+    assert lines[0] == (
+        "k300-gw18: PASS blend_k=300 — ΔMSE −0.0300 [upper −0.0100 at 5%], top 50 −0.0200, "
+        "fresh rounds −0.0100, level control −0.0120 [upper −0.0050 at 5%], level part "
+        "−0.0030; ΔMAE +0.0020, wins 7/16 (absolute error, not judged)")
+    assert lines[1] == "  shipped"
+    assert lines[3].startswith("  not switched on, not proved either way on these rounds: ")
+    assert "PASS (level correction)" in lines[4]
+    assert lines[7] == "  for information, no verdict"
+
+
+def test_render_separates_the_present_rules_from_the_old():
+    records = [gates.GateRecord.model_validate(r) for r in (NEW_RECORD, PASSING)]
+    text = gates.render(records)
+    new, old = text.split("Not judged under the present rules.")
+    assert "Judged under the present rules (`mse-1`)" in new and "| k300-gw18 |" in new
+    assert "`mae-5`" in old and "| k450 |" in old
+    assert "k450" not in new
 
 
 def _persistence(**changes) -> dict:
@@ -558,11 +633,9 @@ def test_render_adds_a_row_per_override(gates_root, tmp_path):
     table = gates.render(gates.load_records(gates_root), overrides)
     row = table.splitlines()[-1]
     cells = [cell.strip() for cell in row.split("|")[1:-1]]
-    column = dict(zip(gates.RENDER_HEADER, cells, strict=True))
-    assert column["Kind"] == "override"
-    assert column["Ship value"] == "half_life_matches=3"
-    assert column["Verdict"] == "user override 2026-12-02"
-    assert column["Reasons"] == OVERRIDE_REASON
+    column = dict(zip(gates.OVERRIDE_HEADER, cells, strict=True))
+    assert column == {"Setting": "half_life_matches=3", "Date": "2026-12-02",
+                      "Reason": OVERRIDE_REASON}
     assert gates.render([], overrides).splitlines()[-1] == row
 
     doc = tmp_path / "ep-model.md"
@@ -570,3 +643,29 @@ def test_render_adds_a_row_per_override(gates_root, tmp_path):
     assert main(["gates", "--gw", "8", "--render", "--gates-root", str(gates_root),
                  "--doc", str(doc)]) == 0
     assert gates.block(doc.read_text(encoding="utf-8")).strip() == table
+
+
+@pytest.mark.parametrize("step", ["archive", "replace"])
+def test_an_exception_while_replacing_a_record_keeps_the_old_one(tmp_path, monkeypatch, step):
+    root = tmp_path / "gates"
+    gates.write_record(root, COMBINED_NEW, force=True)
+    before = (root / "combined.json").read_bytes()
+    changed = {**COMBINED_NEW, "look": 26}
+    real, calls = gates.os.replace, []
+
+    def stop(source, target):
+        calls.append(target)
+        if len(calls) == (1 if step == "archive" else 2):
+            raise KeyboardInterrupt
+        real(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(gates.os, "replace", stop)
+        with pytest.raises(KeyboardInterrupt):
+            gates.write_record(root, changed, force=True)
+    assert (root / "combined.json").read_bytes() == before
+    assert gates.last_look(root) == 18
+    gates.write_record(root, changed, force=True)
+    assert gates.last_look(root) == 26
+    [archived] = (root / gates.ARCHIVE_DIR).glob("combined.*.json")
+    assert archived.read_bytes() == before

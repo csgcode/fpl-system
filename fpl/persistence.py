@@ -26,10 +26,11 @@ from pathlib import Path
 from typing import Any
 
 from fpl import gates
-from fpl.backtest import GATE_Z, code_state
+from fpl.backtest import code_state
 from fpl.calibrate import CalibrationReport, PlayerLine, load_report
 
 MIN_PAIRS = 100
+CI_Z = 1.96
 RETRO_ROOT = Path("data/retro")
 EXIT_ERROR = 1
 EXIT_NOT_SIGNIFICANT = 3
@@ -158,8 +159,8 @@ def _fit(pairs: Sequence[Pair]) -> Fit:
         intercept=intercept,
         se_ols=se_ols,
         se_cluster=se_cluster,
-        ci_ols=(slope - GATE_Z * se_ols, slope + GATE_Z * se_ols),
-        ci_cluster=(slope - GATE_Z * se_cluster, slope + GATE_Z * se_cluster),
+        ci_ols=(slope - CI_Z * se_ols, slope + CI_Z * se_ols),
+        ci_cluster=(slope - CI_Z * se_cluster, slope + CI_Z * se_cluster),
         r=r,
     )
 
