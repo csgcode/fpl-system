@@ -364,7 +364,7 @@ class WriteService:
         self._api.post_lineup(plan.team_id, plan.payload)
         after = self.my_team(plan.team_id)
         problems = _lineup_mismatches(after, plan.expected, plan.chip)
-        return self._record_and_verify("set-lineup", gw, plan.team_id, plan, problems)
+        return self._record_and_verify("set-lineup", gw, plan.team_id, plan, problems, after)
 
     def plan_transfers(
         self,
@@ -429,7 +429,7 @@ class WriteService:
         if plan.chip is not None and not _chip_active(after, plan.chip):
             problems.append(f"chip {plan.chip} is not active")
         return self._record_and_verify(
-            "make-transfers", gw, plan.team_id, plan, problems
+            "make-transfers", gw, plan.team_id, plan, problems, after
         )
 
     def _website_transfers(self, gw: int, outs: Sequence[int], ins: Sequence[int]) -> str:
@@ -469,6 +469,7 @@ class WriteService:
         team_id: int,
         plan: LineupPlan | TransferPlan,
         problems: Sequence[str],
+        after: MyTeam,
     ) -> Path:
         record = {
             "command": command,
@@ -477,6 +478,9 @@ class WriteService:
             "verified": not problems,
             "problems": list(problems),
         }
+        if plan.chip is not None or any(c.status_for_entry == "active" for c in after.chips):
+            record["chips_after"] = [[c.name, c.status_for_entry] for c in after.chips]
+            record["transfers_after"] = after.transfers.model_dump(exclude={"bank", "value"})
         stamp = self._now().strftime(ARCHIVE_STAMP_FORMAT)
         path = self._executor_store.save(
             gw, f"{command}-{stamp}", record, source_url=plan.url

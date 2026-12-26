@@ -2,7 +2,8 @@
 
 Without `--refuse-active-chip` each case must print, send, refuse and record
 what tests/chip_week_writes.txt holds: one line per case with the four exit
-codes, the chip of every POST, and a digest of the whole transcript. After a
+codes, the chip of every POST, and a digest of the whole transcript, less the
+chip state that a chip week's audit record adds. After a
 wanted change to any printed text, rewrite the file with
 `python -m tests.test_chip_week_writes`.
 """
@@ -29,6 +30,9 @@ CHIPS = ("bboost", "3xc", "wildcard", "freehit")
 STATUSES = ("available", "active", "played", "unavailable", None, "weird", "absent")
 # (player 12 already bought, captain now); the plan wants 12 in and captain 13.
 SQUADS = {"nothing sent": (False, 14), "transfers in": (True, 14), "all in place": (True, 13)}
+
+
+ADDED = ("chips_after", "transfers_after")
 
 
 def cases() -> dict[str, tuple]:
@@ -86,7 +90,8 @@ def transcript(root: Path, plan: str | None, chips, squad: str, *extra: str) -> 
     records = [json.loads(path.read_text()) for path in sorted((root / "executor/gw2").glob("*.json"))]
     rows = [json.loads(line)
             for line in (root / "executor/gw2/runs.jsonl").read_text().splitlines()]
-    kept = json.dumps([posts, records, rows], sort_keys=True)
+    as_sent = [{key: record[key] for key in record if key not in ADDED} for record in records]
+    kept = json.dumps([posts, as_sent, rows], sort_keys=True)
     text = "".join(run[1] for run in runs) + kept
     text = text.replace(str(root), "<root>")
     text = re.sub(r"\d{8}T\d{6}_\d{6}Z|\d{4}-\d\d-\d\d[T ]\d\d:\d\d[:\d.]*(Z|\+00:00)?", "<at>", text)
@@ -108,6 +113,27 @@ def test_every_case_is_as_recorded(tmp_path):
         with tempfile.TemporaryDirectory(dir=tmp_path) as root:
             got = transcript(Path(root), *case)
         assert line(name, got) == want, got["text"]
+
+
+@pytest.mark.parametrize(("name", "added"), [
+    ("None | bboost=available | nothing sent", (False, False)),
+    ("None | wildcard=active | nothing sent", (True, True)),
+    ("wildcard | wildcard=available | nothing sent", (True, True)),
+    ("bboost | bboost=available | nothing sent", (False, True)),
+])
+def test_the_chip_state_is_recorded_only_when_a_chip_is_played_or_active(tmp_path, name, added):
+    """Transfers record, lineup record."""
+    records = transcript(tmp_path, *cases()[name])["records"]
+    assert [record["command"] for record in records] == ["make-transfers", "set-lineup"]
+    assert [tuple(key in record for key in ADDED) for record in records] == [
+        (kept, kept) for kept in added]
+
+
+def test_the_recorded_state_is_the_one_read_back(tmp_path):
+    case = cases()["wildcard | wildcard=available | nothing sent"]
+    transfers, _ = transcript(tmp_path, *case)["records"]
+    assert ["wildcard", "active"] in transfers["chips_after"]
+    assert transfers["transfers_after"] == {"limit": 1, "made": 1, "cost": 4, "status": "cost"}
 
 
 def settled(chips) -> bool:

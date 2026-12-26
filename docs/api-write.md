@@ -281,6 +281,10 @@ active, with devtools open on the Network tab:
   before confirming, the `chip` value sent, and later `event_transfers_cost`
   in the round's `picks` file.
 
+When a command plays a chip, or any chip is active afterwards, the audit
+record of its `--apply` keeps what `my-team` read back: `chips_after` (name and status) and
+`transfers_after` (limit, made, cost, status).
+
 A lineup POST with `chip: null` did not cancel the active wildcard in GW8 or
 the free hit in GW14 (data/executor, and `active_chip` in the later `picks`
 files).
