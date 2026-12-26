@@ -670,6 +670,7 @@ def _pair(reading: Reading, far: bool) -> str:
 # ----------------------------------------------------------- rendering
 
 LABEL = "chip-window"
+WITHOUT_FREE_HIT = f"{LABEL} if the free hit fails its gate"
 BEFORE_MOVES = "squad before any move"
 AFTER_MOVES = "squad after the plan's moves"
 OWNED = "owned squad, because the free hit squad is gone next week"
@@ -725,7 +726,7 @@ def chip_window_lines(view: ChipWindowView, blend: View, tables: Sequence[ChipTa
     for verdict in verdicts:
         yield f"{LABEL} {verdict.chip}: {verdict.text}"
     for verdict in _without_free_hit(view, verdicts):
-        yield f"{LABEL} if the free hit fails its gate, {verdict.chip}: {verdict.text}"
+        yield f"{WITHOUT_FREE_HIT}, {verdict.chip}: {verdict.text}"
     yield from _overruled(view, verdicts, tables, squad_label)
     if view.unscheduled:
         yield (f"  no gameweek yet, scored in no week: {', '.join(view.unscheduled)} "

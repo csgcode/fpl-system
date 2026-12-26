@@ -12,6 +12,7 @@ from fpl.chip_window import (
     DOUBLE_PREMIUM,
     FAR_SHRINK,
     LATER_LEAD,
+    WITHOUT_FREE_HIT,
     ChipWeek,
     ChipWindow,
     ChipWindowView,
@@ -366,6 +367,12 @@ def test_the_optimizer_spec_has_a_row_for_every_verdict(found):
              "expiring, hold — best week GW", "expiring, no week")
     head = next(h for h in heads if found.text.startswith(h))
     assert f"`{head}" in spec
+
+
+@pytest.mark.parametrize("name", ["squad-optimizer.md", "red-team-reviewer.md"])
+def test_the_specs_quote_the_label_of_the_verdicts_without_the_free_hit(name):
+    spec = " ".join((ROOT / "agents" / name).read_text(encoding="utf-8").split())
+    assert f"`{WITHOUT_FREE_HIT}, <name>:`" in spec
 
 
 def test_the_model_doc_states_the_settings_the_code_uses():
