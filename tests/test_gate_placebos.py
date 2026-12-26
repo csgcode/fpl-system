@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from fpl.gate_rules import RULES, broken_rules
+from fpl.gate_rules import RULES, broken_rules, judge
 from tests import placebos
 
 SEEDS = 200
@@ -50,3 +50,18 @@ def test_known_limit_a_real_gain_can_carry_a_wrong_change_through():
     fixed before the look, is the defence. Should a new version of the rules
     catch it, move it into the wrong changes."""
     assert _broken(placebos.low_start_with_defcon_cut()) == ()
+
+
+def test_known_limit_a_flat_rise_for_a_range_of_predictions_can_pass():
+    """It corrects an average and knows nothing about any player. The level
+    control removes one straight line, so it cannot see it."""
+    raised = [b + 0.1 * (0.5 < b < 2) for b in placebos.panel().baseline]
+    assert _broken(raised) == ()
+
+
+@pytest.mark.parametrize("name", ["+0.19 where the prediction is under 2",
+                                  "x1.15 where the prediction is under 2.5"])
+def test_known_limit_a_wrong_change_can_read_not_shown(name):
+    judgment = judge(placebos.panel(), placebos.WRONG[name](), kind="model", level=RULES.level,
+                     scored_rounds=tuple(range(3, 16)), fresh_rounds=(13, 14, 15))
+    assert judgment.verdict == "NOT SHOWN"

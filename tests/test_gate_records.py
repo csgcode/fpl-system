@@ -4,6 +4,7 @@ docs/ep-model.md is the one the records render."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -70,12 +71,16 @@ def test_every_live_manifest_entry_parses_against_the_production_model():
 def test_the_next_look_can_judge_the_committed_manifest():
     """Decided from the entries and the records alone; no result is read."""
     from fpl import gate_protocol, gate_rules
+    from fpl.backtest import _entry_variant, _look_baseline
 
     look = gate_rules.next_look(gates.last_look(GATES_ROOT))
     if look is None:
         return
-    judged, _ = gate_protocol.due(gates.load_manifest(GATES_ROOT / gates.MANIFEST),
-                                  GATES_ROOT, look)
+    entries = gates.load_manifest(GATES_ROOT / gates.MANIFEST)
+    baseline = _look_baseline(GATES_ROOT)
+    judged, _ = gate_protocol.due(
+        entries, GATES_ROOT, look, baseline=asdict(baseline),
+        settings={e.name: _entry_variant(e, baseline).fixed for e in entries if e.is_candidate})
     assert len(judged) <= gate_rules.RULES.max_candidates
 
 

@@ -51,6 +51,9 @@ from fpl.ep import (
     load_inputs,
     prior_minutes,
 )
+from fpl.gate_protocol import Due, Terms
+from fpl.gate_rules import Panel, Reading
+from fpl.gates import GateRecord, ManifestEntry, signed, value_text
 from fpl.models import (
     PLAYING_POSITIONS,
     Bootstrap,
@@ -62,9 +65,6 @@ from fpl.models import (
 from fpl.season_store import History, add_history_arguments
 from fpl.service import load_cached_bootstrap
 from fpl.state import MAX_GW, MIN_GW
-from fpl.gate_protocol import Due, Terms
-from fpl.gate_rules import Panel, Reading
-from fpl.gates import GateRecord, ManifestEntry, signed, value_text
 from fpl.store import SnapshotStore, live_final
 
 POSITIONS = (Position.GKP, Position.DEF, Position.MID, Position.FWD)
@@ -99,6 +99,7 @@ class RoundData:
     history_from: HistorySource
     warnings: tuple[str, ...] = ()
     rating_inputs: fixture_ratings.RatingInputs | None = None
+    undecided: str | None = None
 
 
 def load_round(
@@ -150,16 +151,16 @@ def load_round(
     live, final_basis = _load_final_actuals(actuals_root, gw) if outcomes else (None, None)
 
     warnings: list[str] = []
-    commit = None
+    commit, undecided = None, f"gw{gw} inputs were not checked against a decision commit"
     if drift_check:
-        commit = _check_drift(data_root, analysis_root,
-                              decisions_root or analysis_root.parent / "decisions", gw, warnings,
-                              with_priors=rerate)
+        commit, undecided = _check_drift(
+            data_root, analysis_root, decisions_root or analysis_root.parent / "decisions", gw,
+            warnings, with_priors=rerate)
     return RoundData(gw=gw, commit=commit, deadline=deadline, bootstrap=bootstrap,
                      summaries=summaries, fixtures=fixtures, inputs=inputs, live=live,
                      promoted=promoted, final_basis=final_basis,
                      history_from=history.source, warnings=tuple(warnings),
-                     rating_inputs=rating_inputs)
+                     rating_inputs=rating_inputs, undecided=undecided)
 
 
 def _load_rating_inputs(store: SnapshotStore, gw: int, priors_path: Path, analysis_root: Path,
@@ -648,13 +649,19 @@ def _load_final_actuals(actuals_root: Path, gw: int) -> tuple[EventLive, str]:
 
 
 def _check_drift(data_root: Path, analysis_root: Path, decisions_root: Path, gw: int,
-                 warnings: list[str], *, with_priors: bool = False) -> str | None:
+                 warnings: list[str], *,
+                 with_priors: bool = False) -> tuple[str | None, str | None]:
+    """The round's decision commit, and why its inputs cannot be vouched for
+    against it (None when they can): a round no look has released is scored
+    only on inputs known to be the decided ones. Raises ValueError when a
+    file differs from the commit."""
     try:
         repo = repo_root(analysis_root.resolve())
     except ValueError:
-        warnings.append(f"{analysis_root} is not inside a git repository — "
-                        f"gw{gw} inputs not checked for drift from the decision commit")
-        return None
+        why = (f"{analysis_root} is not inside a git repository — "
+               f"gw{gw} inputs not checked for drift from the decision commit")
+        warnings.append(why)
+        return None, why
     decisions = _relative(decisions_root, repo)
     if decisions is None:
         raise ValueError(f"{decisions_root} is outside the repository {repo}, so gw{gw} inputs "
@@ -662,8 +669,9 @@ def _check_drift(data_root: Path, analysis_root: Path, decisions_root: Path, gw:
                          f"--no-drift-check to score the files on disk")
     sha = decision_commit(repo, gw, decisions)
     if sha is None:
-        warnings.append(f"gw{gw} has no decision commit — inputs not checked for drift")
-        return None
+        why = f"gw{gw} has no decision commit — inputs not checked for drift"
+        warnings.append(why)
+        return None, why
     raw = _relative(data_root / f"gw{gw}", repo)
     analysis = _relative(analysis_root / f"gw{gw}", repo)
     paths = [f"{analysis}/inputs-*.json", f"{analysis}/{fixture_ratings.JSON_FILENAME}"]
@@ -680,7 +688,21 @@ def _check_drift(data_root: Path, analysis_root: Path, decisions_root: Path, gw:
         raise ValueError(f"gw{gw} inputs differ from decision commit {sha[:12]}: "
                          + ", ".join(changed)
                          + " — restore them, or pass --no-drift-check to score the files on disk")
-    return sha
+    return sha, _missing_from(repo, sha, gw, analysis, raw)
+
+
+def _missing_from(repo: Path, sha: str, gw: int, analysis: str, raw: str | None) -> str | None:
+    """Names the inputs the decision commit does not hold: git reports no
+    difference for a file it has never seen."""
+    if raw is None:
+        return f"gw{gw}'s raw snapshots are outside the repository, so not in its decision commit"
+    needed = [*(f"{analysis}/inputs-{pos.name}.json" for pos in POSITIONS),
+              f"{analysis}/{fixture_ratings.JSON_FILENAME}", f"{raw}/bootstrap.json",
+              f"{raw}/fixtures.json"]
+    held = set(_git(repo, "ls-tree", "--name-only", sha, "--", *needed).splitlines())
+    missing = [name for name in needed if name not in held]
+    return (f"decision commit {sha[:12]} of gw{gw} does not hold {', '.join(missing)}"
+            if missing else None)
 
 
 def _relative(path: Path, repo: Path) -> str | None:
@@ -840,26 +862,29 @@ def register(add: Callable[..., argparse.ArgumentParser]) -> None:
 def run(data_root: Path, args: argparse.Namespace) -> int:
     rounds = parse_rounds(args.rounds, args.gw)
     _check_record_args(args)
-    last_look = gates.last_look(args.gates_root)
+    roots = _guard_roots(data_root, args.gates_root)
     if args.record_all:
-        look = gate_protocol.look_for(rounds, last_look)
+        _check_look_root(roots, args)
+        look = gate_protocol.look_for(rounds, gates.last_look(args.gates_root))
         entries = gates.load_manifest(args.manifest)
-        judged, notes = gate_protocol.due(entries, args.gates_root, look)
         baseline = _look_baseline(args.gates_root)
-        specs = [_entry_variant(entry, baseline) for entry in entries
-                 if entry.retired is None]
+        specs = {entry.name: _entry_variant(entry, baseline) for entry in entries
+                 if entry.retired is None}
+        judged, notes = gate_protocol.due(
+            entries, args.gates_root, look, baseline=asdict(baseline),
+            settings={name: spec.fixed for name, spec in specs.items()})
         saved = [load_fixtures(args.analysis_root / f"gw{r}" / fixture_ratings.JSON_FILENAME)
                  for r in rounds]
         rerate = _needs_rerating(saved, baseline)
-        load_ratings = rerate or any(spec.rerate for spec in specs)
-        _check_existing(args.gates_root, entries, look)
+        load_ratings = rerate or any(spec.rerate for spec in specs.values())
     else:
         baseline = DEFAULT_CONFIG
         load_ratings = rerate = args.rerate_fixtures
         fixed = _parse_sets(args.set, baseline)
         sweep = parse_sweep(args.sweep, baseline)
         _check_variant(fixed, sweep, args.cv, inputs_policy=args.inputs_policy, rerate=rerate)
-        withheld = _withheld(args, rounds, last_look, fixed.keys() | sweep.keys(), baseline)
+        withheld = _withheld(data_root, args, rounds, roots, fixed.keys() | sweep.keys(),
+                             baseline)
         if withheld is not None:
             return _run_unscored(data_root, args, rounds, fixed, sweep, withheld)
 
@@ -869,6 +894,8 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
                        actuals_root=data_root, gw=r, decisions_root=args.decisions_root,
                        drift_check=drift_check, history=history, rerate=load_ratings)
             for r in rounds]
+    if args.record_all and (undecided := [d.undecided for d in data if d.undecided]):
+        raise ValueError("a look judges the decided inputs only: " + "; ".join(undecided))
     scorer = _Scorer(data)
     baseline_lines = scorer.lines(baseline, rerate=rerate)
     checks = round_checks(baseline_lines, rounds, retro_root=args.retro_root,
@@ -905,47 +932,100 @@ def _emit(args: argparse.Namespace, document: Mapping[str, Any], table: Sequence
             print(f"wrote {args.out}")
 
 
-def _withheld(args: argparse.Namespace, rounds: Sequence[int], last_look: int | None,
-              settings: Set[str], baseline: ModelConfig) -> str | None:
+def _guard_roots(data_root: Path, gates_root: Path) -> list[Path]:
+    """The gate folders that decide what may be seen: the one given and the
+    data's own, so that naming another folder never opens a round or a
+    candidate's setting."""
+    own = data_root.parent / "model" / "gates"
+    roots = [gates_root]
+    if own.is_dir() and own.resolve() != gates_root.resolve():
+        roots.append(own)
+    return roots
+
+
+def _check_look_root(roots: Sequence[Path], args: argparse.Namespace) -> None:
+    if len(roots) > 1:
+        raise ValueError(f"the looks at this data are recorded under {roots[1]}, not "
+                         f"{args.gates_root}")
+    own = args.gates_root / gates.MANIFEST
+    if args.manifest.resolve() != own.resolve():
+        raise ValueError(f"a look judges {own}, not {args.manifest}")
+
+
+def _withheld(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
+              roots: Sequence[Path], settings: Set[str], baseline: ModelConfig) -> str | None:
     """Why this run may not see results, or None when it may. The unchanged
-    model may always: that is the weekly calibration. Fixtures rated again
-    and files that differ from the decided ones count as changes, since both
-    change what is scored."""
-    if not (settings or args.inputs_policy != "keep" or args.rerate_fixtures
-            or args.no_drift_check):
-        return None
-    if closed := gate_protocol.unspent(rounds, last_look):
-        look = gate_rules.next_look(last_look)
-        until = f"until the look after round {look}" if look else "this season"
-        return f"round(s) {', '.join(map(str, closed))} are not released {until}"
-    manifest = args.gates_root / gates.MANIFEST
-    if not settings or not manifest.is_file():
-        return None
-    entries = gates.load_manifest(manifest)
-    own = {entry.name: _entry_variant(entry, baseline).fixed.keys() for entry in entries
-           if entry.is_candidate}
-    blind = gate_protocol.blind_settings(entries, args.gates_root, own)
-    waiting = sorted(f"{setting} (candidate {blind[setting]})"
-                     for setting in settings & blind.keys())
-    return f"{', '.join(waiting)} awaits its first verdict" if waiting else None
+    model on the decided inputs always may: that is the weekly calibration.
+    Fixtures rated again and files that differ from the decided ones count as
+    changes, since both change what is scored."""
+    for root in roots:
+        last_look = gates.last_look(root)
+        if closed := gate_protocol.unspent(rounds, last_look):
+            changed = (settings or args.inputs_policy != "keep" or args.rerate_fixtures
+                       or args.no_drift_check)
+            look = gate_rules.next_look(last_look)
+            until = f"until the look after round {look}" if look else "this season"
+            released = f"round(s) {', '.join(map(str, closed))} are not released {until}"
+            if changed:
+                return released
+            if baseline != _look_baseline(root):
+                return (f"{released}, and the code's model is not the one the records in {root} "
+                        "say production runs")
+            if why := _undecided(data_root, args, closed):
+                return f"{released}, and the inputs may not be the decided ones: {why}"
+        if settings and (waiting := _waiting(root, last_look, settings, baseline)):
+            return f"{waiting} awaits its first verdict"
+    return None
+
+
+def _undecided(data_root: Path, args: argparse.Namespace, rounds: Sequence[int]) -> str | None:
+    for gw in rounds:
+        _, why = _check_drift(data_root, args.analysis_root, args.decisions_root, gw, [])
+        if why:
+            return why
+    return None
+
+
+def _waiting(root: Path, last_look: int | None, settings: Set[str],
+             baseline: ModelConfig) -> str:
+    manifest = root / gates.MANIFEST
+    entries = [*(gates.load_manifest(manifest) if manifest.is_file() else []),
+               *gate_protocol.waiting_entries(root, last_look)]
+    own = [_entry_variant(entry, baseline).fixed.keys() if entry.is_candidate else ()
+           for entry in entries]
+    blind: dict[str, str] = {}
+    for entry, keys in zip(entries, own):
+        blind.update(gate_protocol.blind_settings([entry], root, {entry.name: keys}))
+    return ", ".join(sorted(f"{setting} (candidate {blind[setting]})"
+                            for setting in settings & blind.keys()))
 
 
 def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[int],
                   fixed: dict[str, ConfigValue], sweep: dict[str, list[ConfigValue]],
                   why: str) -> int:
-    """The check allowed at any time: that the variant runs, and how much it
-    changes the predictions. The rounds' results are never loaded."""
+    """The check allowed at any time: whether each round would load for a
+    look, that the variant runs, and how much it changes the predictions. The
+    rounds' results are never loaded. Exit 1 when a round does not load."""
     if args.cv:
         raise ValueError(f"--cv picks a value by results, but {why}")
     if args.max_ledger_n_gap is not None:
         raise ValueError(f"--max-ledger-n-gap compares scored lines, but {why}")
     rerate = args.rerate_fixtures
     history = History.from_args(data_root, args)
-    data = [load_round(data_root=data_root, analysis_root=args.analysis_root,
-                       actuals_root=data_root, gw=r, decisions_root=args.decisions_root,
-                       drift_check=not args.no_drift_check, history=history, rerate=rerate,
-                       outcomes=False)
-            for r in rounds]
+    data, readiness = [], {}
+    for r in rounds:
+        try:
+            loaded = load_round(data_root=data_root, analysis_root=args.analysis_root,
+                                actuals_root=data_root, gw=r, decisions_root=args.decisions_root,
+                                drift_check=not args.no_drift_check, history=history,
+                                rerate=rerate, outcomes=False)
+        except (ValueError, OSError) as exc:
+            readiness[r] = f"does not load: {exc}"
+            continue
+        data.append(loaded)
+        readiness[r] = ((f"loads, but a look would refuse it: {loaded.undecided}"
+                         if loaded.undecided else "loads")
+                        + f"; results {_results_state(data_root, r)}")
     warnings: list[str] = []
 
     def predicted(config: ModelConfig, policy: str = "keep") -> dict[tuple[int, int], float]:
@@ -955,6 +1035,14 @@ def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[in
             warnings.extend(w for w in made.warnings if w not in warnings)
             out.update({(d.gw, p.id): p.predicted for p in made.predictions})
         return out
+
+    head = [_header(list(rounds), not args.no_drift_check, rerate), f"no results read: {why}",
+            *(f"round {r}: {state}" for r, state in readiness.items())]
+    document = {"gw": args.gw, "rounds": list(rounds), "results_read": False, "why": why,
+                "readiness": {str(r): state for r, state in readiness.items()}}
+    if len(data) < len(rounds):
+        _emit(args, document, head)
+        return 1
 
     base = predicted(DEFAULT_CONFIG)
     top = _top_keys(base)
@@ -974,16 +1062,22 @@ def _run_unscored(data_root: Path, args: argparse.Namespace, rounds: Sequence[in
             "mean_change": sum(moved.values()) / len(moved),
             "mean_absolute_change": sum(map(abs, moved.values())) / len(moved),
         })
-    _emit(args, {"gw": args.gw, "rounds": list(rounds), "results_read": False, "why": why,
-                 "changes": changes, "warnings": warnings},
-          [_header(list(rounds), not args.no_drift_check, rerate),
-           f"no results read: {why}",
+    _emit(args, {**document, "changes": changes, "warnings": warnings},
+          [*head,
            *(f"{c['label']}: changes {c['lines_changed']} of {c['lines']} predictions, "
              f"{c['top_lines_changed']} of {c['top_lines']} in the top "
              f"{gate_rules.RULES.top_n} · mean change {signed(c['mean_change'], 4)} · mean "
              f"absolute change {c['mean_absolute_change']:.4f}" for c in changes)])
     _print_warnings(warnings)
     return 0
+
+
+def _results_state(data_root: Path, gw: int) -> str:
+    """Whether the round's results are there and final, by the snapshot's
+    sidecar and the kept bootstraps; the snapshot itself is not opened."""
+    if not SnapshotStore(data_root).path(gw + 1, f"event-live-e{gw}").is_file():
+        return "not saved yet"
+    return "final" if live_final(data_root, gw + 1, gw) else "not final yet"
 
 
 def _top_keys(predictions: Mapping[tuple[int, int], float]) -> set[tuple[int, int]]:
@@ -1032,21 +1126,29 @@ def _check_variant(fixed: Mapping[str, ConfigValue], sweep: Mapping[str, list[Co
                          "--sweep")
 
 
-def _check_existing(root: Path, entries: Sequence[ManifestEntry], look: int) -> None:
-    """A run of this look that stopped halfway goes on from its records,
-    which must be of the same entries under the same rules."""
-    for entry in entries:
-        record = gates.read_record(root, gates.look_name(entry.name, look))
-        if record is None:
-            continue
-        path = gates.record_path(root, record.name)
-        if record.rules != gate_rules.identity():
-            raise ValueError(f"{path} was judged under other rules than "
-                             f"{gate_rules.RULES.version} ({gate_rules.digest()})")
-        if (record.kind, tuple(record.argv)) != (entry.kind, tuple(entry.argv)):
-            raise ValueError(f"{path} was recorded as {record.kind} {list(record.argv)} but the "
-                             f"manifest entry is {entry.kind} {list(entry.argv)}; a changed "
-                             "value is a new candidate and needs a new name")
+# The code a verdict depends on: the predictions, the history and ratings they
+# read, and the gate.
+_VERDICT_CODE = ("ep.py", "fixture_ratings.py", "season_store.py", "consistency.py", "calibrate.py",
+                 "models.py", "kickoffs.py", "gate_rules.py", "gate_protocol.py", "gates.py",
+                 "backtest.py")
+
+
+def _open_look(entries: Sequence[ManifestEntry], judged: Sequence[Due], base: ModelConfig,
+               look: int, context: _RecordContext) -> None:
+    """Fixes everything this look's verdicts depend on, before the first."""
+    package = Path(__file__).resolve().parent
+    document = gate_protocol.opening(
+        entries, judged, look,
+        baseline_config=asdict(base),
+        overrides=[o.model_dump(mode="json")
+                   for o in gates.load_overrides(context.args.gates_root)],
+        code={name: hashlib.sha256((package / name).read_bytes()).hexdigest()
+              for name in _VERDICT_CODE},
+        history_from=context.args.history_from,
+        decision_commits={str(d.gw): d.commit for d in context.data},
+        results={r: actual["sha256"] for r, actual in _actuals_document(context).items()})
+    if gate_protocol.open_look(context.args.gates_root, document):
+        print(f"the look after round {look} goes on from where it stopped")
 
 
 def _look_baseline(root: Path) -> ModelConfig:
@@ -1111,6 +1213,7 @@ def _record_all(scorer: _Scorer, entries: Sequence[ManifestEntry], judged: Seque
     look's number closes the look. A comparison re-rates the fixtures when
     its entry asks for it or the saved files were rated at another club
     half-life than either config's."""
+    _open_look(entries, judged, base, look, context)
     root = context.args.gates_root
     saved = [d.fixtures for d in context.data]
     by_name = {d.entry.name: d for d in judged}
@@ -1210,13 +1313,6 @@ def _combined_record(context: _RecordContext, baseline: Scored,
 def _record_base(context: _RecordContext, name: str, kind: str, argv: Sequence[str],
                  baseline: Scored, rerated: bool, look: int) -> dict[str, Any]:
     args = context.args
-    store = SnapshotStore(context.data_root)
-    actuals = {}
-    for d in context.data:
-        path = store.path(d.gw + 1, f"event-live-e{d.gw}")
-        actuals[str(d.gw)] = {"path": str(path),
-                              "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                              "basis": d.final_basis}
     return {
         "schema_version": gates.SCHEMA_VERSION,
         "rules": gate_rules.identity(),
@@ -1233,7 +1329,7 @@ def _record_base(context: _RecordContext, name: str, kind: str, argv: Sequence[s
             "drift_check": not args.no_drift_check,
             "history_from": args.history_from,
             "fixtures": "re-rated" if rerated else "saved",
-            "actuals": actuals,
+            "actuals": _actuals_document(context),
         },
         "decision_commits": {str(d.gw): d.commit for d in context.data},
         "code": code_state(),
@@ -1242,6 +1338,17 @@ def _record_base(context: _RecordContext, name: str, kind: str, argv: Sequence[s
         "round_checks": _checks_document(context.checks),
         "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def _actuals_document(context: _RecordContext) -> dict[str, dict[str, Any]]:
+    store = SnapshotStore(context.data_root)
+    out = {}
+    for d in context.data:
+        path = store.path(d.gw + 1, f"event-live-e{d.gw}")
+        out[str(d.gw)] = {"path": str(path),
+                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                          "basis": d.final_basis}
+    return out
 
 
 def code_state() -> dict[str, Any]:

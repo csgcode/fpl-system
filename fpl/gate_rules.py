@@ -269,7 +269,8 @@ def _bound(stat: Stat) -> str:
 def judge(panel: Panel, variant: Sequence[float], *, kind: str, level: float,
           scored_rounds: Sequence[int], fresh_rounds: Sequence[int]) -> Judgment:
     """The verdict on one candidate. PASS: every rule holds. NOT SHOWN: every
-    estimate favours the change and only an interval fails. FAIL: the rest."""
+    estimate favours the change and only an interval fails, which a harmful
+    change can do too. FAIL: the rest."""
     scored, fresh = tuple(scored_rounds), tuple(fresh_rounds)
     if sorted(set(panel.rounds)) != sorted(scored):
         raise ValueError(f"the lines cover rounds {sorted(set(panel.rounds))}, "
@@ -303,7 +304,8 @@ def _notes(reading: Reading, verdict: str) -> tuple[str, ...]:
         notes.append(f"bias moves away from 0: {_number(reading.baseline_bias)} → "
                      f"{_number(reading.variant_bias)}")
     if verdict == NOT_SHOWN:
-        notes.append("not shown means not proved on these rounds, not that the change is no good")
+        notes.append("not proved either way on these rounds: neither that the change helps nor "
+                     "that it does no harm")
     return tuple(notes)
 
 

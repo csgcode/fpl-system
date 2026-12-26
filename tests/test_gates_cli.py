@@ -495,7 +495,7 @@ def test_summary_words_the_verdicts_under_the_present_rules():
         "fresh rounds −0.0100, level control −0.0120 [upper −0.0050 at 5%], level part "
         "−0.0030; ΔMAE +0.0020, wins 7/16 (absolute error, not judged)")
     assert lines[1] == "  shipped"
-    assert lines[3].startswith("  not switched on, not proved on these rounds: ")
+    assert lines[3].startswith("  not switched on, not proved either way on these rounds: ")
     assert "PASS (level correction)" in lines[4]
     assert lines[7] == "  for information, no verdict"
 
@@ -643,3 +643,29 @@ def test_render_adds_a_row_per_override(gates_root, tmp_path):
     assert main(["gates", "--gw", "8", "--render", "--gates-root", str(gates_root),
                  "--doc", str(doc)]) == 0
     assert gates.block(doc.read_text(encoding="utf-8")).strip() == table
+
+
+@pytest.mark.parametrize("step", ["archive", "replace"])
+def test_an_exception_while_replacing_a_record_keeps_the_old_one(tmp_path, monkeypatch, step):
+    root = tmp_path / "gates"
+    gates.write_record(root, COMBINED_NEW, force=True)
+    before = (root / "combined.json").read_bytes()
+    changed = {**COMBINED_NEW, "look": 26}
+    real, calls = gates.os.replace, []
+
+    def stop(source, target):
+        calls.append(target)
+        if len(calls) == (1 if step == "archive" else 2):
+            raise KeyboardInterrupt
+        real(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(gates.os, "replace", stop)
+        with pytest.raises(KeyboardInterrupt):
+            gates.write_record(root, changed, force=True)
+    assert (root / "combined.json").read_bytes() == before
+    assert gates.last_look(root) == 18
+    gates.write_record(root, changed, force=True)
+    assert gates.last_look(root) == 26
+    [archived] = (root / gates.ARCHIVE_DIR).glob("combined.*.json")
+    assert archived.read_bytes() == before

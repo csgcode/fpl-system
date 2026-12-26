@@ -196,4 +196,4 @@ def test_the_frozen_rules_are_pinned():
     """A changed rule, threshold, slice or formula is a new version: give it a
     new name in fpl/gate_rules.py, then pin that version's digest here. Records
     made under the old version keep the old name."""
-    assert (RULES.version, gate_rules.digest()) == ("mse-1", "558013d0a741")
+    assert (RULES.version, gate_rules.digest()) == ("mse-1", "45d662bce3e9")

@@ -1113,7 +1113,15 @@ files already on disk: no network, no credentials.
 A change is judged by the gate: fixed rules (`fpl/gate_rules.py`, version
 `mse-1`) applied on fixed dates (`fpl/gate_protocol.py`). A change to a rule,
 a threshold or a formula needs a new version name; a test pins the version
-and a digest of the code.
+and a digest.
+
+The digest covers the thresholds and the code of `fpl/gate_rules.py`, its
+printed notes included and its comments left out. It does not cover the code
+that applies the rules: which lines are compared and how they are grouped,
+which level and rounds a candidate gets, and which verdict switches a setting
+on. Tests hold that code instead (`tests/test_gate_protocol.py`,
+`tests/test_backtest_look.py`), and each look keeps the hash of every file its
+verdicts depend on.
 
 ### The rules
 
@@ -1140,15 +1148,16 @@ variant is better. ΔMSE is the mean of d.
   V = V_round × M/(M−1) + V_club × C/(C−1) − V_(round and club), and never
   less than the round part alone. t has min(M, C) − 1 degrees of freedom.
 - "Moved to the variant's own average and spread" is the straight line in b
-  that fits v best. It stops a change that only predicts higher, or only
-  spreads its predictions differently, from passing as new knowledge.
+  that fits v best. It stops a change that moves or spreads every prediction
+  in the same way from passing as new knowledge. It does not stop a change
+  that moves only some of them (see What the gate cannot do).
 - "Below 0" means below −1e-9 and "not above 0" means at most 1e-12, so
   rounding error decides nothing. The unchanged model fails.
 
 | Verdict | Meaning |
 |---|---|
 | `PASS` | every rule holds; the setting is switched on |
-| `NOT SHOWN` | every estimate favours the change, but an upper bound does not clear 0: not proved on these rounds, which is not the same as no good |
+| `NOT SHOWN` | every estimate favours the change, but an upper bound does not clear 0. Nothing is proved either way: the change may help, and it may do harm |
 | `FAIL` | at least one estimate goes against the change |
 
 Printed but never judged: ΔMAE and the rounds won on it, ΔMSE by position and
@@ -1162,7 +1171,18 @@ error, says `small`.
 There are three looks: after rounds 18, 26 and 34 are data-checked. A look is
 one run of `--record-all`. It judges the candidates in the manifest over
 rounds 3 up to the look's round and writes each record once. It cannot be run
-earlier, on other rounds, or twice.
+earlier, on other rounds, or twice. It judges the manifest beside its records,
+and only rounds whose inputs are known to be the decided ones: it refuses a
+round outside git, with no decision commit, or with files that commit does not
+hold.
+
+Before its first verdict a look writes `data/model/gates/looks/gw<round>.json`:
+the manifest entries, the level and rounds of each verdict, the current model
+and the overrides, and hashes of the code and of the results. A look that was
+stopped has already shown results, so it goes on only while all of this is
+unchanged, and otherwise names what changed. A stopped look is not a look
+taken: its rounds stay closed and its candidates still wait. If a fault in the
+code itself stops a look, only the user can decide to open it again.
 
 Rounds up to the last look are spent: anyone may use their results to develop
 a change. Before the first look, rounds up to 15 are spent. Later rounds are
@@ -1172,9 +1192,12 @@ predictions change, and by how much. `--set`, `--sweep`, `--inputs-policy`,
 `--rerate-fixtures` and `--no-drift-check` all count as changes. The same
 holds, on every round, for the setting of a `prior` or `grid` candidate that
 waits for its first verdict, so that its value cannot be adjusted to what was
-seen. The current model itself may be scored on any round. `fpl calibrate`,
-`conditions` and `persistence` read its recorded predictions and are not
-affected.
+seen. The current model itself may be scored on any round, but on a closed
+round only when it is the model the records say production runs and the inputs
+are known to be the decided ones; otherwise no results are printed. The
+records under `data/model/gates/` count even when `--gates-root` names another
+folder. `fpl calibrate`, `conditions` and `persistence` read recorded
+predictions and are not affected.
 
 A candidate is a manifest entry: settings at fixed values, usually one
 setting. Its `basis` says how the value was chosen:
@@ -1193,7 +1216,11 @@ setting. Its `basis` says how the value was chosen:
 - A look judges at most four candidates.
 - An entry must not change after a look has judged it, and an entry added
   after a look cannot claim the rounds that look released. The run refuses
-  both. A new value is a new candidate with a new name.
+  both. A new value is a new candidate with a new name. The same value under a
+  new name is refused, so a new name never gives back a level already used.
+- A candidate counts as switched on when the current model has its settings,
+  not because it once passed. One that passed but was dropped from the
+  combination is judged again like any other.
 - A sweep gets no verdict. The value it suggests can enter as `grid`.
 
 The run cannot check whether the stated `basis` is true. The person who adds
@@ -1216,21 +1243,53 @@ the entry answers for that.
   everyone outside the top 50, which fails alone, it still passes. No rule on
   squared error can see this. The protection is one setting per candidate,
   with its value fixed before the look.
+- **A flat rise for some players can pass.** The level control removes one
+  straight line, so it sees only a change made to every prediction alike. On
+  rounds 3–15, adding 0.1 or 0.2 points to every forward passes all the rules,
+  and so does adding 0.1 or 0.2 to every prediction between 0.5 and 2. The
+  current model predicts these players too low on average, so the gain is
+  real, but it corrects an average and holds no knowledge of any player. When
+  a candidate mostly raises one position or one range, the user hears so
+  before it is switched on.
+- **`NOT SHOWN` does not mean harmless.** Two of the deliberately wrong changes
+  in the tests read `NOT SHOWN`, not `FAIL`: adding 0.19 to every prediction
+  under 2, and raising every prediction under 2.5 by 15%.
 - **The level control is blunt.** Adding 0.4 instead of 0.2 to those same
   players lowers the squared error more, but fails the level control. When a
   candidate fails on that rule alone, both figures go to the user.
 - **It covers only this command.** A changed model whose predictions are
   written with `ep --out` and scored by hand, or by `calibrate` on another
   analysis folder, is not stopped. Doing that on closed rounds spoils them.
+- **It cannot tell that the model's code was edited.** A changed constant in
+  `DEFAULT_CONFIG` is noticed, but a changed formula in `fpl/ep.py` is scored
+  as the current model. Every new formula goes behind a `ModelConfig` field
+  that is off by default. Code changed between the start and the end of a
+  stopped look is noticed.
+- **It guards against mistakes, not intent.** Whoever deletes or edits the
+  records can open any round. The records are in git, so it shows.
 
 The tests hold the evidence. `tests/test_gate_placebos.py` applies
 deliberately wrong changes to the predictions of rounds 3–15 and expects each
-to fail. `uv run pytest -m slow tests/test_gate_false_pass.py -s` measures how
+to break at least one rule. `uv run pytest -m slow tests/test_gate_false_pass.py -s` measures how
 often an equally wrong change passes the interval, in about half a minute.
 
 ### Running a look
 
-Do this once the look's last round is data-checked and the collector has saved
+First check that every round loads, in time to find a missing file. Do this
+before the look's last round is played, and again before the look itself:
+
+```
+uv run python -m fpl backtest --gw 18 --rounds 3-17 --rerate-fixtures
+uv run python -m fpl backtest --gw 19 --rounds 3-18 --rerate-fixtures
+```
+
+While a round in the list is closed, this opens no results. It prints one line
+a round: whether its inputs match the decision commit and its players have
+their history, and whether its results are saved and final. It exits 1 when a
+round does not load. `--rerate-fixtures` belongs in it because the first look
+needs it too.
+
+Run the look once the look's last round is data-checked and the collector has saved
 its event-live snapshot. For the first look:
 
 ```
@@ -1253,7 +1312,8 @@ For the second, `--gw 27 --rounds 3-26`; for the third, `--gw 35 --rounds
    two gameweek cycles.
 
 A run that stops halfway goes on from the records it wrote when it is started
-again. `combined.json` is written last and closes the look.
+again with nothing changed. `combined.json` is written last and closes the
+look. Commit `looks/` with the records.
 
 ### Candidates for the first look
 

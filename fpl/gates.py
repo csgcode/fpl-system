@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -277,7 +278,7 @@ def _load(path: Path) -> GateRecord:
 def write_record(root: Path, record: Mapping[str, Any], *, force: bool,
                  archive_unchanged: bool = True,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> Path:
-    """Writes the record once. With `force`, an existing record moves to
+    """Writes the record once. With `force`, an existing record is copied to
     archive/<name>.<UTC stamp>.json first — unless `archive_unchanged` is
     False and the two differ only in `code`, `recorded_at` and the file
     paths under `data`, when the old one is simply replaced."""
@@ -288,13 +289,33 @@ def write_record(root: Path, record: Mapping[str, Any], *, force: bool,
             raise ValueError(f"{path} exists — gate records are written once; "
                              "pass --force to archive it and record again")
         if archive_unchanged or _content(_load(path)) != _content(parsed):
-            archive = root / ARCHIVE_DIR
-            archive.mkdir(parents=True, exist_ok=True)
-            path.rename(archive / f"{parsed.name}.{now().strftime(ARCHIVE_STAMP_FORMAT)}.json")
-    root.mkdir(parents=True, exist_ok=True)
+            _archive(path, now())
     document = parsed.model_dump(mode="json", exclude_unset=True)
-    path.write_text(json.dumps(document, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_atomic(path, json.dumps(document, indent=1, ensure_ascii=False) + "\n")
     return path
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replaces `path` in one step, so a run killed at any moment leaves the
+    old file or the new one, never a part of either."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.name}.part")
+    with part.open("w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(part, path)
+
+
+def _archive(path: Path, moment: datetime) -> None:
+    """Copies the record to the archive; the caller then replaces it. A copy
+    a stopped run already made is not made twice."""
+    text = path.read_text(encoding="utf-8")
+    archive = path.parent / ARCHIVE_DIR
+    if any(kept.read_text(encoding="utf-8") == text
+           for kept in archive.glob(f"{path.stem}.*.json")):
+        return
+    write_atomic(archive / f"{path.stem}.{moment.strftime(ARCHIVE_STAMP_FORMAT)}.json", text)
 
 
 def _content(record: GateRecord) -> dict[str, Any]:
@@ -568,7 +589,7 @@ def _status(record: GateRecord, reverted: set[str]) -> str:
     if record.kind == "info":
         return ": ".join(["for information, no verdict", *record.reasons])
     if record.verdict == gate_rules.NOT_SHOWN:
-        return ("not switched on, not proved on these rounds: "
+        return ("not switched on, not proved either way on these rounds: "
                 + "; ".join(_reason_text(reason) for reason in record.reasons))
     return _old_status(record, reverted)
 

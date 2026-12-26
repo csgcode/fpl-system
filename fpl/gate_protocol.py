@@ -9,6 +9,7 @@ no results.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import Any
 from fpl import gate_rules, gates
 from fpl.gates import ManifestEntry
 
+LOOKS_DIR = "looks"
 _FROZEN = ("kind", "argv", "basis", "scored_from", "fresh_from")
 
 
@@ -69,43 +71,55 @@ def unspent(rounds: Sequence[int], last_look: int | None) -> list[int]:
     return [r for r in rounds if r > gate_rules.spent_through(last_look)]
 
 
-def due(entries: Sequence[ManifestEntry], root: Path,
-        look: int) -> tuple[list[Due], list[str]]:
+def due(entries: Sequence[ManifestEntry], root: Path, look: int, *,
+        settings: Mapping[str, Mapping[str, Any]],
+        baseline: Mapping[str, Any]) -> tuple[list[Due], list[str]]:
     """The candidates judged at `look`, in manifest order, and a line for
-    each one that is not. Refuses an entry changed since an earlier look, one
-    whose `fresh_from` claims rounds that were seen before it was added, and
-    more candidates than a look may judge."""
+    each one that is not. `settings` gives each candidate's settings and
+    `baseline` those of the model it would be judged against. Refuses an
+    entry changed since an earlier look, a setting judged before or listed
+    twice under another name, an entry whose `fresh_from` claims rounds that
+    were seen before it was added, and more candidates than a look may
+    judge."""
     combined = gates.read_record(root, gates.COMBINED)
     last = gates.last_look(root)
     before = (combined.entries or {}) if last is not None else {}
-    reverted = set(combined.reverted or ()) if last is not None else set()
+    verdicts = _verdicts(root, look)
+    owner = {_key(record.ship_value or {}): name for name, records in verdicts.items()
+             for _, record in records}
     judged: list[Due] = []
     notes: list[str] = []
     for entry in entries:
         if not entry.is_candidate:
             continue
-        name = entry.name
-        if name in before and before[name] != _frozen(entry):
-            raise ValueError(f"manifest entry {name} changed since the look after round {last}; "
-                             "a changed value is a new candidate and needs a new name")
-        if name not in before and entry.fresh_from <= gate_rules.spent_through(last):
+        name, own = entry.name, settings[entry.name]
+        earlier = verdicts.get(name, [])
+        if ((name in before and before[name] != _frozen(entry))
+                or any(not _same_entry(record, entry) for _, record in earlier)):
+            raise ValueError(f"manifest entry {name} changed since a look judged it (last look: "
+                             f"round {last}); a changed value is a new candidate and needs a "
+                             "new name")
+        first = owner.setdefault(_key(own), name)
+        if first != name:
+            raise ValueError(f"manifest entry {name} has the settings of {first}; a new name "
+                             "does not give a setting a new first verdict")
+        if (name not in before and not earlier
+                and entry.fresh_from <= gate_rules.spent_through(last)):
             raise ValueError(f"manifest entry {name} was added after round {last}'s look, so "
                              f"its fresh_from must be {last + 1}, not {entry.fresh_from}")
+        if all(baseline[key] == value for key, value in own.items()):
+            notes.append(f"{name}: already part of the model production runs")
+            continue
         if entry.fresh_from > look:
             notes.append(f"{name}: waits for a later look (fresh from round {entry.fresh_from})")
             continue
-        verdicts = [(earlier, record) for earlier in gate_rules.RULES.looks if earlier < look
-                    if (record := gates.read_record(root, gates.look_name(name, earlier)))]
-        if name not in reverted and any(r.verdict == gate_rules.PASS for _, r in verdicts):
-            notes.append(f"{name}: passed at an earlier look — part of the baseline")
-            continue
-        attempt = len(verdicts) + 1
+        attempt = len(earlier) + 1
         level = gate_rules.level_at(entry.basis, attempt)
         if level is None:
             notes.append(f"{name}: no verdict left this season")
             continue
         scored = _span(entry.scored_from, look)
-        fresh = _span(verdicts[-1][0] + 1 if verdicts else entry.fresh_from, look)
+        fresh = _span(earlier[-1][0] + 1 if earlier else entry.fresh_from, look)
         if (entry.basis == "developed"
                 and len(scored) < gate_rules.RULES.min_developed_rounds):
             notes.append(f"{name}: waits for {gate_rules.RULES.min_developed_rounds} scored "
@@ -118,6 +132,91 @@ def due(entries: Sequence[ManifestEntry], root: Path,
                          f"({', '.join(d.entry.name for d in judged)}); a look judges at most "
                          f"{most}")
     return judged, notes
+
+
+def _verdicts(root: Path, before: int) -> dict[str, list[tuple[int, gates.GateRecord]]]:
+    """Every verdict of the looks before `before`, by entry, oldest first."""
+    found: dict[str, list[tuple[int, gates.GateRecord]]] = {}
+    for look in gate_rules.RULES.looks:
+        if look >= before:
+            break
+        for path in sorted(root.glob(f"*-gw{look}.json")):
+            record = gates.read_record(root, path.stem)
+            if record.rules is not None and record.level is not None:
+                found.setdefault(record.entry, []).append((look, record))
+    return found
+
+
+def _same_entry(record: gates.GateRecord, entry: ManifestEntry) -> bool:
+    return ((record.kind, tuple(record.argv), record.basis)
+            == (entry.kind, tuple(entry.argv), entry.basis))
+
+
+def _key(settings: Mapping[str, Any]) -> tuple:
+    return tuple(sorted(settings.items()))
+
+
+def opening_path(root: Path, look: int) -> Path:
+    return root / LOOKS_DIR / f"gw{look}.json"
+
+
+def opening(entries: Sequence[ManifestEntry], judged: Sequence[Due], look: int,
+            **fixed: Any) -> dict[str, Any]:
+    """What a look commits to before it scores its first candidate: the live
+    entries in order, the terms of each verdict, the rules, and `fixed`, what
+    else the verdicts depend on."""
+    return json.loads(json.dumps({
+        "look": look,
+        "rules": gate_rules.identity(),
+        "entries": [{"name": e.name, **_frozen(e)} for e in entries if e.retired is None],
+        "verdicts": {d.entry.name: {"level": d.terms.level, "attempt": d.attempt,
+                                    "scored_rounds": d.terms.scored_rounds,
+                                    "fresh_rounds": d.terms.fresh_rounds} for d in judged},
+        **fixed}))
+
+
+def open_look(root: Path, document: Mapping[str, Any]) -> bool:
+    """Writes the look's opening, or checks a stopped look's against it. A
+    look that was stopped has shown results, so it goes on only as it was
+    opened. True when it goes on. An open look is not a look taken."""
+    look = document["look"]
+    path = opening_path(root, look)
+    if not path.exists():
+        records = sorted(p.name for p in root.glob(f"*-gw{look}.json"))
+        if records:
+            raise ValueError(f"{root} holds records of the look after round {look} "
+                             f"({', '.join(records)}) but not {path}, which says how it was "
+                             "opened; restore that file")
+        gates.write_atomic(path, json.dumps(document, indent=1, ensure_ascii=False) + "\n")
+        return False
+    opened = _read_opening(path)
+    changed = sorted(key for key in opened.keys() | document.keys()
+                     if opened.get(key) != document.get(key))
+    if changed:
+        raise ValueError(f"the look after round {look} was opened and stopped, and "
+                         f"{', '.join(changed)} changed since; its results have been seen, so it "
+                         f"goes on only as {path} says. Restore what changed")
+    return True
+
+
+def _read_opening(path: Path) -> dict[str, Any]:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from None
+    if not isinstance(document, dict) or "entries" not in document:
+        raise ValueError(f"{path} is not a look's opening")
+    return document
+
+
+def waiting_entries(root: Path, last_look: int | None) -> list[ManifestEntry]:
+    """The entries of a look that was opened and not finished, which the
+    manifest may no longer hold."""
+    look = gate_rules.next_look(last_look)
+    if look is None or not opening_path(root, look).exists():
+        return []
+    return [ManifestEntry.model_validate(e)
+            for e in _read_opening(opening_path(root, look))["entries"]]
 
 
 def combined_terms(passes: Collection[Due]) -> Terms:
@@ -134,13 +233,13 @@ def combined_terms(passes: Collection[Due]) -> Terms:
 def blind_settings(entries: Sequence[ManifestEntry], root: Path,
                    settings: Mapping[str, Collection[str]]) -> dict[str, str]:
     """The settings no one may score before their candidate's first verdict,
-    with the candidate's name. `settings` gives each entry's settings. A
+    with the candidate's name. A verdict counts once its look is closed. `settings` gives each entry's settings. A
     developed candidate is exempt: it is judged only on rounds after its
     commit, so its past results spoil nothing."""
+    last = gates.last_look(root)
+    judged = _verdicts(root, last + 1) if last is not None else {}
     return {setting: entry.name for entry in entries
-            if entry.is_candidate and entry.basis != "developed"
-            and not any(gates.record_path(root, gates.look_name(entry.name, look)).exists()
-                        for look in gate_rules.RULES.looks)
+            if entry.is_candidate and entry.basis != "developed" and entry.name not in judged
             for setting in settings[entry.name]}
 
 
