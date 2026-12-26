@@ -15,7 +15,14 @@ from datetime import UTC
 from pathlib import Path
 
 from fpl import objective
-from fpl.chip_window import chip_window, chip_window_dict, chip_window_lines
+from fpl.chip_window import (
+    AFTER_MOVES,
+    BEFORE_MOVES,
+    OWNED,
+    chip_window,
+    chip_window_dict,
+    chip_window_lines,
+)
 from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
@@ -131,12 +138,13 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     tables = chip_tables(squad, market, blend, prior, gw=gw,
                          chips=load_cached_bootstrap(SnapshotStore(data_root), gw).chips,
                          used=played)
-    window = chip_window(SnapshotStore(data_root), args.analysis_root, gw, squad, blend, prior,
-                         played, history)
     expiring = any(t.chip.name == args.chip and t.chip.start_event <= gw and t.verdict.play
                    for t in tables)
     report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip,
                            expiring=expiring, bar=bar, band_low=band)
+    chip_squad, squad_label = _chip_squad(squad, moves, args.chip)
+    window = chip_window(SnapshotStore(data_root), args.analysis_root, gw, chip_squad, blend,
+                         prior, played, history)
     singles = legal_singles(squad, market, blend, prior, band_low=band)
     single_bars = {s.move: bar.of(s.move, blend, market.free_transfers)
                    for s in singles[:args.top]}
@@ -147,7 +155,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
                              blocked, bar, single_bars, band)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
-        document["chip_window"] = chip_window_dict(window, blend)
+        document["chip_window"] = chip_window_dict(window, blend, tables, squad_label)
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
@@ -155,11 +163,23 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
-        for line in chip_window_lines(window, blend):
+        for line in chip_window_lines(window, blend, tables, squad_label):
             print(line)
     if args.moves is None:
         return 0
     return 1 if report.verdict_reasons else 0
+
+
+def _chip_squad(squad: list[int], moves: list[Move], chip: str | None) -> tuple[list[int], str]:
+    """The squad the chip window scores: the one held after this gameweek."""
+    if chip == "freehit":
+        return squad, OWNED
+    if not moves:
+        return squad, BEFORE_MOVES
+    after = list(squad)
+    for move in moves:
+        after[after.index(move.out)] = move.into
+    return after, AFTER_MOVES
 
 
 @dataclass(frozen=True)

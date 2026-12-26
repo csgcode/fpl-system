@@ -1,7 +1,7 @@
 """The chip window view: which window and weeks it reads, that horizon weeks
 repeat `objective`'s own numbers and far weeks what `build_predictions` would
-give, doubles, blanks and unscheduled matches, and the printed block — over
-synthetic players and clubs."""
+give, the shrunk far readings, doubles, blanks, unscheduled and moved matches,
+the squad scored, and the printed block — over synthetic players and clubs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,14 @@ from pathlib import Path
 import pytest
 
 from fpl.__main__ import main
-from fpl.chip_window import chip_window, chip_window_dict, chip_window_lines, current_windows
+from fpl.chip_window import (
+    MatchDrift,
+    chip_window,
+    chip_window_dict,
+    chip_window_lines,
+    current_windows,
+    window_verdicts,
+)
 from fpl.chips import chip_tables
 from fpl.ep import (
     DEFAULT_CONFIG,
@@ -30,9 +37,11 @@ from fpl.store import SnapshotStore
 from tests.factories import (
     bootstrap_payload,
     chip_payload,
+    element_summary_payload,
     event_payload,
     fixture_payload,
     player_payload,
+    summary_row,
     team_payload,
 )
 from tests.test_plan_cli import state_block
@@ -56,7 +65,7 @@ def schedule() -> dict[int, list[tuple[int, int]]]:
 class Season:
     """One gameweek's raw snapshots and analysis files under `root`."""
 
-    def __init__(self, root: Path, gw: int, *, chips=SETS, starts=None):
+    def __init__(self, root: Path, gw: int, *, chips=SETS, starts=None, played=False):
         self.root, self.gw = root, gw
         self.raw, self.analysis = root / "data" / "raw", root / "data" / "analysis"
         self.store = SnapshotStore(self.raw)
@@ -69,6 +78,19 @@ class Season:
             events=[event_payload(id=gw, is_next=True)],
             chips=[chip_payload(id=i, name=n, start_event=a, stop_event=b)
                    for i, (n, a, b) in enumerate(chips, start=1)]), "seed://test")
+        if played:
+            self.play()
+
+    def play(self) -> None:
+        """This season's matches, better for some players than for others, so
+        that blend and prior-only part."""
+        for pid in POSITIONS:
+            club = pid % 6 + 1
+            rows = [summary_row(element=pid, fixture=r, round=r, opponent_team=club % 6 + 1,
+                                expected_goals=f"{pid % 5 * 0.2:.2f}", bonus=pid % 3)
+                    for r in range(1, 11)]
+            self.store.save(self.gw, f"players/summary-{pid}", element_summary_payload(
+                history_past=[], history=rows), "seed://test")
 
     @property
     def dir(self) -> Path:
@@ -119,9 +141,9 @@ class Season:
     def views(self):
         return load_views(self.store, self.analysis, self.gw)
 
-    def view(self, used=()):
+    def view(self, used=(), squad=SQUAD):
         blend, prior = self.views()
-        return chip_window(self.store, self.analysis, self.gw, SQUAD, blend, prior, used)
+        return chip_window(self.store, self.analysis, self.gw, squad, blend, prior, used)
 
 
 def season(root, gw, *, listed=None, rated=None, unscheduled=(), **kwargs) -> Season:
@@ -221,6 +243,22 @@ def test_the_prior_only_reading_scores_the_blend_captain(tmp_path):
     assert row.captain != other and row.prior == prior[row.captain].ep(0)
 
 
+@pytest.mark.parametrize("chip", ["3xc", "bboost"])
+def test_prior_only_is_its_own_reading_near_and_far(tmp_path, chip):
+    # GW31 copies GW25, so the far reading has a horizon week to equal.
+    weeks = schedule()
+    weeks[31] = weeks[25]
+    data = season(tmp_path, 20, listed=weeks, played=True)
+    blend, prior = data.views()
+    rows = {r.gw: r for r in window(data.view(), chip).rows}
+    for week, k in ((20, 0), (25, 5), (31, 5)):
+        lineup = best_lineup(SQUAD, blend, k)
+        expected = (prior[lineup.captain].ep(k) if chip == "3xc" else
+                    sum(prior[pid].ep(k) for pid in best_lineup(SQUAD, prior, k).bench))
+        assert rows[week].prior == pytest.approx(expected)
+        assert abs(rows[week].prior - rows[week].blend) > 0.05
+
+
 # ----------------------------------------------------------- the far weeks
 
 
@@ -242,6 +280,77 @@ def test_a_far_week_scores_as_it_would_inside_the_horizon(tmp_path):
 def test_far_weeks_follow_the_fixtures_not_a_flat_repeat(tmp_path):
     view = season(tmp_path, 20).view()
     assert len({r.blend for r in window(view, "3xc").rows if r.far}) > 1
+
+
+def against_an_average_club(data, k):
+    """Half of a home and an away match against a club rated 1.00, per player."""
+    base = json.loads((data.dir / "fixtures.json").read_text())
+    base["ratings"]["FFF"] = {"att": 1.0, "defw": 1.0}
+    ratings = {c: ClubRating(**r) for c, r in base["ratings"].items()}
+    totals = {}
+    for club, name in list(CLUBS.items())[:5]:
+        matches = [Fixture.model_validate(fixture_payload(id=i, event=20 + k, team_h=h, team_a=a))
+                   for i, (h, a) in enumerate(((club, 6), (6, club)), start=1)]
+        rows = fixture_rows([20 + k], matches, CLUBS, ratings, frozenset())
+        document = parse_fixtures(base | {"fixtures": [
+            {"club": r.club, "gw": r.gw, "opp": r.opp, "venue": r.venue,
+             "lambda_att": r.lambda_att, "lambda_def": r.lambda_def, "p_cs": r.p_cs}
+            for r in rows]})
+        eps = scored_week(data, document, k)
+        totals |= {pid: ep / 2 for pid, ep in eps.items() if CLUBS[pid % 6 + 1] == name}
+    return totals
+
+
+def test_far_weeks_are_judged_three_quarters_of_the_way_from_an_average_opponent(tmp_path):
+    weeks = schedule()
+    weeks[30] = [(1, 2), (1, 4), (5, 6)]
+    data = season(tmp_path, 20, listed=weeks)
+    flat = against_an_average_club(data, 5)
+    view = data.view()
+    matches = {(club, gw): sum(club in pair for pair in pairs)
+               for gw, pairs in weeks.items() for club in CLUBS}
+    for row in window(view, "3xc").rows:
+        captain = row.judged.captain
+        if not row.far:
+            assert (row.judged.blend, row.judged.prior) == (row.blend, row.prior)
+        elif captain == row.captain:
+            level = flat[captain] * matches[(captain % 6 + 1, row.gw)]
+            assert row.judged.blend == pytest.approx(level + 0.75 * (row.blend - level), abs=0.01)
+    double = next(r for r in window(view, "3xc").rows if r.gw == 30)
+    single = next(r for r in window(view, "3xc").rows if r.gw == 27)
+    assert double.judged.blend > 1.5 * single.judged.blend
+
+
+def test_a_double_marks_the_weeks_it_helps_each_chip(tmp_path):
+    # Only FFF, whose players rarely start, play twice in GW30: the captain
+    # has one match. In GW31 his own club, CCC, plays twice.
+    weeks = schedule()
+    weeks[30] = [(6, 5), (2, 6), (1, 4)]
+    weeks[31] = [(3, 2), (3, 4), (5, 6)]
+    view = season(tmp_path, 20, listed=weeks, starts={5: [0.2] * 6, 11: [0.2] * 6}).view()
+    flags = {chip: {r.gw: (r.double, r.ordinary) for r in window(view, chip).rows}
+             for chip in ("3xc", "bboost")}
+    assert flags["bboost"][30] == (True, False) and flags["bboost"][31] == (True, False)
+    assert flags["3xc"][31] == (True, False)
+    assert flags["3xc"][30] == (False, False)
+    assert flags["3xc"][29] == flags["bboost"][29] == (False, True)
+
+
+def test_start_chances_the_far_weeks_rest_on_are_named(tmp_path):
+    starts = {12: [0.9] * 4 + [0.7, 0.8], 9: [0.4] * 6, 8: [0.9] * 5 + [0.85],
+              18: [0.9] * 5 + [0.1]}
+    data = season(tmp_path, 20, starts=starts)
+    view = data.view()
+    assert [(d.id, d.before, d.carried) for d in view.start_doubts] == [
+        (9, 0.4, 0.4), (12, 0.7, 0.8)]
+    [line] = [x for x in chip_window_lines(view, data.views()[0]) if "rest on" in x]
+    assert line.endswith(": P9 0.40 → 0.40, P12 0.70 → 0.80")
+
+
+def test_the_doubtful_bench_is_this_weeks(tmp_path):
+    view = season(tmp_path, 20, starts={12: [0.3] + [0.9] * 5}).view()
+    assert view.dead_bench == ((12, 0.3),)
+    assert "P12 0.30" in window_verdicts(view)[1].text
 
 
 def test_the_leading_candidates_may_be_outside_the_squad(tmp_path):
@@ -309,19 +418,70 @@ def test_an_unscheduled_match_is_named_and_scored_in_no_week(tmp_path):
     assert f"no gameweek yet, scored in no week: {CLUBS[home]} v {CLUBS[away]}" in out
 
 
+def with_a_single_meeting() -> dict[int, list[tuple[int, int]]]:
+    """The first GW22 match is played once a season, as every real one is."""
+    weeks = schedule()
+    weeks[22][0] = weeks[22][0][::-1]
+    return weeks
+
+
 def test_a_match_moved_since_the_ratings_ran_is_reported(tmp_path):
-    rated, listed = schedule(), schedule()
+    rated, listed = with_a_single_meeting(), with_a_single_meeting()
     moved = listed[22].pop(0)
     listed[24].append(moved)
     data = season(tmp_path, 20, listed=listed, rated=rated)
     view = data.view()
     name = f"{CLUBS[moved[0]]} v {CLUBS[moved[1]]}"
-    assert [(d.gw, d.rated_only, d.listed_only) for d in view.drift] == [
-        (22, (name,), ()), (24, (), (name,))]
+    assert view.drift == (MatchDrift(name, 22, 24),)
     # The horizon readings rest on fixtures.json, and so do its doubles.
     assert week(view, 24).doubles == ()
+    assert {v.action for v in window_verdicts(view)} == {"none"}
+    lines = list(chip_window_lines(view, data.views()[0]))
+    assert (f"  ! {name}: scored in GW22 only, from fixtures.json; "
+            f"the fixture list has it in GW24") in lines
+    assert [x.split(" | ")[0].strip() for x in lines if "! | " in x] == ["22!", "24!"]
+
+
+def moved_out_of_the_horizon(tmp_path, to):
+    """The GW22 match fixtures.json scores is now in GW `to`, or undated."""
+    listed = with_a_single_meeting()
+    pair = listed[22].pop(0)
+    if to:
+        listed[to].append(pair)
+    data = season(tmp_path, 20, listed=listed, rated=with_a_single_meeting(),
+                  unscheduled=() if to else [pair])
+    return data, f"{CLUBS[pair[0]]} v {CLUBS[pair[1]]}"
+
+
+def test_a_match_postponed_after_the_ratings_ran_is_still_scored_and_says_so(tmp_path):
+    data, name = moved_out_of_the_horizon(tmp_path, None)
+    view = data.view()
+    assert view.drift == (MatchDrift(name, 22, None),) and view.unscheduled == ()
     out = "\n".join(chip_window_lines(view, data.views()[0]))
-    assert f"GW22 fixtures differ — scored from fixtures.json; only there: {name}" in out
+    assert "scored in no week" not in out
+    assert f"! {name}: scored in GW22 only, from fixtures.json; the fixture list gives it no " \
+           f"gameweek" in out
+    assert {v.action for v in window_verdicts(view)} == {"none"}
+
+
+def test_a_match_moved_past_the_horizon_is_not_scored_twice(tmp_path):
+    data, name = moved_out_of_the_horizon(tmp_path, 30)
+    view = data.view()
+    assert view.drift == (MatchDrift(name, 22, 30),)
+    assert week(view, 30).doubles == ()
+    assert not any(r.double for w in view.windows for r in w.rows)
+
+
+def test_a_match_brought_into_the_horizon_is_scored_nowhere(tmp_path):
+    rated, listed = schedule(), schedule()
+    rated[22] = rated[22][1:]
+    home, away = listed[22][0]
+    data = season(tmp_path, 20, listed=listed, rated=rated)
+    view = data.view()
+    name = f"{CLUBS[home]} v {CLUBS[away]}"
+    assert view.drift == (MatchDrift(name, None, 22),)
+    out = "\n".join(chip_window_lines(view, data.views()[0]))
+    assert f"! {name}: scored in no week; the fixture list has it in GW22" in out
 
 
 def test_without_a_fixture_list_only_the_horizon_is_read_and_the_gap_is_named(tmp_path):
@@ -421,3 +581,109 @@ def test_the_json_adds_one_key(repo, capsys):
 def test_the_json_document_carries_the_gaps(tmp_path):
     data = Season(tmp_path, 20).rate(schedule())
     assert chip_window_dict(data.view(), data.views()[0])["not_read"]
+
+
+# ------------------------------------------------- the verdicts, printed
+
+
+def block(out: str) -> list[str]:
+    lines = out.splitlines()
+    return lines[next(i for i, x in enumerate(lines) if x.startswith("chip-window: ")):]
+
+
+def test_objective_prints_one_verdict_line_per_chip_under_the_header(repo, capsys):
+    assert objective() == 0
+    header, triple, boost = block(capsys.readouterr().out)[:3]
+    assert "squad before any move" in header and "no verdict" not in header
+    assert "3xc prior-only: the blend captain's own EP" in header
+    assert "bboost prior-only: the bench left out" in header
+    assert triple.startswith("chip-window 3xc: hold — no double worth it")
+    assert boost.startswith("chip-window bboost: hold — no double worth it")
+
+
+def test_the_plans_moves_change_the_squad_scored(repo, tmp_path, capsys):
+    after = [18 if pid == 13 else pid for pid in SQUAD]
+    expected = Season(tmp_path, 20)
+    view = expected.view(squad=after)
+    objective("--moves", "13:18")
+    lines = block(capsys.readouterr().out)
+    assert "squad after the plan's moves" in lines[0]
+    rows = {x.split(" | ")[0].strip(): x for x in lines if x[2:4].isdigit()}
+    for reading in window(view, "3xc").rows[:HORIZON]:
+        assert (f" | P{reading.captain} {reading.blend:+.3f} / {reading.prior:+.3f} | "
+                in rows[str(reading.gw)])
+    assert 18 in {r.captain for r in window(view, "3xc").rows}
+
+
+def test_a_wildcard_scores_its_new_squad_and_a_free_hit_the_owned_one(repo, capsys):
+    objective("--chip", "wildcard", "--moves", "13:18")
+    wildcard = block(capsys.readouterr().out)
+    objective("--chip", "freehit", "--moves", "13:18")
+    free_hit = block(capsys.readouterr().out)
+    objective()
+    owned = block(capsys.readouterr().out)
+    assert "after the plan's moves" in wildcard[0]
+    assert "owned squad, because the free hit squad is gone next week" in free_hit[0]
+    assert free_hit[1:] == owned[1:] and wildcard[1:] != owned[1:]
+
+
+def test_far_readings_are_printed_to_one_decimal_and_kept_to_three_in_json(repo, capsys):
+    objective()
+    lines = block(capsys.readouterr().out)
+    objective("--format", "json")
+    row = json.loads(capsys.readouterr().out)["chip_window"]["windows"][1]["rows"][-1]
+    cell = next(x for x in lines if x.startswith("  38 | ")).split(" | ")[2]
+    assert cell == (f"{row['blend']:+.1f} / {row['prior']:+.1f} "
+                    f"[{row['verdict_blend']:+.1f} / {row['verdict_prior']:+.1f}]")
+    assert row["blend"] != round(row["blend"], 1)
+
+
+def test_the_json_holds_the_verdicts_as_fields(repo, capsys):
+    objective("--format", "json")
+    document = json.loads(capsys.readouterr().out)["chip_window"]
+    assert document["squad"] == "squad before any move"
+    [triple, boost] = document["verdicts"]
+    assert (triple["chip"], triple["action"], triple["reason"]) == ("3xc", "hold", "no_double")
+    assert triple["expiring_from"] == 33 and triple["fallback_gw"] >= 33
+    assert triple["gate"]["blend"] == pytest.approx(triple["gate"]["median"] + 3, abs=0.002)
+    assert boost["fallback_gw"] != triple["fallback_gw"]
+
+
+def last_week(root) -> tuple[Season, list]:
+    """GW38 with every chip unplayed, and the older chip table."""
+    data = season(root, 38)
+    blend, prior = data.views()
+    market = Market({pid: 50 for pid in SQUAD}, 1000, 1, "relayed")
+    chips = [Chip(name=n, start_event=20, stop_event=38) for n in ("freehit", "bboost", "3xc")]
+    return data, chip_tables(SQUAD, market, blend, prior, gw=38, chips=chips, used=())
+
+
+def test_a_chip_line_the_block_disagrees_with_is_named_with_the_reason(tmp_path):
+    data, tables = last_week(tmp_path)
+    assert [t.verdict.play for t in tables] == [True, True]
+    lines = list(chip_window_lines(data.view(), data.views()[0], tables))
+    plays = [x for x in lines if x.startswith("chip-window ") and "play now" in x
+             and "wins over" not in x]
+    assert len(plays) == 1 and plays[0].startswith("chip-window bboost: ")
+    assert any(x.startswith("chip-window wins over the `chip freehit` line (expiring, play now")
+               and x.endswith("one chip per gameweek") for x in lines)
+
+
+def test_chip_lines_the_block_agrees_with_are_not_mentioned(tmp_path):
+    data, tables = last_week(tmp_path)
+    boost = [t for t in tables if t.chip.name == "bboost"]
+    used = (ChipUse(chip="3xc", gw=25),)
+    lines = list(chip_window_lines(data.view(used), data.views()[0], boost))
+    assert any(x.startswith("chip-window bboost: expiring, play now") for x in lines)
+    assert not any("wins over" in x for x in lines)
+
+
+def test_an_undated_match_is_printed_and_changes_no_verdict_line(tmp_path):
+    # The same two clubs blank in GW30 either way.
+    weeks = schedule()
+    pair = weeks[30].pop(0)
+    named = season(tmp_path / "named", 20, listed=weeks, unscheduled=[pair])
+    silent = season(tmp_path / "silent", 20, listed=weeks)
+    printed = [[x for x in chip_window_lines(d.view(), d.views()[0])] for d in (named, silent)]
+    extra = [x for x in printed[0] if x not in printed[1]]
+    assert len(extra) == 1 and "no gameweek yet, scored in no week" in extra[0]
