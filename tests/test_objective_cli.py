@@ -821,7 +821,7 @@ def test_the_plan_search_prints_one_line_per_number_of_transfers_and_a_plan(repo
                  "FT next 2"):
         assert cell in lines[1], cell
     assert lines[2].startswith("  2 transfers: ")
-    assert re.match(r"recommended plan: .* → P16 .*; --moves \d+:16$", lines[3])
+    assert re.match(r"recommended plan: .* → P16 .* of up to 2 moves; --moves \d+:16$", lines[3])
     assert len(lines) == 4
 
 
@@ -838,7 +838,7 @@ def test_the_plan_rule_names_the_part_that_beats_a_plan(repo, capsys):
     assert rule.startswith("plan rule: FAIL — gains ") and "over doing nothing (needs" in rule
     run("--moves", "none")
     rule = plan_lines_of(capsys.readouterr().out)[-1]
-    assert rule.startswith("plan rule: FAIL — no transfer made while a plan passes: ")
+    assert rule.startswith("plan rule: FAIL — no transfer made while a plan of up to 1 move passes: ")
 
 
 def test_no_free_transfer_recommends_nothing_and_a_hit_is_not_judged(repo, capsys):
@@ -893,13 +893,30 @@ def test_when_binding_the_plan_rule_is_the_verdict(repo, capsys, monkeypatch):
     assert run("--moves", "11:17") == 1
     assert "verdict: FAIL: gains " in capsys.readouterr().out
     assert run("--moves", "none") == 1
-    assert "verdict: FAIL: no transfer made while a plan passes" in capsys.readouterr().out
+    assert "verdict: FAIL: no transfer made while a plan of up to 1 move passes" in capsys.readouterr().out
 
 
 def test_when_binding_banking_passes_only_when_no_plan_does(repo, capsys, monkeypatch):
     monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
     assert run("--moves", "none", "--free-transfers", "0") == 0
     assert "verdict: PASS" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("moves", "plan_rule_fails"),
+                         [("11:16", False), ("11:17", True), ("none", False)])
+def test_when_binding_a_stopped_search_leaves_the_verdict_unless_a_part_beats_the_plan(
+        repo, capsys, monkeypatch, moves, plan_rule_fails):
+    code = run("--moves", moves)
+    verdict = lines_of(capsys.readouterr().out)["verdict"]
+    monkeypatch.setattr(plan_search, "PLAN_RULE_BINDING", True)
+    monkeypatch.setattr(plan_search, "MAX_NODES", 0)
+    assert run("--moves", moves) == (1 if plan_rule_fails else code)
+    out = capsys.readouterr().out
+    assert "STOPPED" in out
+    if plan_rule_fails:
+        assert "verdict: FAIL: gains " in out
+    else:
+        assert lines_of(out)["verdict"] == verdict
 
 
 @pytest.mark.parametrize("extra", [("--moves", "11:16", "--free-transfers", "0"),

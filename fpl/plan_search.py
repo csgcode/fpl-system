@@ -188,6 +188,9 @@ class PlanGrade:
 @dataclass(frozen=True)
 class PlanSearch:
     """`best` holds the highest-net passing plan per number of transfers.
+    `finished` lists the sizes searched to the end: when a search is
+    `truncated`, a size outside it may have a better plan than `best` holds,
+    or one where `best` holds none, and nothing is recommended.
     `space` counts every same-shape choice of sales and buys, before budget
     and club limit; `scored` the squads scored with their bench charge."""
 
@@ -197,8 +200,13 @@ class PlanSearch:
     reason: str
     space: int
     scored: int
+    finished: tuple[int, ...] = ()
     nodes: int = 0
     truncated: bool = False
+
+    @property
+    def extent(self) -> str:
+        return f"of up to {_count(max(self.sizes, default=0), 'move')}"
 
     @property
     def top_net(self) -> float | None:
@@ -757,16 +765,18 @@ def _space(squad: Sequence[int], buyable: Iterable[int], view: View, sizes: Iter
 
 def search_plans(squad: Sequence[int], market: Market, blend: View, prior: View, *,
                  bar: TransferBar | None = None, band_low: BandLow = NO_BAND,
-                 max_moves: int = MAX_MOVES, max_nodes: int = MAX_NODES) -> PlanSearch:
+                 max_moves: int = MAX_MOVES, max_nodes: int | None = None) -> PlanSearch:
     """The best passing plan per number of free transfers and the recommended
     one, exactly as scoring every plan would find them (`_Search` has the
-    argument). `truncated` is set when `max_nodes` stopped the search: the
-    plans returned pass, but a better one may exist."""
+    argument). `truncated` is set when `max_nodes` (default MAX_NODES)
+    stopped the search: the plans in `best` pass, but a better one may exist,
+    so none is recommended."""
     buyable = pool(blend, prior) - set(squad)
     sizes = tuple(range(1, min(max_moves, market.free_transfers) + 1))
     scorer = _Scorer(squad, market, blend, prior, bar or TransferBar(), band_low, buyable)
-    search = _Search(scorer, buyable, max_nodes)
+    search = _Search(scorer, buyable, MAX_NODES if max_nodes is None else max_nodes)
     best: dict[int, tuple[_Outs, _Ins]] = {}
+    finished: list[int] = []
     truncated = False
     recommended = None
     try:
@@ -776,9 +786,10 @@ def search_plans(squad: Sequence[int], market: Market, blend: View, prior: View,
                 if size not in best or _by_net(scorer, found) < _by_net(scorer, best[size]):
                     best[size] = found
                     best_net = scorer.score(*found).net
+            finished.append(size)
     except _NodeLimit:
         truncated = True
-    if best:
+    if best and not truncated:
         cut = max(scorer.score(*found).net for found in best.values()) - RANK_BAND
         size = min(n for n, found in best.items() if scorer.score(*found).net >= cut - _EPS)
         recommended = best[size]
@@ -791,10 +802,10 @@ def search_plans(squad: Sequence[int], market: Market, blend: View, prior: View,
         except _NodeLimit:
             truncated = True
     plans = {size: scorer.plan(*found) for size, found in best.items()}
-    chosen = scorer.plan(*recommended) if recommended else None
-    return PlanSearch(sizes, plans, chosen, _reason(plans, chosen, sizes),
-                      _space(squad, buyable, blend, sizes), scorer.scored, search.nodes,
-                      truncated)
+    chosen = scorer.plan(*recommended) if recommended and not truncated else None
+    reason = "unknown: search stopped" if truncated else _reason(plans, chosen, sizes)
+    return PlanSearch(sizes, plans, chosen, reason, _space(squad, buyable, blend, sizes),
+                      scorer.scored, tuple(finished), search.nodes, truncated)
 
 
 def _by_prior(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
@@ -807,12 +818,15 @@ def _by_net(scorer: _Scorer, found: tuple[_Outs, _Ins]) -> tuple:
 
 
 def _reason(best: Mapping[int, Plan], chosen: Plan | None, sizes: Sequence[int]) -> str:
+    if chosen is None and not sizes:
+        return "no free transfer held"
+    extent = f"of up to {_count(sizes[-1], 'move')}"
     if chosen is None:
-        return "no plan passes" if sizes else "no free transfer held"
+        return f"no plan {extent} passes"
     top = max(best.values(), key=lambda plan: round(plan.net, _ORDER_DP))
     if top.moves == chosen.moves:
-        return "highest net of every passing plan"
-    gap = f"net within {RANK_BAND} of the best ({chosen.net:+.3f} v {top.net:+.3f})"
+        return f"highest net of every passing plan {extent}"
+    gap = f"net within {RANK_BAND} of the best plan {extent} ({chosen.net:+.3f} v {top.net:+.3f})"
     if chosen.size < top.size:
         reason = f"{gap} for fewer transfers ({chosen.size} v {top.size})"
         own = best[chosen.size]
@@ -829,7 +843,8 @@ def _reason(best: Mapping[int, Plan], chosen: Plan | None, sizes: Sequence[int])
 class PlanReading:
     """The search, and the plan rule's reading of the plan given on the
     command line. `reasons` is why that plan fails the rule, empty when it
-    passes; None when there is no plan to judge or it takes hits."""
+    passes; None when it is not judged: no plan was given, it takes hits, or
+    the search stopped and no part of the plan's own beats it."""
 
     search: PlanSearch
     free_transfers: int
@@ -844,12 +859,14 @@ class PlanReading:
 
 def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Market, blend: View,
                prior: View, *, bar: TransferBar | None = None,
-               band_low: BandLow = NO_BAND) -> PlanReading:
+               band_low: BandLow = NO_BAND, max_nodes: int | None = None) -> PlanReading:
     """The search, and the rule applied to `moves` (None: no plan given). A
     plan passes when it passes `grade_plan` and its net is within RANK_BAND
     of the best passing plan's; making no transfer passes only when no plan
-    does."""
-    search = search_plans(squad, market, blend, prior, bar=bar, band_low=band_low)
+    does. A stopped search knows neither, so it can only fail a plan that
+    one of its own parts beats."""
+    search = search_plans(squad, market, blend, prior, bar=bar, band_low=band_low,
+                          max_nodes=max_nodes)
     free = market.free_transfers
     if moves is None:
         return PlanReading(search, free)
@@ -857,24 +874,26 @@ def read_plans(squad: Sequence[int], moves: Sequence[Move] | None, market: Marke
     if hits:
         return PlanReading(search, free, hits=hits)
     grade = grade_plan(squad, moves, market, blend, prior, bar=bar, band_low=band_low)
-    return PlanReading(search, free, grade, tuple(_rule_reasons(search, grade, blend)))
+    reasons = tuple(_rule_reasons(search, grade, blend))
+    return PlanReading(search, free, grade,
+                       None if search.truncated and not reasons else reasons)
 
 
 def _rule_reasons(search: PlanSearch, grade: PlanGrade, view: View) -> Iterator[str]:
     plan, part, chosen = grade.plan, grade.beaten_by, search.recommended
     if not plan.moves:
         if chosen is not None:
-            yield (f"no transfer made while a plan passes: {_moves_text(chosen, view)} "
-                   f"(net {chosen.net:+.3f})")
+            yield (f"no transfer made while a plan {search.extent} passes: "
+                   f"{_moves_text(chosen, view)} (net {chosen.net:+.3f})")
         return
     if part is not None:
         name = f"its part {_moves_text(part, view)}" if part.moves else "doing nothing"
         yield (f"gains {grade.gain[0]:+.3f} / {grade.gain[1]:+.3f} over {name} (needs "
                f"blend ≥ {_num(grade.bar)}, blend + prior ≥ {FREE_COMBINED_FLOOR:g})")
     top = search.top_net
-    if top is not None and plan.net < top - RANK_BAND - _EPS:
-        yield (f"net {plan.net:+.3f} is more than {RANK_BAND} below the best passing plan's "
-               f"{top:+.3f}")
+    if not search.truncated and top is not None and plan.net < top - RANK_BAND - _EPS:
+        yield (f"net {plan.net:+.3f} is more than {RANK_BAND} below the {top:+.3f} of the "
+               f"best passing plan {search.extent}")
 
 
 def _moves_text(plan: Plan, view: View) -> str:
@@ -882,8 +901,8 @@ def _moves_text(plan: Plan, view: View) -> str:
         or "doing nothing"
 
 
-def _transfers(n: int) -> str:
-    return f"{n} transfer{'' if n == 1 else 's'}"
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
 def plan_lines(reading: PlanReading, view: View) -> Iterator[str]:
@@ -900,27 +919,36 @@ def plan_lines(reading: PlanReading, view: View) -> Iterator[str]:
         yield "plan search: no free transfer held"
     for size in search.sizes:
         plan = search.best.get(size)
-        yield f"  {_transfers(size)}: " + ("none passes" if plan is None
-                                           else _plan_text(plan, view))
+        if size in search.finished:
+            text = "none passes" if plan is None else _plan_text(plan, view)
+        else:
+            text = ("none found before the search stopped" if plan is None else
+                    f"{_plan_text(plan, view)} | best found before the search stopped")
+        yield f"  {_count(size, 'transfer')}: {text}"
     chosen = search.recommended
-    if chosen is None:
+    if search.truncated:
+        yield f"recommended plan: {search.reason}"
+    elif chosen is None:
         yield f"recommended plan: none - {search.reason}"
     else:
         yield (f"recommended plan: {_moves_text(chosen, view)} — {search.reason}; "
                f"--moves {chosen.moves_arg}")
         if chosen.moves != search.best[chosen.size].moves:
-            yield f"  {_transfers(chosen.size)}: {_plan_text(chosen, view)}"
+            yield f"  {_count(chosen.size, 'transfer')}: {_plan_text(chosen, view)}"
     if reading.hits:
         yield (f"plan rule: not judged — the plan takes {reading.hits} hit"
                f"{'' if reading.hits == 1 else 's'}, and the plan rule judges free moves only")
     elif reading.reasons:
         yield f"plan rule: FAIL — {'; '.join(reading.reasons)}"
+    elif reading.grade is not None and reading.reasons is None:
+        yield "plan rule: not judged — the search stopped before it was complete"
     elif reading.grade is not None:
         plan = reading.grade.plan
         yield ("plan rule: PASS — " + (
             f"beats every affordable part of itself, doing nothing included, by the bars of the "
-            f"extra moves; net {plan.net:+.3f}, best passing plan {search.top_net or 0.0:+.3f}"
-            if plan.moves else "no transfer made, and no plan passes"))
+            f"extra moves; net {plan.net:+.3f}, best passing plan {search.extent} "
+            f"{search.top_net or 0.0:+.3f}"
+            if plan.moves else f"no transfer made, and {search.reason}"))
 
 
 def _plan_text(plan: Plan, view: View) -> str:
@@ -938,6 +966,7 @@ def plan_document(reading: PlanReading, view: View) -> dict:
     return {
         "binding": PLAN_RULE_BINDING, "sizes": list(search.sizes), "space": search.space,
         "scored": search.scored, "truncated": search.truncated,
+        "finished": list(search.finished),
         "best": [_plan_dict(plan, view) for _, plan in sorted(search.best.items())],
         "recommended": (None if search.recommended is None
                         else _plan_dict(search.recommended, view)),

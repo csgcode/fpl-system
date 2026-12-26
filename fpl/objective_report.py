@@ -142,7 +142,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         bank_unlocks(squad, market, blend, prior, bar=bar, band_low=band))
     plans = None if args.chip else plan_search.read_plans(
         squad, args.moves, market, blend, prior, bar=bar, band_low=band)
-    if plan_search.PLAN_RULE_BINDING and plans is not None and plans.reasons is not None:
+    if _by_plan_rule(plans):
         report = replace(report, verdict_reasons=plans.reasons)
     if args.format == "json":
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
@@ -160,6 +160,11 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     if args.moves is None:
         return 0
     return 1 if report.verdict_reasons else 0
+
+
+def _by_plan_rule(plans: plan_search.PlanReading | None) -> bool:
+    """Whether the plan rule, not the per-move gates, gives the verdict."""
+    return plan_search.PLAN_RULE_BINDING and plans is not None and plans.reasons is not None
 
 
 @dataclass(frozen=True)
@@ -403,7 +408,7 @@ def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles
     elif report.verdict_reasons:
         yield "verdict: FAIL: " + "; ".join(report.verdict_reasons)
     else:
-        yield "verdict: PASS" + _judged_text(report, blend)
+        yield "verdict: PASS" + _judged_text(report, blend, plans)
     yield from _lineup_lines(gw, list(report.squad_after), blend, band)
 
 
@@ -425,10 +430,10 @@ def _slot_text(bar: Bar | None) -> str:
     return f"bar {bar.text()}" if bar is not None else f"hit gate {HIT_GATE}"
 
 
-def _judged_text(report: PlanReport, blend) -> str:
+def _judged_text(report: PlanReport, blend, plans: plan_search.PlanReading | None) -> str:
     if report.chip or not report.marginals:
         return ""
-    if plan_search.PLAN_RULE_BINDING and not report.hits:
+    if _by_plan_rule(plans):
         return " — judged as one plan by the plan rule"
     judged = "; ".join(f"{_pair(s, blend)} against {_slot_text(b)}"
                        for s, b in zip(report.marginals, report.move_bars))

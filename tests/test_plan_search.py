@@ -26,10 +26,13 @@ from fpl.objective import (
 )
 from fpl.plan_search import (
     ABSENT_BY_WEEK,
+    PlanReading,
     absence,
     bench_value,
     bench_weights,
     grade_plan,
+    plan_document,
+    plan_lines,
     read_plans,
     search_plans,
 )
@@ -427,7 +430,7 @@ def test_no_plan_is_recommended_when_earlier_seasons_lose_more_than_this_one_gai
     prior = view_of(row(16, M, 1), eps=[5, 1, 4, 4, 4, 4, 4, 20, 20, 20, 20, 20, 6, 5, 1])
     found = search(blend, prior)
     assert found.best == {} and found.recommended is None
-    assert found.reason == "no plan passes"
+    assert found.reason == "no plan of up to 3 moves passes"
 
 
 # --------------------------------------------------------------- ranking
@@ -447,7 +450,7 @@ def test_outside_the_band_the_longer_plan_is_recommended():
     found = search(view_of(row(16, M, 8), row(17, F, 5.4)))
     assert found.best[2].net - found.best[1].net == pytest.approx(0.9)
     assert found.recommended == found.best[2]
-    assert found.reason == "highest net of every passing plan"
+    assert found.reason == "highest net of every passing plan of up to 3 moves"
 
 
 def test_in_the_band_at_one_length_the_higher_prior_only_gain_wins():
@@ -466,7 +469,7 @@ def test_a_passing_plan_far_below_the_best_one_fails_the_rules_reading():
                 for into in (16, 17)}
     assert readings[16].verdict == "PASS"
     assert readings[17].verdict == "FAIL"
-    assert "more than 0.5 below the best passing plan's" in readings[17].reasons[0]
+    assert "more than 0.5 below the +28.500 of the best passing plan of up to 1 move" in readings[17].reasons[0]
 
 
 def test_making_no_transfer_passes_only_when_no_plan_does():
@@ -645,6 +648,77 @@ def test_a_stopped_search_says_so():
     assert not full.truncated
     assert search_plans(SQUAD, owned, blend, prior, max_nodes=full.nodes, **kw) == full
     assert search_plans(SQUAD, owned, blend, prior, max_nodes=2, **kw).truncated
+
+
+def stopped_reading(view, moves, *, free=3, nodes=1):
+    return read_plans(SQUAD, moves, market(free=free), view, view, max_nodes=nodes)
+
+
+def test_a_stopped_search_recommends_nothing_and_never_says_no_plan_passes():
+    view = view_of(row(16, M, 5))
+    reading = stopped_reading(view, None)
+    assert reading.search.truncated and reading.search.recommended is None
+    text = "\n".join(plan_lines(reading, view))
+    assert "STOPPED" in text and "no plan" not in text and "none -" not in text
+    assert "3 transfers: none found before the search stopped" in text
+    assert "recommended plan: unknown: search stopped" in text
+    document = plan_document(reading, view)
+    assert document["truncated"] is True and document["recommended"] is None
+    assert document["reason"] == "unknown: search stopped"
+
+
+def test_a_length_searched_to_the_end_before_the_stop_still_says_none_passes():
+    view = view_of(row(16, M, 6, price=70), row(17, F, 1, price=30))
+    full = search(view)
+    assert set(full.best) == {2}
+    stopped = [search(view, max_nodes=n) for n in range(1, full.nodes)]
+    assert all(found.truncated and found.recommended is None for found in stopped)
+    late = stopped[-1]
+    assert 1 in late.finished
+    lines = list(plan_lines(PlanReading(late, 3), view))
+    assert lines[1] == "  1 transfer: none passes"
+
+
+def test_a_best_plan_of_an_unfinished_length_says_it_may_be_beaten():
+    view = view_of(row(16, M, 8), row(17, M, 7), row(18, F, 7), row(19, D, 6))
+    full = search(view)
+    seen = 0
+    for nodes in range(1, full.nodes):
+        found = search(view, max_nodes=nodes)
+        lines = list(plan_lines(PlanReading(found, 3), view))
+        for size, plan in found.best.items():
+            assert ("best found before the search stopped" in lines[size]) \
+                == (size not in found.finished)
+            seen += size not in found.finished
+            if size in found.finished:
+                assert plan == full.best[size]
+    assert seen
+
+
+def test_a_stopped_search_judges_no_plan_except_one_beaten_by_its_own_part():
+    view = view_of(row(16, M, 8), row(17, M, 5))
+    for moves in ([], [Move(8, 16)]):
+        reading = stopped_reading(view, moves)
+        assert reading.reasons is None and reading.verdict is None
+        last = list(plan_lines(reading, view))[-1]
+        assert last == "plan rule: not judged — the search stopped before it was complete"
+        assert plan_document(reading, view)["graded"]["verdict"] is None
+    beaten = stopped_reading(view, [Move(8, 17)])
+    assert beaten.verdict == "FAIL" and "over doing nothing" in beaten.reasons[0]
+
+
+def test_a_comparison_with_the_best_plan_names_the_longest_plan_searched():
+    view = view_of(row(16, M, 8), row(17, M, 7))
+    for free, extent in ((1, "of up to 1 move"), (2, "of up to 2 moves"), (5, "of up to 3 moves")):
+        for moves in (None, [], [Move(8, 16)], [Move(8, 17)]):
+            lines = list(plan_lines(read_plans(SQUAD, moves, market(free=free), view, view), view))
+            told = [line for line in lines if line.startswith(("recommended", "plan rule"))]
+            assert all(extent in line for line in told), told
+    level = view_of(row(16, M, 5))
+    lines = list(plan_lines(read_plans(SQUAD, [], market(), level, level), level))
+    assert lines[-2:] == [
+        "recommended plan: none - no plan of up to 3 moves passes",
+        "plan rule: PASS — no transfer made, and no plan of up to 3 moves passes"]
 
 
 def test_the_space_counts_every_same_shape_choice():
