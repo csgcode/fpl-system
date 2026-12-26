@@ -5,7 +5,7 @@ docs/ep-model.md."""
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -32,6 +32,7 @@ from fpl.ep import (
     build_predictions,
     current_totals,
     defcon_hit_probability,
+    digest_off_values,
     defcon_minutes_factor,
     expected_floor_div,
     finishing_multiplier,
@@ -1520,6 +1521,26 @@ def test_config_refuses_a_half_life_that_is_not_positive(half_life):
 def test_config_refuses_a_blend_k_that_is_not_positive(field, value):
     with pytest.raises(ValueError, match=field):
         ModelConfig(**{field: value})
+
+
+def _switched_on(name, value):
+    """ModelConfig as it reads once the module constant behind `name` is
+    changed to `value`."""
+    original = ModelConfig.__dataclass_fields__[name]
+    return dataclass(frozen=True)(type("Switched", (ModelConfig,), {
+        "__annotations__": {name: original.type},
+        name: field(default=value, metadata=original.metadata)}))
+
+
+@pytest.mark.parametrize("name, on", [("club_half_life_matches", 5.0),
+                                      ("blend_k_history_low", 100.0),
+                                      ("saves_club_normalise", True)])
+def test_switching_a_setting_on_in_the_code_renames_the_model(name, on):
+    switched = _switched_on(name, on)
+    assert switched().digest() == ModelConfig(**{name: on}).digest() != PRODUCTION_DIGEST
+    off = getattr(DEFAULT_CONFIG, name)
+    assert switched(**{name: off}).digest() == PRODUCTION_DIGEST
+    assert digest_off_values()[name] == off
 
 
 def test_config_validation_leaves_the_production_digest():

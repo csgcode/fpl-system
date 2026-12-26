@@ -1114,6 +1114,21 @@ def test_a_baseline_recorded_before_an_off_setting_existed_reproduces_with_it_of
     assert _recorded_baseline(root) == DEFAULT_CONFIG
 
 
+def test_a_record_older_than_a_setting_reads_it_as_off_once_the_code_switches_it_on(
+        tmp_path, monkeypatch):
+    from fpl import backtest, gates
+    from tests.test_ep import _switched_on
+
+    switched = _switched_on("club_half_life_matches", 5.0)
+    monkeypatch.setattr(backtest, "ModelConfig", switched)
+    monkeypatch.setattr(gates, "ModelConfig", switched)
+    root = _baseline_record_without(tmp_path, "club_half_life_matches")
+    assert backtest._recorded_baseline(root).club_half_life_matches is None
+    combined = gates.read_record(COMMITTED_BASELINE.parent, gates.COMBINED)
+    assert "club_half_life_matches" not in combined.shipped_config
+    assert gates.production_config(combined, ()).club_half_life_matches is None
+
+
 def test_the_recorded_baseline_takes_the_user_overrides(tmp_path):
     from fpl.backtest import _recorded_baseline
 

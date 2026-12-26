@@ -26,7 +26,7 @@ from pydantic import (
     model_validator,
 )
 
-from fpl.ep import ModelConfig
+from fpl.ep import ModelConfig, digest_off_values
 from fpl.store import ARCHIVE_STAMP_FORMAT
 
 SCHEMA_VERSION = 2
@@ -332,7 +332,8 @@ def production_config(combined: GateRecord, overrides: Sequence[Override]) -> Mo
                 f"{OVERRIDES} sets {o.field}={value_text(o.config_value)} but combined.json "
                 f"ships {o.field}={value_text(ship[o.field])}; remove the override or the gate "
                 "result")
-    return apply_overrides(ModelConfig(**(combined.shipped_config or {})), overrides)
+    shipped = {**digest_off_values(), **(combined.shipped_config or {})}
+    return apply_overrides(ModelConfig(**shipped), overrides)
 
 
 def summary_lines(records: Sequence[GateRecord],

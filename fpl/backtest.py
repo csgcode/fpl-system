@@ -40,7 +40,7 @@ from fpl.ep import (
     InputsDocument,
     ModelConfig,
     build_predictions,
-    digest_skipped_fields,
+    digest_off_values,
     load_fixtures,
     load_inputs,
     prior_minutes,
@@ -1109,8 +1109,8 @@ def _recorded_baseline(root: Path) -> ModelConfig:
         raise ValueError(f"{gates.record_path(root, gates.BASELINE)} is a record of kind "
                          f"{record.kind}; the baseline must be a model record")
     recorded = record.baseline_config or {}
-    missing = [f.name for f in fields(ModelConfig)
-               if f.name not in recorded and f.name not in digest_skipped_fields()]
+    recorded = {**digest_off_values(), **recorded}
+    missing = [f.name for f in fields(ModelConfig) if f.name not in recorded]
     if missing:
         raise ValueError(f"{gates.record_path(root, gates.BASELINE)}: baseline_config lacks "
                          f"{', '.join(missing)} — the production default would fill it and "

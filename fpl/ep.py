@@ -766,10 +766,11 @@ def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: in
     )
 
 
-# A field marked so is left out of the digest while at its default: adding a
-# setting switched off keeps the digest that existing players files and gate
-# records carry.
-_DIGEST_SKIPS_DEFAULT = "digest_skips_default"
+# The metadata key holding a setting's off value, at which the digest leaves
+# the setting out: adding it switched off keeps the digest that existing
+# players files and gate records carry. It is stated apart from the default,
+# so switching the setting on by changing its constant renames the model.
+_DIGEST_OFF = "digest_off"
 
 
 @dataclass(frozen=True)
@@ -786,17 +787,17 @@ class ModelConfig:
     blend_k_no_history: float | None = None
     finishing_k: float | None = FINISHING_K
     saves_club_normalise: bool = field(default=SAVES_CLUB_NORMALISE,
-                                       metadata={_DIGEST_SKIPS_DEFAULT: True})
+                                       metadata={_DIGEST_OFF: False})
     # The blend K a player with no prior minutes gets; it rises toward
     # blend_k as his pooled prior minutes grow (history_blend_k). None: every
     # player gets blend_k.
     blend_k_history_low: float | None = field(default=BLEND_K_HISTORY_LOW,
-                                              metadata={_DIGEST_SKIPS_DEFAULT: True})
+                                              metadata={_DIGEST_OFF: None})
     # Recency weighting of the club ratings in fixtures.json, in the club's
     # own matches (fpl/fixture_ratings.py). `fpl ep` applies no weighting
     # itself: it refuses a fixtures.json rated at another half-life.
     club_half_life_matches: float | None = field(default=CLUB_HALF_LIFE_MATCHES,
-                                                 metadata={_DIGEST_SKIPS_DEFAULT: True})
+                                                 metadata={_DIGEST_OFF: None})
 
     def __post_init__(self) -> None:
         # An int and the equal float compare equal but repr differently, so
@@ -835,8 +836,8 @@ class ModelConfig:
 
     def digest(self) -> str:
         named = {f.name for f in fields(self)
-                 if not (f.metadata.get(_DIGEST_SKIPS_DEFAULT)
-                         and getattr(self, f.name) == f.default)}
+                 if not (_DIGEST_OFF in f.metadata
+                         and getattr(self, f.name) == f.metadata[_DIGEST_OFF])}
         items = sorted((k, v) for k, v in asdict(self).items() if k in named)
         return hashlib.sha256(repr(items).encode()).hexdigest()[:8]
 
@@ -844,10 +845,11 @@ class ModelConfig:
 DEFAULT_CONFIG = ModelConfig()
 
 
-def digest_skipped_fields() -> frozenset[str]:
-    """ModelConfig fields left out of the digest at their default. A record
-    made before one of them existed was judged with it at that default."""
-    return frozenset(f.name for f in fields(ModelConfig) if f.metadata.get(_DIGEST_SKIPS_DEFAULT))
+def digest_off_values() -> dict[str, Any]:
+    """The off value of every ModelConfig field the digest leaves out while
+    off. A record that lacks one was judged with it off."""
+    return {f.name: f.metadata[_DIGEST_OFF] for f in fields(ModelConfig)
+            if _DIGEST_OFF in f.metadata}
 
 
 class EpResult(_Frozen):
