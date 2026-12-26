@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import datetime, timezone
 
 import pytest
 
@@ -14,13 +15,16 @@ from fpl.fixture_ratings import (
     BASE_AWAY,
     BASE_HOME,
     CS_BAND_ROW_THRESHOLD,
+    FORM_HALF_LIFE_MATCHES,
     K_ATT,
     K_ATT_PROMOTED,
     K_DEFW,
     K_DEFW_PROMOTED,
+    MatchXg,
     RatingInputs,
     blend,
     check_priors_clubs,
+    club_ratings,
     decile,
     implied_attack,
     implied_defence,
@@ -282,6 +286,79 @@ def test_blend_uses_each_club_match_count():
     assert run.clubs["DDD"].raw_att == pytest.approx(expected)
 
 
+# --- recency weighting -------------------------------------------------------
+
+
+def _day(day):
+    return datetime(2026, 8, day, 14, tzinfo=timezone.utc)
+
+
+# AAA's three matches, oldest first; xG 1.54, 1.33 and 3.08 against BBB
+# (prior DEFW 1.0) make implied ATT 1.0, 1.0 and 1.8 (2.0 clipped).
+THREE = [MatchXg(1, 1, "AAA", "BBB", 1.54, 1.33, _day(1)),
+         MatchXg(2, 2, "BBB", "AAA", 1.54, 1.33, _day(8)),
+         MatchXg(3, 3, "AAA", "BBB", 3.08, 1.33, _day(15))]
+
+
+def test_half_life_weighs_the_latest_match_1_and_k_against_the_sum_of_weights():
+    clubs = club_ratings(THREE, parse_priors(priors_doc(PRIORS)), half_life=1.0)
+    assert [m.att for m in clubs["AAA"].matches] == pytest.approx([1.0, 1.0, 1.8])
+    # weights 0.25, 0.5, 1 → (5.7 × 1.2 + 0.25 + 0.5 + 1.8) / (5.7 + 1.75)
+    assert clubs["AAA"].raw_att == pytest.approx(9.39 / 7.45)
+    # xG conceded 1.33, 1.54, 1.33 at the league base → implied DEFW 1.0 each
+    assert clubs["AAA"].raw_defw == pytest.approx((4.0 * 0.8 + 1.75) / 5.75)
+
+
+def test_half_life_leaves_a_club_without_matches_at_its_prior():
+    clubs = club_ratings(THREE, parse_priors(priors_doc(PRIORS)), half_life=1.0)
+    assert (clubs["CCC"].raw_att, clubs["CCC"].raw_defw) == pytest.approx((0.9, 1.1))
+
+
+def test_half_life_ages_a_double_gameweek_by_kickoff_not_fixture_id():
+    double = [MatchXg(1, 1, "AAA", "BBB", 3.08, 1.33, _day(5)),
+              MatchXg(9, 1, "AAA", "BBB", 1.54, 1.33, _day(2))]
+    priors = parse_priors(priors_doc(PRIORS))
+    expected = (5.7 * 1.2 + 1.8 + 0.5 * 1.0) / (5.7 + 1.5)
+    for matches in (double, double[::-1]):
+        assert club_ratings(matches, priors, half_life=1.0)["AAA"].raw_att == pytest.approx(expected)
+
+
+def test_the_form_reading_holds_the_prior_at_its_equal_weight_share():
+    clubs = club_ratings(THREE, parse_priors(priors_doc(PRIORS)), half_life=1.0,
+                         hold_prior_share=True)
+    # Weighted mean of implied ATT (0.25 + 0.5 + 1.8) / 1.75, counted as 3 matches.
+    assert clubs["AAA"].raw_att == pytest.approx((5.7 * 1.2 + 3 * 2.55 / 1.75) / 8.7)
+    assert clubs["AAA"].raw_defw == pytest.approx((4.0 * 0.8 + 3 * 1.0) / 7)
+    assert (clubs["CCC"].raw_att, clubs["CCC"].raw_defw) == pytest.approx((0.9, 1.1))
+
+
+def test_the_run_carries_the_form_reading_whatever_the_model_setting():
+    priors = parse_priors(priors_doc(PRIORS))
+    for half_life in (None, 2.0):
+        run = rate(inputs(), half_life=half_life)
+        assert run.form == club_ratings(run.matches, priors, hold_prior_share=True,
+                                        half_life=FORM_HALF_LIFE_MATCHES)
+    assert FORM_HALF_LIFE_MATCHES == 5.0
+
+
+def test_no_half_life_is_the_plain_average_to_the_last_bit():
+    clubs = rate(inputs()).clubs
+    for club in clubs.values():
+        k = k_for("att", promoted=club.promoted)
+        implied = [m.att for m in club.matches]
+        assert club.raw_att == (k * club.prior_att + sum(implied)) / (k + len(implied))
+
+
+def test_rate_takes_the_half_life_and_moves_only_the_ratings_and_rows():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=1.0)
+    assert plain.half_life is None and recent.half_life == 1.0
+    assert recent.matches == plain.matches
+    assert {c: r.matches for c, r in recent.clubs.items()} == {
+        c: r.matches for c, r in plain.clubs.items()}
+    assert {c: r.raw_att for c, r in recent.clubs.items()} != {
+        c: r.raw_att for c, r in plain.clubs.items()}
+
+
 # --- fixture rows ------------------------------------------------------------
 
 
@@ -339,6 +416,20 @@ def test_output_passes_parse_and_inspect_fixtures():
     document = parse_fixtures(json.loads(render_json(run)))
     check = inspect_fixtures(bootstrap(), document, gw=3)
     assert check.rows_in_window == len(run.rows) and check.blanks == []
+
+
+def test_document_names_the_half_life_only_when_on():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=5.0)
+    assert "half_life" not in render_json(plain)
+    assert parse_fixtures(json.loads(render_json(plain))).club_half_life_matches is None
+    assert parse_fixtures(json.loads(render_json(recent))).club_half_life_matches == 5.0
+
+
+def test_reports_name_the_half_life_only_when_on():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=5.0)
+    line = "club half-life: 5 matches"
+    assert line in summary_lines(recent) and line in render_tables(recent)
+    assert "half-life" not in "\n".join(summary_lines(plain)) + render_tables(plain)
 
 
 def test_same_inputs_same_bytes():
@@ -427,22 +518,24 @@ def test_band_rows_threshold():
 
 def test_delta_dash_without_previous():
     rows = table_rows(section(render_tables(rate(inputs())), "Ratings"))
-    assert rows[0][6] == "Δ gw2"
-    assert all(r[6] == "—" and r[10] == "—" for r in rows[1:])
+    assert rows[0][7] == "Δ gw2"
+    assert all(r[7] == "—" and r[12] == "—" for r in rows[1:])
 
 
 def test_ratings_table_prints_rating_ranks():
     run = rate(inputs())
     rows = table_rows(section(render_tables(run), "Ratings"))
     header = rows[0]
-    assert header[4:6] == ["ATT", "ATT rating rank"]
-    assert header[8:10] == ["DEFW", "DEFW rating rank"]
+    assert header[4:7] == ["ATT", "ATT form", "ATT rating rank"]
+    assert header[9:12] == ["DEFW", "DEFW form", "DEFW rating rank"]
     by_club = {r[0]: r for r in rows[1:]}
     for club, rating in run.clubs.items():
         stronger = sum(other.att > rating.att for other in run.clubs.values())
         meaner = sum(other.defw < rating.defw for other in run.clubs.values())
-        assert by_club[club][5] == str(1 + stronger)
-        assert by_club[club][9] == str(1 + meaner)
+        assert by_club[club][6] == str(1 + stronger)
+        assert by_club[club][11] == str(1 + meaner)
+        assert by_club[club][5] == f"{run.form[club].att:.2f}"
+        assert by_club[club][10] == f"{run.form[club].defw:.2f}"
 
 
 def test_delta_against_previous_ratings():
@@ -451,7 +544,7 @@ def test_delta_against_previous_ratings():
         "ratings": {c: {"att": 1.0, "defw": 1.0} for c in CLUBS}, "fixtures": []})
     run = rate(inputs(previous=previous))
     rows = {r[0]: r for r in table_rows(section(render_tables(run), "Ratings"))[1:]}
-    assert rows["AAA"][6] == f"{run.clubs['AAA'].att - 1.0:+.2f}"
+    assert rows["AAA"][7] == f"{run.clubs['AAA'].att - 1.0:+.2f}"
 
 
 def test_level_ratings_share_a_rank():
@@ -459,8 +552,8 @@ def test_level_ratings_share_a_rank():
     run = rate(inputs(gw=1, live={}, priors=priors_doc(level)))
     rows = {r[0]: r for r in table_rows(section(render_tables(run), "Ratings"))[1:]}
     assert run.clubs["BBB"].att == run.clubs["CCC"].att
-    assert rows["BBB"][5] == rows["CCC"][5] == "2"
-    assert rows["DDD"][5] == "4"
+    assert rows["BBB"][6] == rows["CCC"][6] == "2"
+    assert rows["DDD"][6] == "4"
 
 
 def test_ticker_rank_columns_match_fdr_vs_model():
@@ -479,6 +572,37 @@ def test_fdr_vs_model_ranks():
     rows = table_rows(text)
     assert rows[0][:5] == ["Club", "mean FDR", "FDR rank", "ATT rank", "CS rank"]
     assert sorted(int(r[2]) for r in rows[1:]) == [1, 2, 3, 4]
+
+
+def test_detail_tables_print_the_form_reading_beside_each_season_figure():
+    run = rate(inputs())
+    rows = table_rows(section(render_tables(run), "Detail GW3"))
+    assert rows[0] == ["Club", "Opp", "V", "FDR", "λ_att", "λ_att form", "att", "λ_def",
+                       "P(CS)", "P(CS) form", "def", "±"]
+    for r in rows[1:]:
+        club, opp, venue = r[:3]
+        home, away = (BASE_HOME, BASE_AWAY) if venue == "H" else (BASE_AWAY, BASE_HOME)
+        assert r[5] == f"{home * run.form[club].att * run.form[opp].defw:.2f}"
+        conceded = round(away * run.form[opp].att * run.form[club].defw, 2)
+        assert r[9] == f"{math.exp(-conceded):.2f}"
+
+
+def test_the_form_reading_is_labelled_and_stays_out_of_the_json():
+    run = rate(inputs())
+    text = render_tables(run)
+    label = text[text.index("The `form` columns"):]
+    assert text.index("The `form` columns") < text.index("| Club | promoted |")
+    assert "a reading only: expected points do not use them" in label
+    assert "may never decide or break a tie" in label
+    assert "`form` columns" in section(text, "Detail GW3")
+    assert "form" not in render_json(run)
+
+
+def test_the_form_label_stays_true_when_the_model_weighs_recent_matches():
+    text = render_tables(rate(inputs(), half_life=3.0))
+    assert "expected points do not use them" in text
+    assert "weight halving every 3 club matches" in text
+    assert "differ from the season average" not in text
 
 
 def test_detail_tables_per_window_gw_sorted_by_lambda():

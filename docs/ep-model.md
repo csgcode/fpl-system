@@ -349,6 +349,12 @@ window are ignored; a club with no row for a window gameweek is a blank
 `lambda_def` and `p_cs`; `defw`, `fdr` and `band` (the promoted-club ±15pp
 uncertainty band) are for the analysts' own reads and are not emitted.
 
+One optional key, `club_half_life_matches`, is written only when the club
+half-life is on (§6); without it the ratings weigh every match alike. Every
+command that scores from the file (`ep`, `ep --check` and `objective`)
+refuses when the value differs from the model's own setting, and names
+`fixtures-rate` as the command to run.
+
 ### players-{pos}.json — output
 
 The documented prediction schema (`id name team price p_start p_start_gw
@@ -489,6 +495,21 @@ Steps:
    | DEFW | 4.0 | 3.0 |
 
    The prior keeps at least 25% weight through GW10 (k / (k + 9)).
+
+   A setting that is off, `club_half_life_matches`
+   (`CLUB_HALF_LIFE_MATCHES = None`), makes recent matches count more: a
+   club's latest match gets weight 1 and each older one 0.5^(age / half-life),
+   the age counted in that club's own matches. The rating becomes
+   (k × prior + Σ weight × implied) / (k + Σ weight), with the same k and the
+   same weights for ATT and DEFW. With a half-life of 1 and three matches the
+   weights are 0.25, 0.5 and 1. The two matches of a double gameweek are
+   ordered by kickoff time. The weights add up to less than the number of
+   matches, so the setting also gives the prior more say than it has today: at
+   a half-life of 5 the weights never add up to more than about 7.7. It uses
+   match xG only, never results. Off, `fixtures.json` and the `model` digest
+   are the same as without the setting. On, `fixtures.json` names the
+   half-life, and the players files carry a different `model` digest. It is
+   tested with `fpl backtest --rerate-fixtures` (§8).
 6. ATT and DEFW are each rescaled to a 20-club mean of 1.00, then rounded to
    2 decimals. At GW1, with no matches, the ratings are the priors rescaled.
 7. Rows for GW N to N+5 (never past GW38): λ_att = base × ATT_club ×
@@ -500,13 +521,38 @@ Steps:
 The command prints the rounds and matches used, how many player-rounds were
 recovered from event-live, the clip count, the league's xG per match against
 the 1.54 + 1.33 base, and the window's blanks and doubles. `fixtures-tables.md`
-holds the ratings with their Δ, the implied ratings by round, the attack and
+holds the ratings with their Δ and form reading, the implied ratings by round, the attack and
 defence tickers, the swings, FDR against the model's ranks, the promoted-club
 rows with P(CS) ≥ 0.30, and one detail table per window gameweek. Every rank
 is printed in its own column: `ATT rating rank` and `DEFW rating rank` in the
 ratings table (level clubs share a rank), `ATT rank` and `CS rank` in the
 tickers and in the FDR table. The fixture analyst quotes these tables, ranks
 included, and never recomputes them.
+
+**The form reading.** Next to each season figure, `fixtures-tables.md` prints
+what it would be if recent matches counted more: `ATT form` and `DEFW form` in
+the ratings table, and `λ_att form` and `P(CS) form` in the detail tables,
+beside FPL's own difficulty (FDR). It is there to be read. `fixtures.json`
+never holds it, expected points do not use it, and it may not decide or break
+a tie in a transfer, captain or lineup choice.
+
+- A match's weight halves every 5 club matches (`FORM_HALF_LIFE_MATCHES`),
+  aged as in step 5. This constant is separate from the club half-life, which
+  is a model setting.
+- Rating = (k × prior + n × weighted mean of implied) / (k + n), where n is
+  the number of matches and k is as in step 5. It is then rescaled to a mean
+  of 1.00 and rounded. A club with no matches keeps its prior.
+- The prior keeps the share it has in an equal-weight average. The weights
+  add up to less than n, so the club half-life's formula would also move each
+  rating toward its GW1 prior. The gap between form and season would then mix
+  recent matches with that move, while here it comes from recent matches
+  alone.
+- λ_att form = base × ATT form of the club × DEFW form of the opponent, and
+  P(CS) form = e^(−the opponent's λ_att form).
+- The season rating already counts the recent matches, and the player rates
+  give them extra weight (§2). Acting on the gap would count the same matches
+  twice. With the GW17 ratings and the rounds put in random order, about 95
+  gaps in 100 were 0.09 or less, so a gap below 0.10 says nothing.
 
 ## 7. Squad objective (`fpl objective`)
 
@@ -1069,6 +1115,7 @@ scores:
 | finishing multiplier | `FINISHING_K` (None) | `finishing` (3–7), `finishing-gw11` (3–11) |
 | dividing saves by the keeper's own club's defence | `SAVES_CLUB_NORMALISE` (False) | `saves-club` (3–7 only) |
 | a blend K that grows with the player's prior minutes (§2) | `BLEND_K_HISTORY_LOW` (None) | none yet: manifest entry `history-k`, due about GW19 on rounds 3–18 |
+| weighting a club's recent matches more in its ratings (§6) | `CLUB_HALF_LIFE_MATCHES` (None) | none yet: manifest entry `club-half-life`, due about GW19 on rounds 3–18 |
 
 Each gate was first recorded on rounds 3–7. A backtest record whose name
 ends in `-gw11` runs the same test again on rounds 3–11, which scores 4008
@@ -1086,6 +1133,20 @@ picks `blend_k` 300, half the current 600, in every held-out round. ΔMAE is
 rule except the effect rule (ΔMAE ≤ −0.01): the gain is consistent, but less
 than half the size the gate asks for before a change ships. On rounds 3–7 it
 failed the same way.
+
+A replay of rounds 3–15 tried a club half-life of 5 matches (§6), with both
+sides rated again. The mean squared error of the player predictions fell by
+0.0090, about 0.15% of its size, with a 95% interval, allowing for shared
+errors within a round and within a club, of [−0.022, +0.004]. About half of
+the gain comes from round 15. The half-life did better than 98.5% of 400
+trials in which each club's matches were put in a random order (93.5% with
+round 15 left out), so the order of the matches does seem to matter. The gain
+does not come from the extra weight the setting gives the prior: that weight
+without the recency gave no gain. The same rounds had been examined before,
+when the value 5 was chosen, so this is a reason to run the gate and not
+proof. Under the present rules the setting would fail on these rounds: ΔMAE
+is −0.001 where the effect rule asks for −0.01. Rounds 16 and 17 have not
+been scored with it.
 
 The policy gates asked whether the analysts should stop discounting players
 at promoted clubs (`drop-promoted`) and players with no PL history
@@ -1181,12 +1242,14 @@ uv run python -m fpl gates --gw 8 --render
   `gates --render` rewrites the table at the end of this section.
 - Without `--record` or `--record-all` the command writes nothing, so trying a
   variant is free: `--set blend_k=450`, or `--sweep blend_k=300,450 --cv`.
-- The `history-k` entry has no record yet. Its gate is due around GW19, on
-  rounds 3–18:
+- The `history-k` and `club-half-life` entries have no record yet. Their
+  gates are due around GW19, on rounds 3–18:
   `uv run python -m fpl backtest --gw 19 --rounds 3-18 --manifest data/model/gates/manifest.toml --record-all`.
-  Every other entry already has a record, so that run records `history-k`
+  Every other entry already has a record, so that run records those two
   only, then writes `combined.json` again on rounds 3–18. Add `--force` to
-  run every entry again on those rounds.
+  run every entry again on those rounds. To record the club half-life alone,
+  outside the manifest:
+  `uv run python -m fpl backtest --gw 19 --rounds 3-18 --rerate-fixtures --set club_half_life_matches=5 --record club-half-life-gw18`.
 - If a gate later ships a value for a setting `overrides.toml` also sets, the
   test that ties `DEFAULT_CONFIG` to the records fails until the user removes
   one of the two.
@@ -1247,6 +1310,37 @@ the round-7 summaries did not hold, so they are no longer scored on the
 league mean. In the `-gw11` records the gap is about 0.0005 for round 8 and
 0 for rounds 9–11.
 
+### Rating the fixtures again
+
+A round is normally scored on its saved `fixtures.json`, which holds ratings
+already worked out, so a change to the ratings would have no effect.
+`--rerate-fixtures` rates every round again, as `fixtures-rate` would have
+for that gameweek, for the baseline and the variant alike, each at its own
+club half-life. The analysts' inputs stay as they were. The output's first
+line then ends in `fixtures re-rated`.
+
+- For round r it reads the gw r `bootstrap.json` and `fixtures.json`, both
+  fetched before the deadline, the match rows of rounds before r, and
+  `club-priors.json`. The drift check also covers `club-priors.json`, for
+  every round whose decision commit holds that file.
+- The match rows are limited by round number, not by fetch time: the
+  event-live snapshots of rounds 2–5 were fetched again in October, so a late
+  correction to one of those matches would be included. The players' own
+  match history has the same limit.
+- With no half-life, the re-rated file equals the saved one exactly from
+  GW6 on (GW6 differs only by a final line break). In GW3–GW5, rated before
+  `fixtures-rate` existed, no rating differs by more than 0.01 and no λ by
+  more than 0.02.
+- Without the flag, a config with a club half-life is refused.
+- In a `--record-all` run, an entry asks for this with `--rerate-fixtures` in
+  its arguments. A comparison also re-rates both sides whenever the saved
+  `fixtures.json` of any of its rounds was rated at another club half-life
+  than either of its configs. That happens to the later entries and to
+  `combined.json` once a half-life passes, and to rounds saved with a
+  half-life while the `baseline` record still has none. The two sides of a comparison are
+  therefore always rated in the same way. Each record says which way under
+  `data.fixtures`: `saved` or `re-rated`.
+
 ### The gate
 
 Lines are paired by (round, id). Per line, d = |e_variant| − |e_baseline|,
@@ -1269,6 +1363,15 @@ A variant beats the baseline iff all five hold:
 
 For a sweep, the variant's lines are its leave-one-round-out (LORO) predictions.
 The output always prints the per-round ΔMAE.
+
+After the verdict, the output prints the change in squared error, mean
+(e_variant² − e_baseline²), with an interval clustered in the same way. The
+lowest absolute error belongs to a forecast of the median, and the lowest
+squared error to a forecast of the mean, which is what expected points are.
+Points are skewed, so the two can disagree. The squared error is information
+only: no rule reads it and it never changes the verdict. New records hold it
+under `comparison.squared`, and `gates --summary` prints it for them; older
+records do not have it.
 
 ### Sweeps: leave-one-round-out and the ship value
 

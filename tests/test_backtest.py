@@ -20,12 +20,13 @@ from fpl.backtest import (
     hypothesis,
     load_round,
     p4_calibration,
+    round_fixtures,
     score_round,
     ship_value,
     signed,
     strip_attack_mult,
 )
-from fpl.ep import DEFAULT_CONFIG, InputsDocument, build_predictions
+from fpl.ep import DEFAULT_CONFIG, InputsDocument, build_predictions, parse_fixtures
 from fpl.models import Position
 from fpl.store import ARCHIVE_STAMP_FORMAT, SnapshotStore
 from tests.factories import (
@@ -307,6 +308,93 @@ def test_load_round_from_store_refuses_inputs_ids_without_history(tmp_path):
     message = str(refused.value)
     assert "gw3: 1 inputs id(s) have no history in the season store (7)" in message
     assert "--missing-past" in message
+
+
+# --- fixtures rated again from what the round knew ----------------------------
+
+
+def _rerated_world(tmp_path: Path):
+    from fpl.season_store import History
+
+    raw, analysis, db = _store_world(tmp_path)
+    return raw, analysis, History("store", raw, db)
+
+
+CLUB_HALF_LIFE = replace(DEFAULT_CONFIG, club_half_life_matches=1.0)
+
+
+def test_rerated_fixtures_are_what_fixtures_rate_writes(tmp_path):
+    from fpl.fixture_ratings import load_inputs, rate, render_json
+
+    raw, analysis, history = _rerated_world(tmp_path)
+    data = _load(raw, analysis, history=history, rerate=True)
+    for config in (DEFAULT_CONFIG, CLUB_HALF_LIFE):
+        run = rate(load_inputs(SnapshotStore(raw), GW, priors_path=analysis / "club-priors.json",
+                               analysis_root=analysis, history=history),
+                   half_life=config.club_half_life_matches)
+        assert round_fixtures(data, config, rerate=True).model_dump() == parse_fixtures(
+            json.loads(render_json(run))).model_dump()
+    assert round_fixtures(data, DEFAULT_CONFIG) is data.fixtures
+
+
+def test_a_club_half_life_changes_the_rerated_scores(tmp_path):
+    raw, analysis, history = _rerated_world(tmp_path)
+    data = _load(raw, analysis, history=history, rerate=True)
+    plain = score_round(data, DEFAULT_CONFIG, rerate=True).lines
+    recent = score_round(data, CLUB_HALF_LIFE, rerate=True).lines
+    assert [line.id for line in plain] == [line.id for line in recent]
+    assert [line.predicted for line in plain] != [line.predicted for line in recent]
+
+
+def test_a_club_half_life_on_the_saved_fixtures_refuses(world):
+    _, raw, analysis = world
+    with pytest.raises(ValueError, match="--rerate-fixtures"):
+        score_round(_load(raw, analysis), CLUB_HALF_LIFE)
+
+
+def test_the_rounds_own_matches_never_reach_its_rerated_fixtures(tmp_path):
+    from fpl.season_store import History
+    from tests.test_season_store import three_rounds
+
+    raw, analysis, history = _rerated_world(tmp_path)
+    before = round_fixtures(_load(raw, analysis, history=history, rerate=True),
+                            CLUB_HALF_LIFE, rerate=True)
+
+    def with_xg(root: Path, round_: int):
+        season = three_rounds()
+        season.matches = [replace(m, xg="3.00") if season.fixtures[m.fixture][0] == round_ else m
+                          for m in season.matches]
+        season.write(root / "raw", range(1, 5))
+        other = History("store", root / "raw", root / "s.sqlite")
+        return round_fixtures(_load(root / "raw", analysis, history=other, rerate=True),
+                              CLUB_HALF_LIFE, rerate=True)
+
+    assert with_xg(tmp_path / "own", GW) == before
+    assert with_xg(tmp_path / "earlier", GW - 1) != before
+
+
+def test_rerating_refuses_a_fixture_list_fetched_after_the_deadline(world):
+    _, raw, analysis = world
+    SnapshotStore(raw, now=_at(AFTER)).save(
+        GW, "fixtures", [fixture_payload(id=1, event=GW)], "seed://test")
+    with pytest.raises(ValueError, match="fixtures.json was fetched"):
+        _load(raw, analysis, rerate=True)
+
+
+def test_rerating_checks_the_club_priors_for_drift(tmp_path):
+    raw, analysis, history = _rerated_world(tmp_path)
+    init_repo(tmp_path)
+    final = tmp_path / "decisions" / f"gw{GW}" / "final.md"
+    final.parent.mkdir(parents=True)
+    final.write_text("# Final\n", encoding="utf-8")
+    _commit_world(tmp_path, "gw3: decision")
+    assert _load(raw, analysis, history=history, rerate=True).gw == GW
+
+    _write_json(analysis / "club-priors.json",
+                priors_doc({c: (1.1, 1.0, False) for c in ("C1", "C2", "C3")}))
+    assert _load(raw, analysis, history=history).gw == GW
+    with pytest.raises(ValueError, match="analysis/club-priors.json"):
+        _load(raw, analysis, history=history, rerate=True)
 
 
 def _commit_world(root: Path, message: str) -> str:
@@ -602,6 +690,32 @@ def test_compare_reports_paired_delta_and_gate():
     assert set(result.slices) == {"promoted", "no_history"}
     assert (result.slices["promoted"].n, result.slices["promoted"].variant.bias) == (1, 1.0)
     assert (result.slices["no_history"].n, result.slices["no_history"].delta_mae) == (1, -1.0)
+
+
+def test_compare_reports_the_squared_error_change_with_its_clustered_interval():
+    clubs = {1: "TST", 2: "TST", 3: "OPP", 4: "OPP"}
+
+    def side(errors):
+        return [_line(e, id=i, club=clubs[i]) for i, e in zip(clubs, errors)]
+
+    result = compare(side([2, -2, 4, -4]), side([1, -1, 2, -3]))
+    # e_v² − e_b² = −3, −3, −12, −7: mean −6.25; cluster sums 6.5 and −6.5
+    se = math.sqrt(2 * 6.5 ** 2) / 4
+    assert result.squared.delta == pytest.approx(-6.25)
+    assert result.squared.se == pytest.approx(se)
+    assert result.squared.ci == pytest.approx((-6.25 - 1.96 * se, -6.25 + 1.96 * se))
+
+
+def test_the_squared_error_never_decides_the_verdict():
+    """The absolute error improves on every line, so the five rules pass,
+    while one large miss growing makes the squared error worse."""
+    baseline = [_line(e, id=i) for i, e in enumerate([2.0] * 9 + [1.0], start=1)]
+    variant = [_line(e, id=i) for i, e in enumerate([1.0] * 9 + [6.5], start=1)]
+    result = compare(baseline, variant)
+    assert result.squared.delta > 0 > result.delta_mae
+    assert not any("squared" in reason for reason in result.reasons)
+    improving = compare(*_sides([2, -2], [1, -1]))
+    assert improving.beats and improving.squared.delta < 0
 
 
 def test_compare_slice_with_no_lines_is_none():
@@ -998,6 +1112,21 @@ def test_a_baseline_recorded_before_an_off_setting_existed_reproduces_with_it_of
 
     root = _baseline_record_without(tmp_path, "saves_club_normalise")
     assert _recorded_baseline(root) == DEFAULT_CONFIG
+
+
+def test_a_record_older_than_a_setting_reads_it_as_off_once_the_code_switches_it_on(
+        tmp_path, monkeypatch):
+    from fpl import backtest, gates
+    from tests.test_ep import _switched_on
+
+    switched = _switched_on("club_half_life_matches", 5.0)
+    monkeypatch.setattr(backtest, "ModelConfig", switched)
+    monkeypatch.setattr(gates, "ModelConfig", switched)
+    root = _baseline_record_without(tmp_path, "club_half_life_matches")
+    assert backtest._recorded_baseline(root).club_half_life_matches is None
+    combined = gates.read_record(COMMITTED_BASELINE.parent, gates.COMBINED)
+    assert "club_half_life_matches" not in combined.shipped_config
+    assert gates.production_config(combined, ()).club_half_life_matches is None
 
 
 def test_the_recorded_baseline_takes_the_user_overrides(tmp_path):

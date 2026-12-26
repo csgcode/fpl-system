@@ -114,6 +114,9 @@ analysis files but must form independent judgments.
    row with neither a number nor a named rule.
    MED: a `standing` row whose reason does not say how this plan honours it,
    or that the plan visibly contradicts; a deferral whose revisit GW > N+2.
+13. Form columns: a transfer, captain, XI, bench or chip reason, a tie-break
+   or an adjusted figure that cites the `form` columns of fixtures-tables.md
+   is a HIGH finding. They are a reading EP does not use.
 
 ## Output → data/decisions/gw{N}/review.md
 Findings list with severity + concrete alternative for every HIGH.

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from fpl import gates
-from fpl.ep import DEFAULT_CONFIG, ModelConfig
+from fpl.ep import DEFAULT_CONFIG
 
 REPO = Path(__file__).resolve().parent.parent
 GATES_ROOT = REPO / "data" / "model" / "gates"
@@ -33,7 +33,7 @@ def test_every_committed_override_changes_a_model_setting():
     anything else) and moves production off the gate-shipped value."""
     if not COMBINED.exists():
         return
-    shipped = ModelConfig(**gates.read_record(GATES_ROOT, gates.COMBINED).shipped_config)
+    shipped = gates.production_config(gates.read_record(GATES_ROOT, gates.COMBINED), ())
     for override in gates.load_overrides(GATES_ROOT):
         assert getattr(shipped, override.field) != override.config_value, override.field
         assert getattr(DEFAULT_CONFIG, override.field) == override.config_value, override.field

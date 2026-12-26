@@ -76,6 +76,20 @@ def test_gates_summary_prints_report_and_status_lines(gates_root, capsys):
     assert lines[failing + 1].strip() == "rejected: ΔMAE −0.0043 > −0.01 (effect)"
 
 
+def test_gates_summary_adds_the_squared_error_to_records_that_hold_it(gates_root, capsys):
+    record = {**FAILING, "comparison": {
+        **FAILING["comparison"], "squared": {"delta": -0.0312, "se": 0.01, "ci": [-0.051, -0.012]}}}
+    (gates_root / "k300.json").write_text(json.dumps(record), encoding="utf-8")
+    before = gates.render([gates.GateRecord.model_validate(FAILING)])
+    assert gates.render([gates.GateRecord.model_validate(record)]) == before
+    assert main(["gates", "--gw", "8", "--summary", "--gates-root", str(gates_root)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    failing = next(i for i, line in enumerate(lines) if line.startswith("k300: FAIL"))
+    assert lines[failing + 1].strip() == (
+        "rejected: ΔMAE −0.0043 > −0.01 (effect) · squared error (not a gate rule): "
+        "Δ −0.0312 [CI −0.051, −0.012]")
+
+
 def test_gates_summary_marks_a_pass_reverted_by_combined(gates_root, capsys):
     combined = _record("combined", kind="combined", ship={}, shipped_config=asdict(DEFAULT_CONFIG),
                        reverted=["k450"], recorded_at="2026-10-21T09:00:03+00:00")

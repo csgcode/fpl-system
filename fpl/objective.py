@@ -32,7 +32,7 @@ import bisect
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import NamedTuple
@@ -1138,15 +1138,22 @@ def position_inputs(store: SnapshotStore, analysis_root: Path, gw: int, bootstra
 
 
 def prior_documents(store: SnapshotStore, analysis_root: Path, gw: int,
-                    bootstrap: Bootstrap, history: History | None = None) -> list[dict]:
+                    bootstrap: Bootstrap, history: History | None = None, *,
+                    historical: bool = False) -> list[dict]:
     """The prior-only reading: every inputs-*.json at prior weight 1.0, scored
-    and rounded exactly as `fpl ep` writes players-*.json."""
+    and rounded exactly as `fpl ep` writes players-*.json. `historical` takes
+    the club half-life fixtures.json was rated with instead of refusing one
+    that differs from this code's."""
     fixtures = load_fixtures(analysis_root / f"gw{gw}" / "fixtures.json")
+    config = DEFAULT_CONFIG
+    if historical:
+        config = replace(config, club_half_life_matches=fixtures.club_half_life_matches)
     documents: list[dict] = []
     for scored in position_inputs(store, analysis_root, gw, bootstrap, history):
         result = build_predictions(bootstrap, scored.summaries, fixtures,
                                    force_prior_weight(scored.inputs, 1.0), gw=gw,
-                                   allow_missing=scored.unjudged, history_from=scored.source)
+                                   allow_missing=scored.unjudged, config=config,
+                                   history_from=scored.source)
         documents += result.to_documents()
     return documents
 
@@ -1173,14 +1180,16 @@ def load_views(store: SnapshotStore, analysis_root: Path, gw: int,
     """(blend, prior): players-*.json as published, and the prior-only
     reading rebuilt in memory from the same inputs. `check_digest=False`
     is for reading historical files, whose stamps may predate this code's
-    model; the prior view is then rebuilt with this code regardless."""
+    model; the prior view is then rebuilt with this code regardless, at the
+    club half-life the files were rated with."""
     bootstrap = load_cached_bootstrap(store, gw)
     blend_documents, digests = _players_documents(analysis_root / f"gw{gw}")
     if check_digest:
         _check_model_digests(digests)
     blend = rows_from_documents(blend_documents, bootstrap)
-    prior = rows_from_documents(prior_documents(store, analysis_root, gw, bootstrap, history),
-                                bootstrap)
+    prior = rows_from_documents(
+        prior_documents(store, analysis_root, gw, bootstrap, history,
+                        historical=not check_digest), bootstrap)
     return blend, prior
 
 

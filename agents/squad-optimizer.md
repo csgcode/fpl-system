@@ -111,6 +111,11 @@ tracked, but no bar moves off 1.5 until one is given a number.
 
 Never transfer for one good fixture what the ticker says turns bad in two.
 
+The `form` columns in fixtures-tables.md are a reading EP does not use. Never
+cite them as a reason for a transfer, captain, XI, bench or chip choice, to
+break a tie, or to adjust a printed figure; the red-team fails a proposal
+whose reasons name them.
+
 ## Promoted-club band (C4/C12)
 A promoted club's ratings are assumed, so its fixtures carry a ±15pp band on
 P(CS): `band: true` on the club's row in fixtures.json, listed in the

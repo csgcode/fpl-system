@@ -191,6 +191,8 @@ longer applies. A correction to the arithmetic is a code change
 through overrides.
 
 ## Off limits
+- Using the `form` columns of fixtures-tables.md, or a mention of them, as a
+  reason for an override or a start probability. EP does not use club form.
 - Computing EP, per-90 rates or blends yourself, or any script that reproduces
   the formula.
 - Reading bootstrap.json, whole retro files, whole fixtures.md, or last GW's

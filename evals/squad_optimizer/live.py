@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from evals.harness.checks import Check, CheckResult, Status, run_checks
-from evals.harness.decided import allow_ruled_out_args
+from evals.harness.decided import allow_ruled_out_args, at_code_half_life
 from evals.harness.live import (
     JudgeVerdict,
     LiveOutcome,
@@ -137,6 +137,8 @@ def case_files(case: LiveCase) -> dict[str, bytes]:
             keep[path] = data
         elif path == "data/entry.json":
             keep[path] = data
+    fixtures = f"{analysis}/fixtures.json"
+    keep[fixtures] = at_code_half_life(keep[fixtures])
     view = VIEWS[case.view]
     keep[f"{raw}/bootstrap.json"] = read_source(REPO_ROOT, view.bootstrap)
     stamp = re.search(r"bootstrap-(\d{8}T\d{6})_(\d+)Z", view.bootstrap.path)

@@ -54,6 +54,11 @@ kind = "model"
 argv = ["--sweep", "blend_k_history_low=none,100,200,300", "--cv"]
 
 [[gate]]
+name = "club-half-life"
+kind = "model"
+argv = ["--rerate-fixtures", "--set", "club_half_life_matches=5"]
+
+[[gate]]
 name = "p4"
 kind = "calibration"
 argv = []

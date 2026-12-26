@@ -5,7 +5,7 @@ docs/ep-model.md."""
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 import pytest
 
@@ -32,6 +32,7 @@ from fpl.ep import (
     build_predictions,
     current_totals,
     defcon_hit_probability,
+    digest_off_values,
     defcon_minutes_factor,
     expected_floor_div,
     finishing_multiplier,
@@ -667,6 +668,62 @@ def test_history_scaled_blend_k_renames_the_model_only_when_on():
     assert ModelConfig(blend_k_history_low=None).digest() == PRODUCTION_DIGEST
     assert ModelConfig(blend_k_history_low=100).digest() == ModelConfig(
         blend_k_history_low=100.0).digest() != PRODUCTION_DIGEST
+
+
+def test_club_half_life_is_off_and_renames_the_model_only_when_on():
+    assert DEFAULT_CONFIG.club_half_life_matches is None
+    assert ModelConfig(club_half_life_matches=None).digest() == PRODUCTION_DIGEST
+    assert ModelConfig(club_half_life_matches=5).digest() == ModelConfig(
+        club_half_life_matches=5.0).digest() != PRODUCTION_DIGEST
+
+
+@pytest.mark.parametrize("value", [0, -5.0, float("inf"), float("nan")])
+def test_config_refuses_a_club_half_life_that_is_not_a_positive_number(value):
+    with pytest.raises(ValueError, match="club_half_life_matches"):
+        ModelConfig(club_half_life_matches=value)
+
+
+def _rated_at(half_life):
+    document = fixtures_doc()
+    return document if half_life is None else document.model_copy(
+        update={"club_half_life_matches": half_life})
+
+
+@pytest.mark.parametrize("rated, wanted", [(5.0, None), (None, 5.0), (3.0, 5.0)])
+def test_a_fixtures_file_rated_at_another_half_life_refuses(rated, wanted):
+    bootstrap = make_bootstrap([player()])
+    config = replace(DEFAULT_CONFIG, club_half_life_matches=wanted)
+    for check in (
+        lambda: build_predictions(bootstrap, {1: summary()}, _rated_at(rated),
+                                  inputs_doc("MID", [judged()]), gw=GW, config=config),
+        lambda: inspect_fixtures(bootstrap, _rated_at(rated), gw=GW, config=config),
+    ):
+        with pytest.raises(ValueError) as refused:
+            check()
+        message = str(refused.value)
+        assert f"rated with club half-life {'none' if rated is None else f'{rated:g}'}" in message
+        assert f"uses club half-life {'none' if wanted is None else f'{wanted:g}'}" in message
+        assert f"'fixtures-rate --gw {GW}'" in message
+        assert f"'fixtures-rate --gw {GW} --analysis-root <that root>'" in message
+
+
+def test_a_fixtures_file_rated_at_the_models_half_life_scores():
+    config = replace(DEFAULT_CONFIG, club_half_life_matches=5.0)
+    result = build_predictions(make_bootstrap([player()]), {1: summary()}, _rated_at(5.0),
+                               inputs_doc("MID", [judged()]), gw=GW, config=config)
+    assert len(result.rows) == 1
+
+
+def test_fixtures_contract_takes_a_whole_number_half_life():
+    raw = {**fixtures_doc().model_dump(mode="json"), "club_half_life_matches": 5}
+    assert parse_fixtures(raw).club_half_life_matches == 5.0
+
+
+@pytest.mark.parametrize("value", [0, -1, "x", "5", True])
+def test_fixtures_contract_refuses_a_half_life_that_is_not_a_positive_number(value):
+    raw = {**fixtures_doc().model_dump(mode="json"), "club_half_life_matches": value}
+    with pytest.raises(ValueError, match="club_half_life_matches"):
+        parse_fixtures(raw)
 
 
 def test_missing_summary_falls_back_to_league_mean_and_is_listed():
@@ -1470,6 +1527,26 @@ def test_config_refuses_a_half_life_that_is_not_positive(half_life):
 def test_config_refuses_a_blend_k_that_is_not_positive(field, value):
     with pytest.raises(ValueError, match=field):
         ModelConfig(**{field: value})
+
+
+def _switched_on(name, value):
+    """ModelConfig as it reads once the module constant behind `name` is
+    changed to `value`."""
+    original = ModelConfig.__dataclass_fields__[name]
+    return dataclass(frozen=True)(type("Switched", (ModelConfig,), {
+        "__annotations__": {name: original.type},
+        name: field(default=value, metadata=original.metadata)}))
+
+
+@pytest.mark.parametrize("name, on", [("club_half_life_matches", 5.0),
+                                      ("blend_k_history_low", 100.0),
+                                      ("saves_club_normalise", True)])
+def test_switching_a_setting_on_in_the_code_renames_the_model(name, on):
+    switched = _switched_on(name, on)
+    assert switched().digest() == ModelConfig(**{name: on}).digest() != PRODUCTION_DIGEST
+    off = getattr(DEFAULT_CONFIG, name)
+    assert switched(**{name: off}).digest() == PRODUCTION_DIGEST
+    assert digest_off_values()[name] == off
 
 
 def test_config_validation_leaves_the_production_digest():

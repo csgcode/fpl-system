@@ -4,7 +4,9 @@ explodes if anything reaches for the network."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
+from fpl import __main__ as cli
 from fpl.__main__ import main
 from fpl.api import FplApi
 from fpl.ep import parse_fixtures
@@ -131,3 +133,13 @@ def test_never_builds_a_gateway(tmp_path, capsys):
                  "--analysis-root", str(tmp_path / "analysis"), "--history-from", "summaries"],
                 service_factory=factory)
     assert code == 0
+
+
+def test_rates_at_the_production_half_life(tmp_path, capsys, monkeypatch):
+    analysis = seed(tmp_path)
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG",
+                        replace(cli.DEFAULT_CONFIG, club_half_life_matches=5.0))
+    assert run(tmp_path) == 0
+    assert "club half-life: 5 matches" in capsys.readouterr().out
+    document = json.loads((analysis / "gw2" / "fixtures.json").read_text(encoding="utf-8"))
+    assert document["club_half_life_matches"] == 5.0

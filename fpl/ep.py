@@ -64,6 +64,7 @@ SAVES_CLUB_NORMALISE = False
 BLEND_ON_EFFECTIVE_MINUTES = False
 FINISHING_K: float | None = None
 BLEND_K_HISTORY_LOW: float | None = None
+CLUB_HALF_LIFE_MATCHES: float | None = None
 # Starts-equivalent pseudo-counts: bonus per start is noisy match to match and
 # barely differs between players, so a player's own record needs dozens of
 # starts before it outweighs the position mean.
@@ -286,6 +287,8 @@ class FixturesDocument(_Contract):
     schema_version: Literal[SCHEMA_VERSION]  # type: ignore[valid-type]
     gw: int = Field(ge=MIN_GW, le=MAX_GW)
     base_lambda: BaseLambda
+    club_half_life_matches: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, strict=True)
     ratings: dict[str, ClubRating]
     fixtures: list[FixtureRow]
 
@@ -733,11 +736,27 @@ class FixturesCheck(_Frozen):
     blanks: list[str]
 
 
-def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: int) -> FixturesCheck:
+def check_club_half_life(fixtures: FixturesDocument, config: ModelConfig) -> None:
+    """Refuses fixtures.json rated at another club half-life than the
+    model's: its λ and P(CS) would belong to a different model."""
+    rated, wanted = (("none" if value is None else f"{value:g}") for value in (
+        fixtures.club_half_life_matches, config.club_half_life_matches))
+    if fixtures.club_half_life_matches != config.club_half_life_matches:
+        raise ValueError(
+            f"fixtures.json for gw{fixtures.gw} was rated with club half-life {rated}, but the "
+            f"model uses club half-life {wanted} — rate it again with "
+            f"'fixtures-rate --gw {fixtures.gw}'; for a file under another --analysis-root, "
+            f"'fixtures-rate --gw {fixtures.gw} --analysis-root <that root>', or the weekly "
+            "file is rewritten instead")
+
+
+def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: int,
+                     config: ModelConfig | None = None) -> FixturesCheck:
     """Everything build_predictions would refuse about fixtures.json, without
     needing an inputs file — the fixture analyst's self-check."""
     if fixtures.gw != gw:
         raise ValueError(f"fixtures.json is for gw{fixtures.gw}, not gw{gw}")
+    check_club_half_life(fixtures, config or DEFAULT_CONFIG)
     clubs = {team.short_name for team in bootstrap.teams}
     _check_clubs(fixtures, clubs)
     _check_fixture_rows(fixtures)
@@ -752,10 +771,11 @@ def inspect_fixtures(bootstrap: Bootstrap, fixtures: FixturesDocument, *, gw: in
     )
 
 
-# A field marked so is left out of the digest while at its default: adding a
-# setting switched off keeps the digest that existing players files and gate
-# records carry.
-_DIGEST_SKIPS_DEFAULT = "digest_skips_default"
+# The metadata key holding a setting's off value, at which the digest leaves
+# the setting out: adding it switched off keeps the digest that existing
+# players files and gate records carry. It is stated apart from the default,
+# so switching the setting on by changing its constant renames the model.
+_DIGEST_OFF = "digest_off"
 
 
 @dataclass(frozen=True)
@@ -772,12 +792,17 @@ class ModelConfig:
     blend_k_no_history: float | None = None
     finishing_k: float | None = FINISHING_K
     saves_club_normalise: bool = field(default=SAVES_CLUB_NORMALISE,
-                                       metadata={_DIGEST_SKIPS_DEFAULT: True})
+                                       metadata={_DIGEST_OFF: False})
     # The blend K a player with no prior minutes gets; it rises toward
     # blend_k as his pooled prior minutes grow (history_blend_k). None: every
     # player gets blend_k.
     blend_k_history_low: float | None = field(default=BLEND_K_HISTORY_LOW,
-                                              metadata={_DIGEST_SKIPS_DEFAULT: True})
+                                              metadata={_DIGEST_OFF: None})
+    # Recency weighting of the club ratings in fixtures.json, in the club's
+    # own matches (fpl/fixture_ratings.py). `fpl ep` applies no weighting
+    # itself: it refuses a fixtures.json rated at another half-life.
+    club_half_life_matches: float | None = field(default=CLUB_HALF_LIFE_MATCHES,
+                                                 metadata={_DIGEST_OFF: None})
 
     def __post_init__(self) -> None:
         # An int and the equal float compare equal but repr differently, so
@@ -807,14 +832,17 @@ class ModelConfig:
         # Both would set the K of a player with no prior minutes.
         if low is not None and self.blend_k_no_history is not None:
             raise ValueError("set blend_k_no_history or blend_k_history_low, not both")
+        club = self.club_half_life_matches
+        if club is not None and not 0 < club < math.inf:
+            raise ValueError(f"club_half_life_matches must be > 0 or None, got {club}")
         # finishing_multiplier divides by xG + k, and xG can be 0.
         if self.finishing_k is not None and not self.finishing_k > 0:
             raise ValueError(f"finishing_k must be > 0 or None, got {self.finishing_k}")
 
     def digest(self) -> str:
         named = {f.name for f in fields(self)
-                 if not (f.metadata.get(_DIGEST_SKIPS_DEFAULT)
-                         and getattr(self, f.name) == f.default)}
+                 if not (_DIGEST_OFF in f.metadata
+                         and getattr(self, f.name) == f.metadata[_DIGEST_OFF])}
         items = sorted((k, v) for k, v in asdict(self).items() if k in named)
         return hashlib.sha256(repr(items).encode()).hexdigest()[:8]
 
@@ -822,10 +850,11 @@ class ModelConfig:
 DEFAULT_CONFIG = ModelConfig()
 
 
-def digest_skipped_fields() -> frozenset[str]:
-    """ModelConfig fields left out of the digest at their default. A record
-    made before one of them existed was judged with it at that default."""
-    return frozenset(f.name for f in fields(ModelConfig) if f.metadata.get(_DIGEST_SKIPS_DEFAULT))
+def digest_off_values() -> dict[str, Any]:
+    """The off value of every ModelConfig field the digest leaves out while
+    off. A record that lacks one was judged with it off."""
+    return {f.name: f.metadata[_DIGEST_OFF] for f in fields(ModelConfig)
+            if _DIGEST_OFF in f.metadata}
 
 
 class EpResult(_Frozen):
@@ -968,6 +997,7 @@ def build_predictions(
         raise ValueError(f"inputs document is for gw{inputs.gw}, not gw{gw}")
     if fixtures.gw != gw:
         raise ValueError(f"fixtures.json is for gw{fixtures.gw}, not gw{gw}")
+    check_club_half_life(fixtures, config)
     position = inputs.position
     points = POINTS[position]
     teams = bootstrap.team_by_id()

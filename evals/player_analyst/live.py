@@ -14,7 +14,7 @@ from pathlib import Path
 
 from evals.fixture_analyst.cases import read_blobs
 from evals.harness.checks import CheckResult, Status, run_checks
-from evals.harness.decided import allow_ruled_out_args
+from evals.harness.decided import allow_ruled_out_args, at_code_half_life
 from evals.harness.live import (
     JudgeVerdict,
     LiveOutcome,
@@ -165,6 +165,8 @@ def case_files(case: LiveCase, auth: DummyAuth) -> dict[str, bytes | Content]:
                       for kind, ext in (("inputs", "json"), ("players", "json"),
                                         ("players", "md"))]
     files |= read_blobs(REPO_ROOT, commit, committed)
+    fixtures = f"{analysis}/fixtures.json"
+    files[fixtures] = at_code_half_life(bytes(files[fixtures]))
     files |= read_blobs(REPO_ROOT, PREVIOUS_COMMITS[gw],
                         [f"{previous}/inputs-{case.pos}.json", f"{previous}/players-{case.pos}.json"])
     inside, _ = summary_split(case)
