@@ -156,6 +156,8 @@ def test_the_price_is_the_late_bootstraps(week, capsys):
     {"status": "i", "chance_of_playing_next_round": 0},
     {"status": "d", "chance_of_playing_next_round": 75},
     {"status": "a", "chance_of_playing_next_round": 50},
+    {"status": "u", "chance_of_playing_next_round": None},
+    {"status": "n", "chance_of_playing_next_round": None},
 ])
 def test_a_flagged_replacement_is_not_bought(week, capsys, flag):
     fresh_bootstrap(p18=flag)

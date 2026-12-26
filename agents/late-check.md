@@ -283,6 +283,11 @@ Off by default. When on, and only for these chips, they replace the rule named:
 | `wildcard`, `freehit` | Call 5b may propose a swap; `late-swap` writes it, never you |
 | `bboost`, `3xc` | On LINEUP CHANGE the `next:` line is `executor with the late plan`. The executor's commands then refuse while the chip is active and print what to change on the website |
 
+Whatever the chip, a `next:` line that names the executor or a plan ends with
+`; Chip-week steps: on in every executor prompt, the approval run included`.
+Without that line in its prompt the executor would send while the chip is
+active.
+
 **Call 5b — one Bash: the swap.** One call more than the limit above, between
 Call 5 and Call 6, only when all of these hold: the weekly chip is `wildcard` or
 `freehit`; one of your changed rows set a decided XI player to 0; the prep's
@@ -297,8 +302,14 @@ uv run python -m fpl late-swap --gw N && uv run python -m fpl plan --gw N --from
   is expected.
 - `proposed: --moves …` and a `wrote …/plan.json` line → a proposal. Never
   edit these files, and never call it made.
-- Any other error → delete data/late/swap/gwN/ if it exists; no swap. The
-  late lineup from Call 5 stands either way. One attempt.
+- `error: … exists: one late swap per gameweek` → an earlier run wrote the
+  folder, and it may be the only record of a swap already made. Change
+  nothing in it, and return `swap: none — ` with that line.
+- `late-swap` printed `wrote` in this run and there is no `wrote …/plan.json`
+  line → delete data/late/swap/gwN/; no swap.
+- Any other error → delete nothing; no swap.
+
+The late lineup from Call 5 stands in every case. One attempt.
 
 late.md gets `## Swap` before `## Transfer alerts`: every line `late-swap`
 printed, verbatim, or the condition that stopped it. The return gets, after

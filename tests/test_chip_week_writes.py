@@ -1,7 +1,8 @@
 """`make-transfers` and `set-lineup` over every chip state my-team can show.
 
 Without `--refuse-active-chip` each case must print, send, refuse and record
-what tests/chip_week_writes.txt holds: one line per case with the four exit
+what tests/chip_week_writes.txt holds, whether the lineup comes from a
+final.md or, as the executor runs them, from a plan.json: one line per case with the four exit
 codes, the chip of every POST, and a digest of the whole transcript, less the
 chip state that a chip week's audit record adds. After a
 wanted change to any printed text, rewrite the file with
@@ -23,7 +24,7 @@ import pytest
 from fpl.fake_server import FakeFplServer, seed_fake_server
 from tests.factories import my_team_chip_payload, my_team_transfers_payload
 from tests.test_write import SQUAD, current_my_team, squad_my_team_picks
-from tests.test_write_cli import final_md, run, seed_bootstrap
+from tests.test_write_cli import final_md, plan_file, run, seed_bootstrap, transfer_row
 
 GOLDEN = Path(__file__).with_name("chip_week_writes.txt")
 CHIPS = ("bboost", "3xc", "wildcard", "freehit")
@@ -36,6 +37,12 @@ ADDED = ("chips_after", "transfers_after")
 
 
 def cases() -> dict[str, tuple]:
+    states = chip_states()
+    return {**{name: (*case, False) for name, case in states.items()},
+            **{f"{name} | from plan": (*case, True) for name, case in states.items()}}
+
+
+def chip_states() -> dict[str, tuple]:
     found = {}
     for plan in (None, *CHIPS):
         for watched in CHIPS if plan is None else (plan,):
@@ -56,11 +63,14 @@ def cases() -> dict[str, tuple]:
     return found
 
 
-def transcript(root: Path, plan: str | None, chips, squad: str, *extra: str) -> dict:
+def transcript(root: Path, plan: str | None, chips, squad: str, from_plan: bool,
+               *extra: str) -> dict:
     """Transfers then lineup, each as a dry run and an apply."""
     bought, captain = SQUADS[squad]
     seed_bootstrap(root)
-    final = final_md(root)
+    source = (["--from-plan", str(plan_file(root, chip=plan, transfers=[transfer_row(5.0)]))]
+              if from_plan else
+              ["--from-final", str(final_md(root)), *(["--chip", plan] if plan else [])])
     layout = SQUAD if bought else {20 if pid == 12 else pid: slot for pid, slot in SQUAD.items()}
     team = current_my_team(
         chips=[my_team_chip_payload(name=name, status_for_entry=status) for name, status in chips],
@@ -71,8 +81,7 @@ def transcript(root: Path, plan: str | None, chips, squad: str, *extra: str) -> 
         pick["is_vice_captain"] = pick["element"] == (14 if captain == 13 else 13)
     server = root / "fake"
     seed_fake_server(server, team_id=42, my_team=team)
-    options = ["--gw", "2", "--team-id", "42", "--from-final", str(final),
-               *(["--chip", plan] if plan else []), *extra]
+    options = ["--gw", "2", "--team-id", "42", *source, *extra]
 
     def command(name: str, *more: str) -> tuple[int, str]:
         out, err = io.StringIO(), io.StringIO()

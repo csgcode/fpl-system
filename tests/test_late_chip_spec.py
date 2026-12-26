@@ -41,6 +41,20 @@ def test_a_proposal_says_what_was_not_checked_and_which_id_to_approve():
     assert "approve one id only: the swap plan's to make the swap" in FLAT
 
 
+def test_the_record_of_a_swap_already_made_is_never_deleted():
+    cases = [case for case in SECTION.split("\n- ") if "→" in case]
+    [earlier] = [case for case in cases if "one late swap per gameweek" in case]
+    assert "Change nothing in it" in " ".join(earlier.split())
+    [deleting] = [case for case in cases if "delete data/late/swap" in case]
+    assert "`late-swap` printed `wrote` in this run" in deleting
+    assert "Any other error → delete nothing" in FLAT
+
+
+def test_every_executor_prompt_carries_the_switch():
+    assert "Chip-week steps: on in every executor prompt, the approval run included" in FLAT
+    assert "a `next:` line that names the executor or a plan ends with" in FLAT
+
+
 def test_the_executor_passes_the_option_only_with_the_switch():
     text = " ".join((AGENTS / "team-executor.md").read_text("utf-8").split())
     assert "With that exact line, add `--refuse-active-chip` to every" in text
