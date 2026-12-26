@@ -207,7 +207,7 @@ def reference(run: OptimizerRun, made: Decision) -> PlanReport:
 
 def through_plan_door(run: OptimizerRun, made: Decision) -> bool:
     """Whether the plan door is open for exactly the moves made."""
-    if made.chip or not made.moves:
+    if made.after.chip or not made.moves:
         return False
     door = read_plans(made.before, made.moves, run.market, run.blend, run.prior).door
     return door is not None and door.admits_given

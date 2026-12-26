@@ -162,7 +162,7 @@ uv run python -m fpl objective --gw N --analysis-root data/late/analysis --moves
 
 Read the `verdict:` line (the pipe hides `objective`'s exit code). A
 `verdict:` that is not PASS, unless the `plan door:` line says OPEN and ends
-`the moves given are this plan` → the report carries
+`the moves given are this plan` and the weekly plan's `chip:` is null → the report carries
 `transfer alert: decline recommended` with that line. You still never touch
 the transfers.
 

@@ -83,6 +83,9 @@ analysis files but must form independent judgments.
    wildcard wins the week as below. When
    that free hit is told to play now but fails its gate, the proposal follows
    the `chip-window if the free hit fails its gate, <name>:` lines.
+   When the run without a chip prints `plan door: OPEN`, a wildcard must also
+   beat that plan's `adj blend` by ≥ 6.0 and its `adj prior` by ≥ 0; HIGH when
+   it does not, or when the comparison is missing.
    When a wildcard, or a free hit that is not expiring, passes its 6.0 gate in
    a week the run without a chip says `play now`, work out both losses from the
    lines the squad optimizer names (§ Chips, "Same week as a wildcard"): the

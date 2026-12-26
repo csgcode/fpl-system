@@ -96,7 +96,10 @@ opens the door. `recommended plan:` and `plan rule: PASS` alone allow nothing.
 Do not use the door in a week that plays any chip. With
 `--chip wildcard|freehit`, `objective` prints no door. In a `bboost` or `3xc`
 week it still prints one, but the search counts neither the bench points nor
-the tripled captain, so propose a plan with `verdict: PASS`.
+the tripled captain, so propose a plan with `verdict: PASS`. When the run with
+the door's moves prints `play now` for a Triple Captain or Bench Boost, the
+door is out for this gameweek: propose the best plan with `verdict: PASS` and
+follow the `chip-window` lines of that plan's own run, whatever they say.
 
 On a revision loop, when review.md has a HIGH finding on the inputs of a door
 plan (the minutes or fixtures of a player it buys or sells), do not propose
@@ -165,7 +168,10 @@ already insures part of a non-start.
 Play a wildcard or free hit only when `objective --chip <name> --moves …`
 shows a gain over the best plan without it of ≥ 6.0 on blend and ≥ 0 on
 prior-only (a free hit is scored on GW N alone), unless the chip is expiring
-(below). Emit `chip:` every gameweek, `chip: null` included.
+(below). `objective` compares with the greedy plan. When the run without a
+chip prints `plan door: OPEN`, a wildcard must also beat that plan's
+`adj blend` by ≥ 6.0 and its `adj prior` by ≥ 0; work it out from the two
+`plan:` lines. Emit `chip:` every gameweek, `chip: null` included.
 
 `objective` prints one `chip <name> GW<a>–<b>:` line for each Free Hit and
 Bench Boost window that is open, not yet played and inside the six-week
