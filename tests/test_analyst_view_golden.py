@@ -3,7 +3,8 @@ Code persists Bash output above about 30,000 characters, and a persisted
 output costs the agent extra calls to page through. The Call 1 and Call 2
 commands are taken from agents/player-analyst.md itself; Call 4 is a single
 `ep` command, written out here with `--out` because GW6 is decided. All run
-on the committed GW6 data."""
+on the committed GW6 data. The `role` column of Call 1 is empty until a club has
+played seven matches, so Call 1 is also measured on the committed GW16 data."""
 
 from __future__ import annotations
 
@@ -19,8 +20,10 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 SPEC = (REPO / "agents" / "player-analyst.md").read_text(encoding="utf-8")
 LIMIT = 20_000
+LATE_SEASON_LIMIT = 28_000  # with the role column filled; still below the 30,000
 CALL_1 = ("uv run python -m fpl players --gw N --position POS --status a,d,i,s,n --minutes "
-          "--minutes-last 6 --kickoffs --fields id,name,team,price,status,chance_of_playing,news,minutes,"
+          "--minutes-last 6 --kickoffs --role --fields "
+          "id,name,team,price,status,chance_of_playing,news,minutes,"
           "starts,xG,xA,penalties_order,direct_freekicks_order,"
           "corners_and_indirect_freekicks_order --format csv")
 CALL_2_FIRST = "uv run python -m fpl corrections --gw N --agent A3"
@@ -69,6 +72,15 @@ def test_call_1_fits_inline(pos, season_store):
     out = run_block(f"{concrete(spec_block(1), pos)} --store {season_store}")
     assert out.startswith("id,name,team,price,status")
     assert len(out) < LIMIT
+
+
+@pytest.mark.parametrize("pos", ["GKP", "DEF", "MID", "FWD"])
+def test_call_1_with_the_role_column_filled_stays_inline(pos, season_store):
+    command = concrete(spec_block(1), pos).replace("--gw 6", "--gw 16")
+    out = run_block(f"{command} --store {season_store}")
+    assert out.splitlines()[0].endswith(",role,role_flag")
+    assert "/12 before · " in out
+    assert len(out) < LATE_SEASON_LIMIT
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh is absent")
@@ -124,7 +136,7 @@ def test_call_1_from_the_store_fills_no_summary_rows_and_fits_inline(pos, season
     assert from_store[0] == from_summaries[0]
     assert len(from_store) == len(from_summaries)
     changed = [(a, b) for a, b in zip(from_summaries, from_store, strict=True) if a != b]
-    minutes_cell = -3  # the kickoffs and back_gw columns follow the minutes column
+    minutes_cell = -5  # kickoffs, back_gw, role and role_flag follow the minutes column
     assert changed and all(next(csv.reader([a]))[minutes_cell] == "no summary"
                            for a, _ in changed)
     assert not any("no summary" in line for line in from_store)

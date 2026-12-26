@@ -18,7 +18,7 @@ import functools
 import json
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -125,6 +125,14 @@ from fpl.refresh import (
 )
 from fpl.refresh import refresh as refresh_token
 from fpl.replay import ReplayGateway, network_blocked, replay_dir
+from fpl.role import (
+    NO_READING,
+    RoleReading,
+    chances_for_next,
+    club_matches,
+    has_reading,
+    role_reading,
+)
 from fpl.runlog import (
     LOGGED_COMMANDS,
     RunResult,
@@ -676,6 +684,18 @@ def build_parser() -> argparse.ArgumentParser:
              "GW, '-' = a blank one, 'first' = the club's first match of the season; "
              "cup and European matches are not in the fixture list",
     )
+    players.add_argument(
+        "--role", action="store_true",
+        help="append role and role_flag, a reading only: starts in the club's last "
+             "three matches, starts in the matches before them and mean minutes of the "
+             "recent starts ('3/3 · 1/7 before · 82'', empty until the club has "
+             "played seven); role_flag = 'rise' or 'dip' when the starts changed and the "
+             "start chance in gw N-1's inputs for gw N did not (docs/ep-model.md §10)",
+    )
+    players.add_argument(
+        "--analysis-root", type=Path, default=ANALYSIS_ROOT,
+        help="with --role, the root that holds gw{N-1}/inputs-{pos}.json",
+    )
 
     corrections = add(
         "corrections",
@@ -1061,7 +1081,10 @@ def run_command(
                    if args.minutes else None)
         kickoffs = _kickoffs_view(store, gw, rows) if args.kickoffs else None
         rest = _rest_view(store, gw, rows) if args.rest_days else None
-        print_players(rows, args.format, minutes, fields, kickoffs, rest)
+        roles = (_role_readings(store, History.from_args(args.data_root, args), gw, rows,
+                                args.analysis_root)
+                 if args.role else None)
+        print_players(rows, args.format, minutes, fields, kickoffs, rest, roles)
     return EXIT_OK
 
 
@@ -1445,6 +1468,36 @@ def _rest_view(store: SnapshotStore, gw: int, rows: list[PlayerRow]) -> RestView
     season = club_kickoffs(_gw_kickoffs(store, gw)(), range(1, MAX_GW + 1))
     clubs = {row.player.team: rest_days(season.get(row.player.team, {}), window) for row in rows}
     return RestView(window, {row.player.id: clubs[row.player.team] for row in rows})
+
+
+def _role_readings(
+    store: SnapshotStore, history: History, gw: int, rows: list[PlayerRow], analysis_root: Path
+) -> dict[int, RoleReading]:
+    clubs = club_matches(_gw_kickoffs(store, gw)(), gw)
+    played = history.matches_by_player(gw, [row.player.id for row in rows])
+    positions = {row.player.element_type for row in rows
+                 if has_reading(clubs.get(row.player.team, ()))}
+    chances = _last_weeks_chances(gw, positions, analysis_root)
+    return {
+        p.id: role_reading(p.team, clubs.get(p.team, ()), played[p.id], chances.get(p.id))
+        if p.id in played else NO_READING
+        for p in (row.player for row in rows)
+    }
+
+
+def _last_weeks_chances(
+    gw: int, positions: Iterable[Position], analysis_root: Path
+) -> dict[int, float]:
+    """The start chances gw N-1's inputs gave for gw N. A position with no
+    inputs file is named on stderr: its players get no flag."""
+    chances: dict[int, float] = {}
+    for position in sorted(positions):
+        path = analysis_root / f"gw{gw - 1}" / f"inputs-{position.name}.json"
+        if path.is_file():
+            chances.update(chances_for_next(load_inputs(path).players))
+        else:
+            _stderr(f"note: {path} not found — no role_flag for {position.name}")
+    return chances
 
 
 def _gw_kickoffs(store: SnapshotStore, gw: int) -> Callable[[], list[Fixture]]:
@@ -2665,6 +2718,7 @@ def _format_fetch_log(events: Sequence[FetchEvent]) -> str:
 
 
 MINUTES_COLUMN = "minutes_by_round"
+ROLE_COLUMNS = ("role", "role_flag")
 
 
 def print_players(
@@ -2672,6 +2726,7 @@ def print_players(
     fields: tuple[str, ...] = PLAYERS_SLIM_COLUMNS,
     kickoffs: KickoffView | None = None,
     rest: RestView | None = None,
+    roles: Mapping[int, RoleReading] | None = None,
 ) -> None:
     if fmt == "json":
         records = []
@@ -2685,6 +2740,8 @@ def print_players(
                 record[BACK_GW_COLUMN] = kickoffs.back(row.player.id)
             if rest is not None:
                 record["rest_days"] = rest.keyed(row.player.id)
+            if roles is not None:
+                record.update(zip(ROLE_COLUMNS, roles[row.player.id], strict=True))
             records.append(record)
         print(json.dumps(records, indent=1))
     elif fmt == "csv":
@@ -2696,6 +2753,8 @@ def print_players(
             header += [kickoffs.label, BACK_GW_COLUMN]
         if rest is not None:
             header.append(rest.label)
+        if roles is not None:
+            header += ROLE_COLUMNS
         writer.writerow(header)
         for row in rows:
             full = slim_record(row)
@@ -2706,6 +2765,8 @@ def print_players(
                 values += [kickoffs.joined(row.player.id), kickoffs.back(row.player.id) or ""]
             if rest is not None:
                 values.append(rest.joined(row.player.id))
+            if roles is not None:
+                values += roles[row.player.id]
             writer.writerow(values)
     else:
         tail = f"  {minutes.label}" if minutes is not None else ""
@@ -2713,6 +2774,8 @@ def print_players(
             tail += f"  {BACK_GW_COLUMN}  {kickoffs.label}"
         if rest is not None:
             tail += f"  {rest.label}"
+        if roles is not None:
+            tail += "  role_flag  role"
         print(f"{'id':>4}  {'name':<20} {'team':<4} {'pos':<3} {'price':>5} "
               f"{'st':<2} {'own%':>5} {'form':>5} {'pts':>4} {'pen':>3}{tail}")
         for row in rows:
@@ -2723,6 +2786,8 @@ def print_players(
                 extra += f"  {kickoffs.back(p.id) or '':<7}  {kickoffs.joined(p.id)}"
             if rest is not None:
                 extra += f"  {rest.joined(p.id)}"
+            if roles is not None:
+                extra += f"  {roles[p.id].flag:<9}  {roles[p.id].role}"
             print(f"{p.id:>4}  {p.web_name:<20.20} {row.team_short_name:<4} "
                   f"{p.element_type.name:<3} {p.price_m:>5.1f} {p.status.value:<2} "
                   f"{p.selected_by_percent:>5.1f} {p.form:>5.1f} {p.total_points:>4} {pen:>3}{extra}")

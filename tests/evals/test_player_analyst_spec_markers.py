@@ -79,3 +79,16 @@ def test_the_limits_stay_with_the_analyst():
                    for name in ("late-check.md", "retro-analyst.md"))
     assert "never its × 0.9 or its ceilings for injured players" in late
     assert "Judge a shortfall of expected starts against actual starts, and C21, on unflagged" in retro
+
+
+# --- the role flag ----------------------------------------------------------
+
+
+def test_the_role_flag_neither_lifts_nor_repeats_an_availability_limit():
+    minutes_model, availability = SPEC.split("\nAvailability rules —")
+    assert "role_flag" in minutes_model and "role_flag" not in availability
+    text = " ".join(minutes_model.split())
+    assert "It gives no number" in text
+    assert ("It changes nothing in the availability rules below: a flagged player who is "
+            "injured, suspended or doubtful gets the values those rules give, applied once, "
+            "with or without the flag.") in text
