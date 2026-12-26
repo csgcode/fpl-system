@@ -890,6 +890,20 @@ rule except the effect rule (ΔMAE ≤ −0.01): the gain is consistent, but les
 than half the size the gate asks for before a change ships. On rounds 3–7 it
 failed the same way.
 
+A replay of rounds 3–15 tried a club half-life of 5 matches (§6), with both
+sides rated again. The mean squared error of the player predictions fell by
+0.0090, about 0.15% of its size, with a 95% interval, allowing for shared
+errors within a round and within a club, of [−0.022, +0.004]. About half of
+the gain comes from round 15. The half-life did better than 98.5% of 400
+trials in which each club's matches were put in a random order (93.5% with
+round 15 left out), so the order of the matches does seem to matter. The gain
+does not come from the extra weight the setting gives the prior: that weight
+without the recency gave no gain. The same rounds had been examined before,
+when the value 5 was chosen, so this is a reason to run the gate and not
+proof. Under the present rules the setting would fail on these rounds: ΔMAE
+is −0.001 where the effect rule asks for −0.01. Rounds 16 and 17 have not
+been scored with it.
+
 The policy gates asked whether the analysts should stop discounting players
 at promoted clubs (`drop-promoted`) and players with no PL history
 (`drop-no-history`). Neither result supported a change, so the analyst
@@ -1075,9 +1089,11 @@ line then ends in `fixtures re-rated`.
   more than 0.02.
 - Without the flag, a config with a club half-life is refused.
 - In a `--record-all` run, an entry asks for this with `--rerate-fixtures` in
-  its arguments. A comparison also re-rates both sides whenever either of its
-  configs has a club half-life, which happens to the later entries and to
-  `combined.json` once a half-life passes. The two sides of a comparison are
+  its arguments. A comparison also re-rates both sides whenever the saved
+  `fixtures.json` of any of its rounds was rated at another club half-life
+  than either of its configs. That happens to the later entries and to
+  `combined.json` once a half-life passes, and to rounds saved with a
+  half-life while the `baseline` record still has none. The two sides of a comparison are
   therefore always rated in the same way. Each record says which way under
   `data.fixtures`: `saved` or `re-rated`.
 
