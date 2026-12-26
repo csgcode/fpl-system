@@ -66,12 +66,36 @@ analysis files but must form independent judgments.
    place, and a largest-term reading of C4/C12 is not a finding.
 9. Recency bias: any pick driven by last GW's haul rather than underlying
    numbers?
-10. Chip path: does a realistic window remain to use all four set-1 chips
-   before the GW19 deadline (wildcard/freehit usable from GW2)? Does any
-   proposed move foreclose obvious chip value — selling a Triple Captain
-   target, dismantling a Bench Boost bench? When `objective` prints a
-   `chip … verdict: expiring` line, does the proposal follow it (squad
-   optimizer § Chips)?
+10. Chip path: read the windows from the `chips` array of
+   data/raw/gw{N}/bootstrap.json and the chips played from the STATE block.
+   Does a gameweek remain for every unplayed chip before its window ends, at
+   one chip per gameweek? Rerun `objective` with the proposal's `--moves`,
+   `--chip` and money flags, and check each `chip-window <name>:` line:
+   - HIGH: `chip:` or `chip_plan` departs from the verdict (squad optimizer
+     § Chips), unless a wildcard or free hit won the week as below; a Triple Captain or Bench Boost played on a single-match
+     reading while its verdict holds, above all one marked
+     `far: advice only`; a chip played on `no verdict`; the same gameweek
+     given to two chips.
+   - MED: the verdict lines are missing or not quoted verbatim; a buy or sale
+     justified by a week past GW N+5; a match with no gameweek given one.
+   When `objective` prints a `chip freehit … verdict: expiring` line, the
+   proposal follows it unless a `chip-window wins over` line replaces it or a
+   wildcard wins the week as below. When
+   that free hit is told to play now but fails its gate, the proposal follows
+   the `chip-window if the free hit fails its gate, <name>:` lines.
+   When a wildcard, or a free hit that is not expiring, passes its 6.0 gate in
+   a week the run without a chip says `play now`, work out both losses from the
+   lines the squad optimizer names (§ Chips, "Same week as a wildcard"): the
+   larger loss takes the week, and a tie goes to the Triple Captain or Bench
+   Boost. An expiring free hit told to play now is compared with a wildcard
+   the same way, and a tie goes to the free hit. HIGH when the other chip took
+   it, or when the losses are missing. When only the wildcard's own run says
+   `play now`, the wildcard is played and that is not a finding.
+   When the clash is in a later week, the Triple Captain or Bench Boost keeps
+   the week its `chip-window` line names, a fallback included, and the wildcard
+   or free hit earmark moves. HIGH when both keep it.
+   Selling the captain a dated double rests on, or the bench it needs, is a
+   finding when the proposal does not say so.
 11. Price risk: any buy or hold at imminent price-fall risk? Any transfer
    better made early or late in the window? Approved transfers are POSTed
    before the next overnight price change, not held to the deadline.

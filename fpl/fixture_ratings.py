@@ -20,6 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from fpl.ep import CLUB_RATING_RANGE, HORIZON, SCHEMA_VERSION, FixturesDocument, load_fixtures
+from fpl.ep import ClubRating as EpClubRating
 from fpl.models import Bootstrap, ElementSummary, EventLive, Fixture
 from fpl.season_store import History, PlayerMatch
 from fpl.service import load_cached_bootstrap, load_cached_summaries
@@ -435,23 +436,32 @@ def _ratings(matches: Sequence[MatchXg], priors: PriorsDocument) -> dict[str, Cl
     }
 
 
-def _rows(
-    gw: int, fixtures: Iterable[Fixture], names: Mapping[int, str],
-    clubs: Mapping[str, ClubRating], promoted: frozenset[str],
-) -> tuple[list[Row], list[int], dict[int, list[str]], dict[int, list[str]]]:
-    window = [g for g in range(gw, gw + HORIZON) if g <= MAX_GW]
+def fixture_rows(
+    window: Sequence[int], fixtures: Iterable[Fixture], names: Mapping[int, str],
+    ratings: Mapping[str, ClubRating | EpClubRating], promoted: frozenset[str],
+) -> list[Row]:
+    """Two rows, home then away, per match scheduled in a `window` gameweek."""
     rows: list[Row] = []
     scheduled = sorted((f for f in fixtures if f.event in window), key=lambda f: (f.event, f.id))
     for f in scheduled:
         home, away = names[f.team_h], names[f.team_a]
-        lambda_home = round(BASE_HOME * clubs[home].att * clubs[away].defw, 2)
-        lambda_away = round(BASE_AWAY * clubs[away].att * clubs[home].defw, 2)
+        lambda_home = round(BASE_HOME * ratings[home].att * ratings[away].defw, 2)
+        lambda_away = round(BASE_AWAY * ratings[away].att * ratings[home].defw, 2)
         band = home in promoted or away in promoted
         event = f.event or 0
         rows.append(Row(home, event, away, "H", f.team_h_difficulty, lambda_home, lambda_away,
                         round(math.exp(-lambda_away), 2), band))
         rows.append(Row(away, event, home, "A", f.team_a_difficulty, lambda_away, lambda_home,
                         round(math.exp(-lambda_home), 2), band))
+    return rows
+
+
+def _rows(
+    gw: int, fixtures: Iterable[Fixture], names: Mapping[int, str],
+    clubs: Mapping[str, ClubRating], promoted: frozenset[str],
+) -> tuple[list[Row], list[int], dict[int, list[str]], dict[int, list[str]]]:
+    window = [g for g in range(gw, gw + HORIZON) if g <= MAX_GW]
+    rows = fixture_rows(window, fixtures, names, clubs, promoted)
     counts: dict[tuple[str, int], int] = {}
     for row in rows:
         counts[(row.club, row.gw)] = counts.get((row.club, row.gw), 0) + 1
