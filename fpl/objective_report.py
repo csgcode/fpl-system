@@ -15,6 +15,7 @@ from datetime import UTC
 from pathlib import Path
 
 from fpl import objective
+from fpl.chip_window import chip_window, chip_window_dict, chip_window_lines
 from fpl.chips import ChipTable, chip_tables, free_hit_moves
 from fpl.objective import (
     CHIP_GATE,
@@ -130,6 +131,8 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     tables = chip_tables(squad, market, blend, prior, gw=gw,
                          chips=load_cached_bootstrap(SnapshotStore(data_root), gw).chips,
                          used=played)
+    window = chip_window(SnapshotStore(data_root), args.analysis_root, gw, squad, blend, prior,
+                         played, history)
     expiring = any(t.chip.name == args.chip and t.chip.start_event <= gw and t.verdict.play
                    for t in tables)
     report = evaluate_plan(squad, moves, market, blend, prior, chip=args.chip,
@@ -144,12 +147,15 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
                              blocked, bar, single_bars, band)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
+        document["chip_window"] = chip_window_dict(window, blend)
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
                            blocked, bar, single_bars, band):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
+            print(line)
+        for line in chip_window_lines(window, blend):
             print(line)
     if args.moves is None:
         return 0
