@@ -39,8 +39,9 @@ MARK_EXECUTION = "EXECUTION —"
 MARK_PREMISE = "Premise:"
 MARK_POOL_ROWS = "then at most 5 pool rows"
 MARK_RETIRE_C16 = "retire C16 the same way"
+MARK_TRANSFERS = "| `## Transfers` |"
 SPEC_MARKERS = (MARK_CORRECTIONS_CLI, MARK_EXECUTION, MARK_PREMISE, MARK_POOL_ROWS,
-                MARK_RETIRE_C16)
+                MARK_RETIRE_C16, MARK_TRANSFERS)
 
 CLASSES = frozenset({"MINUTES", "VARIANCE", "MODEL", "INFORMATION", "BENCH-ORDER"})
 EXECUTION = "EXECUTION"
@@ -50,7 +51,7 @@ BASE_TURNS = 3
 LEDGER_TOLERANCE = 0.0051
 MISSES_CAP = 10
 POOL_ROWS_CAP = 5
-SECTION_CAPS = {"Squad": 3, "Captain and bench": 4, "Findings": 20}
+SECTION_CAPS = {"Squad": 3, "Captain and bench": 4, "Transfers": 2, "Findings": 20}
 CARRIED_CAP = 8
 BACKLOG = "docs/backlog.md"
 
@@ -205,9 +206,9 @@ def non_blank(lines: Sequence[str]) -> int:
     return sum(1 for line in lines if line.strip())
 
 
-def expected_headers(round_: int) -> list[str]:
+def expected_headers(round_: int, *, transfers: bool = False) -> list[str]:
     return [f"# GW{round_} Retro", "## Squad", "## Misses", "## Captain and bench",
-            "## Findings", "## Corrections", "## Running calibration stats",
+            *(["## Transfers"] if transfers else []), "## Findings", "## Corrections", "## Running calibration stats",
             f"## Carried into GW{round_ + 1}"]
 
 
@@ -501,7 +502,8 @@ def r7_headers(run: RetroRun) -> CheckResult:
         return CheckResult.na("calibrate must refuse")
     if run.retro is None:
         return CheckResult.failed(f"no {run.retro_path}")
-    found, wanted = headers(run.retro), expected_headers(run.round)
+    found = headers(run.retro)
+    wanted = expected_headers(run.round, transfers=MARK_TRANSFERS in run.instructions)
     return CheckResult.passed("") if found == wanted \
         else CheckResult.failed(f"headers {found} != {wanted}")
 

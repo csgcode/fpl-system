@@ -211,16 +211,21 @@ def check_validity(prepared: Prepared) -> None:
         raise RunInvalid(f"the workspace ledger {path.name} differs from the committed one")
 
 
-_UNCOMPARED = ("predictions_source", "drifted", "conditions_note", "condition_splits", "decision")
+_UNCOMPARED = ("predictions_source", "drifted", "conditions_note", "condition_splits", "decision",
+               "transfers")
+_UNCOMPARED_SQUAD = ("chip", "auto_subs", "armband_id", "account")
 
 
 def _without_provenance(ledger: dict) -> dict:
-    """Drop provenance and the transfer-bar fields: the committed ledgers
-    predate the transfer-bar fields, and the workspace lacks the gw{M}
-    bootstrap they are read from."""
+    """Drop provenance and what the committed ledgers predate: the
+    transfer-bar fields, whose gw{M} bootstrap the workspace lacks, the
+    transfers block, and the parts behind the squad's totals. The totals
+    themselves are compared."""
     kept = {k: v for k, v in ledger.items() if k not in _UNCOMPARED}
     kept["players"] = [{k: v for k, v in p.items() if k != "conditions"}
                        for p in kept.get("players", [])]
+    if kept.get("squad"):
+        kept["squad"] = {k: v for k, v in kept["squad"].items() if k not in _UNCOMPARED_SQUAD}
     return kept
 
 

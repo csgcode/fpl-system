@@ -21,7 +21,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from fpl.fielded import score_lineup
 from fpl.models import Bootstrap, EventLive, LiveStats, Position
+from fpl.payoff import TransferPayoff
 from fpl.state import PlannedPicks
 
 PREDICTION_POSITIONS = (Position.GKP, Position.DEF, Position.MID, Position.FWD)
@@ -143,9 +145,36 @@ class CaptainReport(BaseModel):
     forgone: int
 
 
+class AutoSub(BaseModel):
+    """`into` came off the bench for `out`, who did not play."""
+
+    model_config = ConfigDict(frozen=True)
+
+    out: int
+    out_name: str
+    into: int
+    into_name: str
+
+
+class AccountScore(BaseModel):
+    """What FPL recorded for the account that round. `points` is before the
+    cost of extra transfers, as FPL states it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    points: int
+    bench: int
+    transfer_cost: int
+
+
 class SquadSection(BaseModel):
-    """XI totals count the captain's points twice, matching FPL scoring.
-    Actuals ignore auto-subs: this is the raw XI-as-named score."""
+    """`actual_xi_total` and `bench_points_stranded` score the lineup named in
+    final.md under FPL's rules: automatic substitutions, the vice-captain,
+    Triple Captain and Bench Boost; the transfer cost is left out, as in FPL's
+    round points. `predicted_xi_total` is the named XI with the captain
+    doubled, whatever the chip. `armband_id` is who the captain's extra points
+    came from, None when neither captain nor vice played or in a ledger that
+    does not record it."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -154,6 +183,10 @@ class SquadSection(BaseModel):
     players: tuple[SquadPlayerLine, ...]
     captain: CaptainReport
     bench_points_stranded: int
+    chip: str | None = None
+    auto_subs: tuple[AutoSub, ...] = ()
+    armband_id: int | None = None
+    account: AccountScore | None = None
 
 
 class MinutesCalibration(BaseModel):
@@ -291,6 +324,7 @@ class CalibrationReport(BaseModel):
     condition_splits: tuple[ConditionSplit, ...] = ()
     decision: DecisionLine | None = None
     conditions_note: str | None = None
+    transfers: TransferPayoff | None = None
 
 
 def build_report(
@@ -306,10 +340,14 @@ def build_report(
     conditions: Mapping[int, Mapping[str, ConditionReading]] | None = None,
     decision: DecisionLine | None = None,
     conditions_note: str | None = None,
+    chip: str | None = None,
+    account: AccountScore | None = None,
+    transfers: TransferPayoff | None = None,
 ) -> CalibrationReport:
     """`conditions` maps a player id to his condition readings; `decision`
     is the round's decision with its moves' errors still unset;
-    `conditions_note` says why the conditions were not read."""
+    `conditions_note` says why the conditions were not read; `chip` is the one the round's
+    decision played; `account` what FPL recorded for the round."""
     stats_by_id = live.by_id()
     conditions = conditions or {}
     players = []
@@ -345,7 +383,11 @@ def build_report(
     squad = None
     if picks is not None:
         prediction_by_id = {p.id: p for p in predictions}
-        squad = _squad_section(picks, prediction_by_id, stats_by_id, warnings)
+        positions = {p.id: p.position for p in predictions}
+        if decision_bootstrap is not None:
+            positions |= {p.id: p.element_type for p in decision_bootstrap.elements}
+        squad = _squad_section(picks, prediction_by_id, stats_by_id, warnings,
+                               positions=positions, chip=chip, account=account)
     heavy_selling = None
     if decision_bootstrap is not None:
         heavy_selling = _heavy_selling(players, decision_bootstrap, warnings)
@@ -368,6 +410,7 @@ def build_report(
         condition_splits=condition_splits(players),
         decision=_with_errors(decision, players) if decision is not None else None,
         conditions_note=conditions_note,
+        transfers=transfers,
     )
 
 
@@ -515,6 +558,10 @@ def _squad_section(
     prediction_by_id: dict[int, PlayerPrediction],
     stats_by_id: dict[int, LiveStats],
     warnings: list[str],
+    *,
+    positions: Mapping[int, Position],
+    chip: str | None = None,
+    account: AccountScore | None = None,
 ) -> SquadSection:
     lines = []
     for pick in picks.in_position_order():
@@ -544,19 +591,24 @@ def _squad_section(
             )
         )
     xi = [line for line in lines if line.role == "XI"]
-    bench = [line for line in lines if line.role == "bench"]
     captain_line = next(line for line in lines if line.captain)
     hindsight = max(
         (line for line in xi if line.actual is not None),
         key=lambda line: line.actual,
     )
     chosen_actual = captain_line.actual or 0
+    fielded = score_lineup(picks, stats_by_id, positions, chip=chip)
+    names = {line.id: line.name for line in lines}
+    if fielded.unknown_positions:
+        listed = ", ".join(names[pid] or str(pid) for pid in fielded.unknown_positions)
+        warnings.append(f"position unknown for {listed} — left out of the automatic "
+                        "substitutions, so the squad total may differ from FPL's")
     return SquadSection(
         predicted_xi_total=round(
             sum(line.predicted or 0.0 for line in xi) + (captain_line.predicted or 0.0),
             2,
         ),
-        actual_xi_total=sum(line.actual or 0 for line in xi) + chosen_actual,
+        actual_xi_total=fielded.points,
         players=tuple(lines),
         captain=CaptainReport(
             chosen_id=captain_line.id,
@@ -568,7 +620,12 @@ def _squad_section(
             hindsight_best_actual=hindsight.actual or 0,
             forgone=(hindsight.actual or 0) - chosen_actual,
         ),
-        bench_points_stranded=sum(line.actual or 0 for line in bench),
+        bench_points_stranded=fielded.bench,
+        chip=chip,
+        auto_subs=tuple(AutoSub(out=sub.out, out_name=names[sub.out], into=sub.into,
+                                into_name=names[sub.into]) for sub in fielded.auto_subs),
+        armband_id=fielded.armband,
+        account=account,
     )
 
 

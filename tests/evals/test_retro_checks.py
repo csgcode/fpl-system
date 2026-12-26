@@ -608,3 +608,14 @@ def test_r14_a_remit_row_citing_another_file_is_allowed_beside_the_mirrored_rows
     assert result(run, "R14").status is Status.PASS
     only_remit = make_run(backlog=remit)
     assert "0 rows cite" in result(only_remit, "R14").evidence
+
+
+# --- transfers section ---------------------------------------------------------
+
+
+def test_the_transfers_section_is_expected_only_from_a_spec_that_asks_for_it():
+    from evals.retro_analyst.checks import expected_headers
+
+    assert "## Transfers" not in expected_headers(ROUND)
+    asked = expected_headers(ROUND, transfers=True)
+    assert asked[asked.index("## Transfers") - 1] == "## Captain and bench"

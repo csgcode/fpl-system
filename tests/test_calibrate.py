@@ -257,6 +257,59 @@ def test_report_squad_totals_double_captain_and_find_hindsight_captain():
     assert squad.bench_points_stranded == 11 + 2 + 2 + 2
 
 
+def absent_starter_inputs():
+    """The squad of `full_squad_inputs` in real positions (3-5-2), with the
+    defender in slot 3 absent: only the defender on the bench may replace him."""
+    from tests.factories import live_element_payload
+
+    roles = [1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 1, 3, 2, 4]
+    rows = predictions(*[prediction_row(id=i, name=f"P{i}", position=role, ep_gw=[3.0] * 6)
+                         for i, role in enumerate(roles, start=1)])
+    live = live_of(*[live_element_payload(
+        element_id=i, total_points=0 if i == 3 else i, minutes=0 if i == 3 else 90)
+        for i in range(1, 16)])
+    return rows, live
+
+
+def test_report_squad_actual_counts_automatic_substitutions():
+    from fpl.calibrate import build_report
+
+    rows, live = absent_starter_inputs()
+    squad = build_report(rows, live, match_round=1, picks=squad_picks()).squad
+    # 1-11 less slot 3, plus the captain's 1 again, plus defender 14
+    assert squad.actual_xi_total == 66 - 3 + 1 + 14
+    assert squad.bench_points_stranded == 12 + 13 + 15
+    assert [(s.out, s.into) for s in squad.auto_subs] == [(3, 14)]
+    assert squad.players[13].role == "bench"        # the rows stay as named
+
+
+def test_report_squad_actual_follows_the_chip_and_the_prediction_does_not():
+    from fpl.calibrate import build_report
+
+    rows, live = full_squad_inputs()
+    triple = build_report(rows, live, match_round=1, picks=squad_picks(), chip="3xc").squad
+    boost = build_report(rows, live, match_round=1, picks=squad_picks(), chip="bboost").squad
+    assert (triple.actual_xi_total, triple.bench_points_stranded) == (39, 17)
+    assert (boost.actual_xi_total, boost.bench_points_stranded) == (52, 0)
+    assert triple.predicted_xi_total == boost.predicted_xi_total == pytest.approx(36.0)
+
+
+def test_a_ledger_without_the_newer_fields_still_loads(tmp_path):
+    from fpl.calibrate import build_report, load_report
+
+    rows, live = full_squad_inputs()
+    document = json.loads(
+        build_report(rows, live, match_round=1, picks=squad_picks()).model_dump_json())
+    del document["transfers"]
+    for key in ("chip", "auto_subs", "armband_id", "account"):
+        del document["squad"][key]
+    path = tmp_path / "gw1-calibration.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    report = load_report(path)
+    assert report.transfers is None and report.squad.account is None
+    assert report.squad.actual_xi_total == 35
+
+
 def test_report_without_picks_has_no_squad_section():
     from fpl.calibrate import build_report
 

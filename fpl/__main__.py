@@ -37,10 +37,12 @@ from fpl.auth import (
     save_auth,
 )
 from fpl.calibrate import (
+    AccountScore,
     Aggregate,
     CalibrationReport,
     HeavySellingCheck,
     PlayerLine,
+    SquadSection,
     StartsSlice,
     build_report,
     load_predictions,
@@ -74,6 +76,7 @@ from fpl.fixture_ratings import load_inputs as load_rating_inputs
 from fpl.fixture_ratings import rate as rate_fixtures
 from fpl.fixture_ratings import write_outputs as write_rating_outputs
 from fpl.fake_server import FakeFplServer, fake_server_dir
+from fpl.fielded import BENCH_BOOST, TRIPLE_CAPTAIN
 from fpl.final_check import Finding, check_final, check_proposal
 from fpl.freshness import BASELINE_MAX_AGE_HOURS, FlagChange
 from fpl import (
@@ -102,6 +105,8 @@ from fpl.models import (
     PlayerStatus,
     Position,
 )
+from fpl.payoff import payoff_lines
+from fpl.payoff_inputs import PayoffReader
 from fpl.plan import (
     LINEUP_TARGET,
     TRANSFERS_TARGET,
@@ -145,6 +150,7 @@ from fpl.squad_base import SquadBase, squad_base
 from fpl.state import (
     MAX_GW,
     MIN_GW,
+    DecisionState,
     PlannedPicks,
     parse_state,
     parse_state_picks,
@@ -531,6 +537,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--predictions-from", choices=("commit", "worktree"), default="commit",
         help="commit (default): the gw's predictions lock, else its decision commit; "
              "worktree: the files on disk",
+    )
+    calibrate.add_argument(
+        "--no-transfers", action="store_true",
+        help="leave out the transfers block (for a record that holds lineups only, "
+             "such as data/late)",
     )
     calibrate.add_argument("--format", choices=("table", "json"), default="table")
 
@@ -1097,25 +1108,39 @@ def run_calibrate(
     service: FplDataService, store: SnapshotStore, gw: int, args: argparse.Namespace
 ) -> int:
     service.data_checked_basis(gw, args.round)
-    if args.predictions_from == "commit":
-        record = record_predictions(args.analysis_root, args.decisions_root, args.round)
-    else:
-        record = RecordPredictions(
-            load_predictions(args.analysis_root / f"gw{args.round}"), "worktree", ()
+    def predictions_of(match_round: int) -> RecordPredictions:
+        if args.predictions_from == "commit":
+            return record_predictions(args.analysis_root, args.decisions_root, match_round)
+        return RecordPredictions(
+            load_predictions(args.analysis_root / f"gw{match_round}"), "worktree", ()
         )
+
+    record = predictions_of(args.round)
     live = service.event_live(
         gw, event=args.round, max_age_hours=args.max_age, force=args.force
     )
     cache_note = _cache_note(service)
     conditions, decision, note = _condition_inputs(
         store, args, [prediction.id for prediction in record.predictions])
+    state = _calibration_state(
+        args.decisions_root / f"gw{args.round}" / FINAL_FILENAME, args.round
+    )
+    reader = None
+    if state is not None and state.team_id is not None:
+        reader = PayoffReader(store, args.decisions_root, state.team_id,
+                              lambda gw: predictions_of(gw).predictions)
+    account = _account_score(reader, args.round)
+    transfers = None
+    if reader is not None and not args.no_transfers:
+        transfers = reader.build(args.round, live)
     report = build_report(
         record.predictions,
         live,
         match_round=args.round,
-        picks=_calibration_picks(
-            args.decisions_root / f"gw{args.round}" / FINAL_FILENAME, args.round
-        ),
+        picks=state.picks if state is not None else None,
+        chip=state.chip if state is not None else None,
+        account=account,
+        transfers=transfers,
         prior_reports=_prior_reports(args.retro_root, args.round),
         predictions_source=record.source,
         drifted=record.drifted,
@@ -1135,7 +1160,7 @@ def run_calibrate(
     else:
         print_calibration(report, cache_note)
     print(f"wrote {ledger_path}")
-    for warning in report.warnings:
+    for warning in [*report.warnings, *(reader.warnings if reader is not None else ())]:
         _stderr(f"WARNING: {warning}")
     if report.drifted:
         _stderr(
@@ -1482,7 +1507,16 @@ def print_ep(result: EpResult, limit: int, share: dict[int, str | None]) -> None
         print(f"({len(result.rows) - limit} more rows in the file)")
 
 
-def _calibration_picks(final_path: Path, match_round: int) -> PlannedPicks | None:
+def _account_score(reader: PayoffReader | None, match_round: int) -> AccountScore | None:
+    snapshot = reader.account(match_round) if reader is not None else None
+    totals = snapshot.entry_history if snapshot is not None else None
+    if totals is None or totals.points is None or totals.points_on_bench is None:
+        return None
+    return AccountScore(points=totals.points, bench=totals.points_on_bench,
+                        transfer_cost=totals.event_transfers_cost or 0)
+
+
+def _calibration_state(final_path: Path, match_round: int) -> DecisionState | None:
     if not final_path.is_file():
         _stderr(f"note: no final.md at {final_path} — squad section skipped")
         return None
@@ -1491,7 +1525,7 @@ def _calibration_picks(final_path: Path, match_round: int) -> PlannedPicks | Non
     )
     if state.picks is None:
         _stderr(f"note: {final_path} has no picks: block — squad section skipped")
-    return state.picks
+    return state
 
 
 def _condition_inputs(store: SnapshotStore, args: argparse.Namespace, ids: list[int]):
@@ -1585,6 +1619,9 @@ def print_calibration(report: CalibrationReport, cache_note: str) -> None:
         )
     if report.squad is not None:
         _print_squad(report)
+    if report.transfers is not None:
+        for line in payoff_lines(report.transfers):
+            print(line)
     under = sorted(
         (line for line in report.players if line.error > 3),
         key=lambda line: line.error,
@@ -1643,10 +1680,12 @@ def _heavy_selling_line(check: HeavySellingCheck | None) -> str:
 def _print_squad(report: CalibrationReport) -> None:
     squad = report.squad
     assert squad is not None
+    chip = f" [{squad.chip}: predicted is without the chip]" if squad.chip in (
+        TRIPLE_CAPTAIN, BENCH_BOOST) else ""
     print(
         f"squad XI (captain doubled): predicted "
         f"{squad.predicted_xi_total:.2f}, actual {squad.actual_xi_total}; "
-        f"bench stranded {squad.bench_points_stranded}"
+        f"bench stranded {squad.bench_points_stranded}{chip}"
     )
     captain = squad.captain
     print(
@@ -1675,6 +1714,25 @@ def _print_squad(report: CalibrationReport) -> None:
         )
     listed = ", ".join(f"{m.slot} {m.name} {m.error:+.2f}" for m in misses)
     print(f"squad misses (|err| > 3): {listed or 'none'}")
+    print(_fielded_line(squad))
+
+
+def _fielded_line(squad: SquadSection) -> str:
+    """Substitutions and armband behind the `actual` total, and FPL's own."""
+    subs = ", ".join(f"{sub.out_name} → {sub.into_name}" for sub in squad.auto_subs) or "none"
+    armband = next((line.name for line in squad.players if line.id == squad.armband_id), None)
+    parts = [f"auto-subs: {subs}", f"armband: {armband or 'nobody played'}"]
+    account = squad.account
+    if account is None:
+        parts.append("FPL: no picks snapshot")
+    else:
+        same = (account.points, account.bench) == (
+            squad.actual_xi_total, squad.bench_points_stranded)
+        cost = f", less {account.transfer_cost} for transfers" if account.transfer_cost else ""
+        parts.append(f"FPL: {account.points}, bench {account.bench}{cost} — "
+                     + ("matches" if same else "DIFFERS (another lineup was fielded, or the "
+                        "substitutions were worked out differently)"))
+    return "; ".join(parts)
 
 
 MISS_ROWS_SHOWN = 8

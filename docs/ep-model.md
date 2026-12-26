@@ -1570,3 +1570,96 @@ Two cautions when reading the measurement:
   the two.
 - `objective`'s prior-only reading builds predictions at prior weight 1, so
   a form term would be 0 there by construction.
+
+## 11. Do our transfers pay off? (`fpl calibrate`)
+
+`calibrate --round R` ends with a `transfers` block (`fpl/payoff.py`, inputs
+read by `fpl/payoff_inputs.py`). It is a reading for the retro. Nothing that
+chooses a player, a transfer or a captain uses it.
+
+**Moves made.** For each gameweek M up to R, the players bought and sold are
+the difference between the account's picks snapshots of events M−1 and M.
+FPL does not record which sale paid for which purchase, so no pairs are
+claimed. The gain is the points of the players bought less the points of the
+players sold, over rounds M to M+5 or to the last round of the season, on the
+bench or not. The cost of extra
+transfers is taken off afterwards. `k/6` says how many rounds have results.
+The prediction is the same sum over the decision record's EP, for the same
+rounds.
+
+- A wildcard is labelled and shown over six rounds; a free hit is labelled and
+  counts its own round only, and the next gameweek is compared with the squad
+  owned before it.
+- When a picks snapshot is missing, the squad is read from that gameweek's
+  final.md, or worked out from the next plan.json, but only when the number of
+  transfers agrees with FPL's own count. Otherwise the gameweek is left out.
+  Both give a warning.
+
+**Moves weighed and not made.** These come from the `legal single moves` list
+that `objective` prints and the squad optimizer pastes in squad-proposal.md:
+the first ten rows of the first list, with a gain above zero, except a player
+who was bought that week. They are marked `[recorded]`. A proposal without such
+a list is marked `[recomputed]`: the same list is worked out from the decision
+record's EP, that gameweek's bootstrap prices and the previous final.md's money.
+A recomputed list has no prior-only reading, no band-low drop and no true
+selling prices. It takes the whole gap between the squad's market prices and
+its selling prices off the money for every move, so it can miss a move the
+decision could afford. In GW5 it misses Ndiaye → E.Le Fée, the move that was
+decided that week but never sent to FPL. Wildcard and free hit weeks have no
+list.
+
+**Chance.** Each bought player is compared with every other player who could
+have filled the same squad place: same position, status `a` or `d`, not in the
+squad, not over three from a club, and affordable. The money is his price plus
+the bank left after the gameweek's transfers; for a move not made, his price
+plus the bank its row prints. Prices are those of the gameweek's own bootstrap.
+`worse` is the share of those players who scored less over the same rounds,
+with a tie counted as half, so a pick made at random averages 50%. Two groups
+are printed:
+
+1. all of those players. Most of them do not play, so almost any regular looks
+   like a good pick here;
+2. likely starters: only those the decision record gave a start chance of 0.5
+   or more for that gameweek. This is the fair comparison.
+
+The share judges the player bought, not the player sold: a good purchase paid
+for by selling a better player still gets a high share. The gain in points
+covers both.
+
+**Season lines.** The mean share for the moves made, for the moves not made,
+and the difference, first over complete windows and then over all windows so
+far. Wildcard and free hit weeks are left out, and a player weighed for several
+sales in one gameweek counts once. The lines say how many of the moves not made
+come from recomputed lists. The 95% interval clusters by bought player
+and by gameweek together, because the same player weighed in neighbouring weeks
+is scored on overlapping rounds. It uses Student's t with one degree of freedom
+fewer than the smaller number of clusters.
+
+The difference between the two shares is not a reading of our own choice. It
+mixes three things: how the model ranks moves, which gameweeks are counted (many
+of the moves not made come from weeks without a transfer) and what we chose.
+
+**Same week.** The fairer comparison takes only gameweeks that have both a
+transfer and a list. For each it subtracts the share of the best-ranked move
+not made from the mean share of the players bought, against likely starters. The
+line prints the mean over gameweeks with a 95% interval, which treats gameweeks
+as independent although their windows overlap. It is a reading only and does not
+enter the verdict.
+
+**Verdict.** It uses complete windows and likely starters only, and needs at
+least 10 different bought players, 10 gameweeks and an interval that leaves out
+50%. Until then the moves are `NOT told apart from chance`, and a few moves
+prove nothing either way. After that it says the players bought did `better` or
+`worse than a random likely starter`. That is a low bar, and it does not say
+that we choose well among the moves the model offers.
+
+**Squad total.** `squad XI … actual` and `bench stranded` score the lineup in
+final.md under FPL's rules (`fpl/fielded.py`): a starter who did not play is
+replaced by the first bench player who did and who keeps the formation legal,
+the vice-captain takes over from a captain who did not play, Triple Captain
+triples and Bench Boost counts all fifteen. The predicted total stays the
+named XI with the captain doubled. The `auto-subs:` line compares both numbers
+with the ones FPL recorded for the account.
+
+`--no-transfers` leaves the block out; the late pass uses it, because its
+record holds lineups only. Ledgers written without the block still load.
