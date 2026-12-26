@@ -669,6 +669,19 @@ def test_history_scaled_blend_k_renames_the_model_only_when_on():
         blend_k_history_low=100.0).digest() != PRODUCTION_DIGEST
 
 
+def test_club_half_life_is_off_and_renames_the_model_only_when_on():
+    assert DEFAULT_CONFIG.club_half_life_matches is None
+    assert ModelConfig(club_half_life_matches=None).digest() == PRODUCTION_DIGEST
+    assert ModelConfig(club_half_life_matches=5).digest() == ModelConfig(
+        club_half_life_matches=5.0).digest() != PRODUCTION_DIGEST
+
+
+@pytest.mark.parametrize("value", [0, -5.0, float("inf"), float("nan")])
+def test_config_refuses_a_club_half_life_that_is_not_a_positive_number(value):
+    with pytest.raises(ValueError, match="club_half_life_matches"):
+        ModelConfig(club_half_life_matches=value)
+
+
 def test_missing_summary_falls_back_to_league_mean_and_is_listed():
     bootstrap = make_bootstrap([player()])
     result = build_predictions(bootstrap, {}, fixtures_doc(), inputs_doc("MID", [judged()]), gw=GW)

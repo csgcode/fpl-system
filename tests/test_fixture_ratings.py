@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import datetime, timezone
 
 import pytest
 
@@ -18,9 +19,11 @@ from fpl.fixture_ratings import (
     K_ATT_PROMOTED,
     K_DEFW,
     K_DEFW_PROMOTED,
+    MatchXg,
     RatingInputs,
     blend,
     check_priors_clubs,
+    club_ratings,
     decile,
     implied_attack,
     implied_defence,
@@ -280,6 +283,61 @@ def test_blend_uses_each_club_match_count():
         K_ATT_PROMOTED + 2)
     assert run.clubs["DDD"].n == 2
     assert run.clubs["DDD"].raw_att == pytest.approx(expected)
+
+
+# --- recency weighting -------------------------------------------------------
+
+
+def _day(day):
+    return datetime(2026, 8, day, 14, tzinfo=timezone.utc)
+
+
+# AAA's three matches, oldest first; xG 1.54, 1.33 and 3.08 against BBB
+# (prior DEFW 1.0) make implied ATT 1.0, 1.0 and 1.8 (2.0 clipped).
+THREE = [MatchXg(1, 1, "AAA", "BBB", 1.54, 1.33, _day(1)),
+         MatchXg(2, 2, "BBB", "AAA", 1.54, 1.33, _day(8)),
+         MatchXg(3, 3, "AAA", "BBB", 3.08, 1.33, _day(15))]
+
+
+def test_half_life_weighs_the_latest_match_1_and_k_against_the_sum_of_weights():
+    clubs = club_ratings(THREE, parse_priors(priors_doc(PRIORS)), half_life=1.0)
+    assert [m.att for m in clubs["AAA"].matches] == pytest.approx([1.0, 1.0, 1.8])
+    # weights 0.25, 0.5, 1 → (5.7 × 1.2 + 0.25 + 0.5 + 1.8) / (5.7 + 1.75)
+    assert clubs["AAA"].raw_att == pytest.approx(9.39 / 7.45)
+    # xG conceded 1.33, 1.54, 1.33 at the league base → implied DEFW 1.0 each
+    assert clubs["AAA"].raw_defw == pytest.approx((4.0 * 0.8 + 1.75) / 5.75)
+
+
+def test_half_life_leaves_a_club_without_matches_at_its_prior():
+    clubs = club_ratings(THREE, parse_priors(priors_doc(PRIORS)), half_life=1.0)
+    assert (clubs["CCC"].raw_att, clubs["CCC"].raw_defw) == pytest.approx((0.9, 1.1))
+
+
+def test_half_life_ages_a_double_gameweek_by_kickoff_not_fixture_id():
+    double = [MatchXg(1, 1, "AAA", "BBB", 3.08, 1.33, _day(5)),
+              MatchXg(9, 1, "AAA", "BBB", 1.54, 1.33, _day(2))]
+    priors = parse_priors(priors_doc(PRIORS))
+    expected = (5.7 * 1.2 + 1.8 + 0.5 * 1.0) / (5.7 + 1.5)
+    for matches in (double, double[::-1]):
+        assert club_ratings(matches, priors, half_life=1.0)["AAA"].raw_att == pytest.approx(expected)
+
+
+def test_no_half_life_is_the_plain_average_to_the_last_bit():
+    clubs = rate(inputs()).clubs
+    for club in clubs.values():
+        k = k_for("att", promoted=club.promoted)
+        implied = [m.att for m in club.matches]
+        assert club.raw_att == (k * club.prior_att + sum(implied)) / (k + len(implied))
+
+
+def test_rate_takes_the_half_life_and_moves_only_the_ratings_and_rows():
+    plain, recent = rate(inputs()), rate(inputs(), half_life=1.0)
+    assert plain.half_life is None and recent.half_life == 1.0
+    assert recent.matches == plain.matches
+    assert {c: r.matches for c, r in recent.clubs.items()} == {
+        c: r.matches for c, r in plain.clubs.items()}
+    assert {c: r.raw_att for c, r in recent.clubs.items()} != {
+        c: r.raw_att for c, r in plain.clubs.items()}
 
 
 # --- fixture rows ------------------------------------------------------------

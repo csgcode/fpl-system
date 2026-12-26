@@ -64,6 +64,7 @@ SAVES_CLUB_NORMALISE = False
 BLEND_ON_EFFECTIVE_MINUTES = False
 FINISHING_K: float | None = None
 BLEND_K_HISTORY_LOW: float | None = None
+CLUB_HALF_LIFE_MATCHES: float | None = None
 # Starts-equivalent pseudo-counts: bonus per start is noisy match to match and
 # barely differs between players, so a player's own record needs dozens of
 # starts before it outweighs the position mean.
@@ -776,6 +777,11 @@ class ModelConfig:
     # player gets blend_k.
     blend_k_history_low: float | None = field(default=BLEND_K_HISTORY_LOW,
                                               metadata={_DIGEST_SKIPS_DEFAULT: True})
+    # Recency weighting of the club ratings in fixtures.json, in the club's
+    # own matches (fpl/fixture_ratings.py). `fpl ep` applies no weighting
+    # itself: it refuses a fixtures.json rated at another half-life.
+    club_half_life_matches: float | None = field(default=CLUB_HALF_LIFE_MATCHES,
+                                                 metadata={_DIGEST_SKIPS_DEFAULT: True})
 
     def __post_init__(self) -> None:
         # An int and the equal float compare equal but repr differently, so
@@ -805,6 +811,9 @@ class ModelConfig:
         # Both would set the K of a player with no prior minutes.
         if low is not None and self.blend_k_no_history is not None:
             raise ValueError("set blend_k_no_history or blend_k_history_low, not both")
+        club = self.club_half_life_matches
+        if club is not None and not 0 < club < math.inf:
+            raise ValueError(f"club_half_life_matches must be > 0 or None, got {club}")
         # finishing_multiplier divides by xG + k, and xG can be 0.
         if self.finishing_k is not None and not self.finishing_k > 0:
             raise ValueError(f"finishing_k must be > 0 or None, got {self.finishing_k}")

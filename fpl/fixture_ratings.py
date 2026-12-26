@@ -2,8 +2,8 @@
 
 Each played match yields an implied rating per side: the side's xG over what
 a 1.00 club would expect against that opponent's GW1 prior. The season's
-implied values are blended with the club's prior and renormalised to a league
-mean of 1.00. Rows for the six-gameweek window then follow from the rounded
+implied values are blended with the club's prior, recent matches weighing more
+when a half-life is given, and renormalised to a league mean of 1.00. Rows for the six-gameweek window then follow from the rounded
 ratings, so fixtures.json is a pure function of the cached snapshots plus
 data/analysis/club-priors.json. Formula and constants: docs/ep-model.md §6.
 """
@@ -14,12 +14,21 @@ import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from fpl.ep import CLUB_RATING_RANGE, HORIZON, SCHEMA_VERSION, FixturesDocument, load_fixtures
+from fpl.ep import (
+    CLUB_HALF_LIFE_MATCHES,
+    CLUB_RATING_RANGE,
+    HORIZON,
+    SCHEMA_VERSION,
+    FixturesDocument,
+    load_fixtures,
+    match_weights,
+)
 from fpl.models import Bootstrap, ElementSummary, EventLive, Fixture
 from fpl.season_store import History, PlayerMatch
 from fpl.service import load_cached_bootstrap, load_cached_summaries
@@ -144,8 +153,13 @@ def k_for(kind: Kind, *, promoted: bool) -> float:
     return K_DEFW_PROMOTED if promoted else K_DEFW
 
 
-def blend(prior: float, implied: Sequence[float], k: float) -> float:
-    return (k * prior + sum(implied)) / (k + len(implied))
+def blend(prior: float, implied: Sequence[float], k: float,
+          weights: Sequence[float] | None = None) -> float:
+    """`weights` pairs with `implied`; None weighs every match 1."""
+    if weights is None:
+        weights = [1.0] * len(implied)
+    weighted = sum(w * value for w, value in zip(weights, implied, strict=True))
+    return (k * prior + weighted) / (k + sum(weights))
 
 
 def renormalise(values: Mapping[str, float]) -> dict[str, float]:
@@ -181,6 +195,7 @@ class MatchXg:
     away: str
     xg_home: float
     xg_away: float
+    kickoff: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -265,6 +280,7 @@ class RatingRun:
     doubles: dict[int, list[str]]
     unscheduled: int
     previous: dict[str, tuple[float, float]] | None
+    half_life: float | None = None
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -292,7 +308,8 @@ class RatingRun:
                         away=sum(m.xg_away for m in self.matches) / count, matches=count)
 
 
-def rate(inputs: RatingInputs) -> RatingRun:
+def rate(inputs: RatingInputs, *,
+         half_life: float | None = CLUB_HALF_LIFE_MATCHES) -> RatingRun:
     gw, priors = inputs.gw, inputs.priors
     names = {team.id: team.short_name for team in inputs.bootstrap.teams}
     check_priors_clubs(priors, set(names.values()))
@@ -303,10 +320,10 @@ def rate(inputs: RatingInputs) -> RatingRun:
     tally = _side_xg(played, inputs)
     matches = [
         MatchXg(f.id, f.event or 0, names[f.team_h], names[f.team_a],
-                round(tally.xg[(f.id, "H")], 2), round(tally.xg[(f.id, "A")], 2))
+                round(tally.xg[(f.id, "H")], 2), round(tally.xg[(f.id, "A")], 2), f.kickoff_time)
         for f in played
     ]
-    clubs = _ratings(matches, priors)
+    clubs = club_ratings(matches, priors, half_life=half_life)
     rows, window, blanks, doubles = _rows(gw, inputs.fixtures, names, clubs, priors.promoted)
     warnings = []
     if tally.unresolved:
@@ -322,7 +339,7 @@ def rate(inputs: RatingInputs) -> RatingRun:
         unresolved=tally.unresolved, clubs=clubs, rows=rows, window=window,
         blanks=blanks, doubles=doubles,
         unscheduled=sum(1 for f in inputs.fixtures if f.event is None),
-        previous=previous, warnings=warnings,
+        previous=previous, half_life=half_life, warnings=warnings,
     )
 
 
@@ -408,8 +425,13 @@ def _stored_side_xg(played: Sequence[Fixture], inputs: RatingInputs) -> _Tally:
     return tally
 
 
-def _ratings(matches: Sequence[MatchXg], priors: PriorsDocument) -> dict[str, ClubRating]:
+def club_ratings(matches: Sequence[MatchXg], priors: PriorsDocument, *,
+                 half_life: float | None) -> dict[str, ClubRating]:
+    """Every club's rating from the played matches. With a half-life, a
+    club's latest match weighs 1 and each older one 0.5^(age / half_life),
+    the age counted in that club's own matches; None weighs all alike."""
     implied: dict[str, list[ImpliedMatch]] = {club: [] for club in priors.clubs}
+    played: dict[str, list[MatchXg]] = {club: [] for club in priors.clubs}
     for m in matches:
         for club, opp, venue, xg, xga in ((m.home, m.away, "H", m.xg_home, m.xg_away),
                                           (m.away, m.home, "A", m.xg_away, m.xg_home)):
@@ -418,14 +440,16 @@ def _ratings(matches: Sequence[MatchXg], priors: PriorsDocument) -> dict[str, Cl
             defw, defw_clipped = clip(implied_defence(xga, venue, opp_att=opp_prior.att))
             implied[club].append(ImpliedMatch(m.round, opp, venue, xg, xga,
                                               att, att_clipped, defw, defw_clipped))
-    raw = {
-        club: (
-            blend(prior.att, [m.att for m in implied[club]], k_for("att", promoted=prior.promoted)),
+            played[club].append(m)
+    raw = {}
+    for club, prior in sorted(priors.clubs.items()):
+        weights = _recency_weights(played[club], half_life)
+        raw[club] = (
+            blend(prior.att, [m.att for m in implied[club]],
+                  k_for("att", promoted=prior.promoted), weights),
             blend(prior.defw, [m.defw for m in implied[club]],
-                  k_for("defw", promoted=prior.promoted)),
+                  k_for("defw", promoted=prior.promoted), weights),
         )
-        for club, prior in sorted(priors.clubs.items())
-    }
     att = renormalise({club: value[0] for club, value in raw.items()})
     defw = renormalise({club: value[1] for club, value in raw.items()})
     return {
@@ -433,6 +457,18 @@ def _ratings(matches: Sequence[MatchXg], priors: PriorsDocument) -> dict[str, Cl
                          raw[club][0], raw[club][1], att[club], defw[club])
         for club, prior in sorted(priors.clubs.items())
     }
+
+
+def _recency_weights(played: Sequence[MatchXg], half_life: float | None) -> list[float]:
+    """One weight per match of `played`, in its order. A double gameweek's
+    matches are aged by kickoff: a postponed match keeps its low fixture id."""
+    unknown = datetime.min.replace(tzinfo=timezone.utc)
+    oldest_first = sorted(range(len(played)), key=lambda i: (
+        played[i].round, played[i].kickoff or unknown, played[i].fixture))
+    weights = [0.0] * len(played)
+    for i, weight in zip(oldest_first, match_weights(len(played), half_life), strict=True):
+        weights[i] = weight
+    return weights
 
 
 def _rows(
