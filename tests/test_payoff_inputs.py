@@ -44,7 +44,10 @@ class Season:
         self.store = SnapshotStore(tmp_path / "raw")
         self.decisions = tmp_path / "decisions"
         self.missing_predictions: set[int] = set()
-        for gw in range(1, 9):
+        self.add_gameweeks(1, 8)
+
+    def add_gameweeks(self, first, last):
+        for gw in range(first, last + 1):
             self.store.save(gw, "bootstrap", bootstrap_payload(
                 elements=[player_payload(id=i, web_name=f"P{i}", element_type=role, now_cost=60,
                                          team=1 + i % 20) for i, role in ROLES.items()],
@@ -159,6 +162,19 @@ def test_no_round_after_the_calibrated_one_is_read(season):
     assert season.build(2).made[0].rounds == (2,)
 
 
+def test_windows_end_with_the_season(season):
+    season.add_gameweeks(35, 38)
+    season.picks(35, SQUAD)
+    season.picks(36, NEW, transfers=1)
+    season.picks(37, swap(NEW, 9, MID_OTHER), chip="freehit")
+    season.file(36, "squad-proposal.md", LIST)
+    result = season.build(38)
+    move, free_hit = result.made
+    assert (move.rounds, move.window, move.complete) == ((36, 37, 38), 3, True)
+    assert free_hit.window == 1
+    assert result.weighed[0].complete
+
+
 def test_hits_come_off_the_net_gain(season):
     season.picks(1, SQUAD)
     season.picks(2, NEW, transfers=1, cost=4)
@@ -233,6 +249,17 @@ def test_a_missing_live_snapshot_shortens_the_window_with_a_warning(season):
     season.store.path(4, "event-live-e3").unlink()
     assert season.build(4).made[0].rounds == (2, 4)
     assert "round 3: no final event-live-e3" in season.warned
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"elements": [{"id": 1}]}'])
+def test_a_corrupt_live_snapshot_is_a_warning(season, text):
+    season.picks(1, SQUAD)
+    season.picks(2, NEW, transfers=1)
+    for event in (3, 4):
+        season.picks(event, NEW)
+    season.store.path(4, "event-live-e3").write_text(text, encoding="utf-8")
+    assert season.build(4).made[0].rounds == (2, 4)
+    assert "round 3: event-live-e3 under gw4 is unreadable" in season.warned
 
 
 def test_missing_predictions_leave_the_points_and_drop_the_prediction(season):

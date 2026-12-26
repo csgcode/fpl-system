@@ -51,6 +51,14 @@ def test_a_substitute_never_breaks_the_minimum_formation():
     assert [(s.out, s.into) for s in result.auto_subs] == [(3, 14)]
 
 
+def test_the_formation_is_counted_again_after_each_substitution():
+    """Four defenders start and two are absent: a midfielder may replace the
+    first, which leaves three, so only a defender may replace the second."""
+    roles = ROLES | {5: D, 14: M, 15: D}
+    result = score(stats(absent=(2, 3)), roles=roles)
+    assert [(s.out, s.into) for s in result.auto_subs] == [(2, 13), (3, 15)]
+
+
 def test_only_a_goalkeeper_replaces_a_goalkeeper():
     assert [(s.out, s.into) for s in score(stats(absent=(1,))).auto_subs] == [(1, 12)]
     assert score(stats(absent=(1, 12))).auto_subs == ()

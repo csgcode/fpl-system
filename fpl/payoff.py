@@ -16,9 +16,11 @@ Everything here is a reading. Nothing in the decision pipeline uses it.
 from __future__ import annotations
 
 import math
+import statistics
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -35,6 +37,9 @@ WEIGHED_TOP = 10
 # to be trusted, whatever it says.
 MIN_CLUSTERS = 10
 CHANCE = 0.5
+BETTER = "better"
+WORSE = "worse"
+CANNOT_TELL = "cannot tell"
 
 RECORDED = "recorded"
 RECOMPUTED = "recomputed"
@@ -97,8 +102,10 @@ class MadeMoves(_Frozen):
 
 
 class WeighedMove(_Frozen):
-    """A single transfer the decision looked at and did not make. `gain` is
-    the squad gain it was judged on."""
+    """A single transfer from the week's list that was not made. In a
+    `recorded` list the decision saw it, and `gain` is the squad gain it was
+    judged on. In a `recomputed` list `gain` is worked out afterwards, and
+    the decision may never have seen the move."""
 
     rank: int
     out: int
@@ -139,13 +146,28 @@ class ShareEstimate(_Frozen):
 
 
 class SeasonShares(_Frozen):
-    """One set of alternatives over one choice of windows."""
+    """One set of alternatives over one choice of windows. `recomputed` is
+    how many of the `not_made` moves come from a recomputed list."""
 
     alternatives: str
     complete_only: bool
     made: ShareEstimate | None
     not_made: ShareEstimate | None
     difference: ShareEstimate | None
+    recomputed: int = 0
+
+
+class WithinWeek(_Frozen):
+    """The likely-starter share of a week's buys less that of the highest
+    ranked move not made the same week, averaged over the weeks that have
+    both. Same week, so the same rounds on both sides. The 95% interval is
+    None for a single week."""
+
+    complete_only: bool
+    gameweeks: int
+    mean: float
+    low: float | None = None
+    high: float | None = None
 
 
 class TransferPayoff(_Frozen):
@@ -153,7 +175,8 @@ class TransferPayoff(_Frozen):
     made: tuple[MadeMoves, ...] = ()
     weighed: tuple[WeighedMoves, ...] = ()
     shares: tuple[SeasonShares, ...] = ()
-    can_tell: bool = False
+    within_week: tuple[WithinWeek, ...] = ()
+    verdict: Literal["better", "worse", "cannot tell"] = CANNOT_TELL
 
 
 # ------------------------------------------------------- alternatives
@@ -313,31 +336,59 @@ def season_shares(made: Sequence[MadeMoves],
         for complete_only in (True, False):
             ours = units(((m.gw, m.buys) for m in ordinary
                           if m.complete or not complete_only), name)
-            rest = units(((w.gw, [m.buy for m in w.moves]) for w in weighed
-                          if w.complete or not complete_only), name)
+            lists = [w for w in weighed if w.complete or not complete_only]
+            rest = units(((w.gw, [m.buy for m in w.moves]) for w in lists), name)
+            again = {w.gw for w in lists if w.source == RECOMPUTED}
             rows.append(SeasonShares(
                 alternatives=name, complete_only=complete_only, made=estimate(ours),
-                not_made=estimate(rest), difference=difference(ours, rest)))
+                not_made=estimate(rest), difference=difference(ours, rest),
+                recomputed=sum(1 for unit in rest if unit.gw in again)))
     return tuple(rows)
 
 
-def can_tell(shares: Sequence[SeasonShares]) -> bool:
-    """Whether the moves made are told apart from chance: complete windows,
-    likely starters, an interval that excludes 50%, and enough players and
+def within_week(made: Sequence[MadeMoves],
+                weighed: Sequence[WeighedMoves]) -> tuple[WithinWeek, ...]:
+    best = {w.gw: w.moves[0].buy.likely.worse for w in weighed if w.moves}
+    rows = []
+    for complete_only in (True, False):
+        gaps = []
+        for moves in made:
+            if moves.chip in TRANSFER_CHIPS or (complete_only and not moves.complete):
+                continue
+            ours, other = _mean_worse(moves.buys, "likely"), best.get(moves.gw)
+            if ours is not None and other is not None:
+                gaps.append(ours - other)
+        if not gaps:
+            continue
+        mean, low, high = sum(gaps) / len(gaps), None, None
+        if len(gaps) > 1:
+            margin = _t95(len(gaps) - 1) * statistics.stdev(gaps) / math.sqrt(len(gaps))
+            low, high = mean - margin, mean + margin
+        rows.append(WithinWeek(complete_only=complete_only, gameweeks=len(gaps), mean=mean,
+                               low=low, high=high))
+    return tuple(rows)
+
+
+def verdict(shares: Sequence[SeasonShares]) -> str:
+    """How the players bought compare with a random likely starter: complete
+    windows only, an interval that excludes 50%, and enough players and
     gameweeks for the interval to mean anything."""
     found = next((s.made for s in shares if s.complete_only and s.alternatives == "likely"),
                  None)
-    if found is None or found.low is None or found.high is None:
-        return False
-    return (min(found.players, found.gameweeks) >= MIN_CLUSTERS
-            and not found.low <= CHANCE <= found.high)
+    if (found is None or found.low is None or found.high is None
+            or min(found.players, found.gameweeks) < MIN_CLUSTERS):
+        return CANNOT_TELL
+    if found.low > CHANCE:
+        return BETTER
+    return WORSE if found.high < CHANCE else CANNOT_TELL
 
 
 def build_payoff(match_round: int, made: Sequence[MadeMoves],
                  weighed: Sequence[WeighedMoves]) -> TransferPayoff:
     shares = season_shares(made, weighed)
     return TransferPayoff(round=match_round, made=tuple(made), weighed=tuple(weighed),
-                          shares=shares, can_tell=can_tell(shares))
+                          shares=shares, within_week=within_week(made, weighed),
+                          verdict=verdict(shares))
 
 
 # -------------------------------------------------------------- table
@@ -356,12 +407,21 @@ def payoff_lines(payoff: TransferPayoff) -> list[str]:
             lines.append(_weighed_line(weighed[gw]))
     lines += _total_lines(payoff.made)
     lines += [_share_line(s) for s in payoff.shares if s.made or s.not_made]
-    lines.append(
-        "verdict: the moves made are "
-        + ("told apart from chance" if payoff.can_tell else "NOT told apart from chance")
-        + f" (needs {MIN_CLUSTERS}+ bought players, {MIN_CLUSTERS}+ gameweeks and an interval "
-        "without 50% on complete windows against likely starters); a few moves prove nothing")
+    if payoff.within_week:
+        lines.append(_within_week_line(payoff.within_week))
+    lines.append(_verdict_line(payoff.verdict))
     return lines
+
+
+def _verdict_line(found: str) -> str:
+    if found == CANNOT_TELL:
+        return ("verdict: the moves made are NOT told apart from chance (needs "
+                f"{MIN_CLUSTERS}+ bought players, {MIN_CLUSTERS}+ gameweeks and an interval "
+                "without 50% on complete windows against likely starters); a few moves prove "
+                "nothing")
+    return (f"verdict: the players bought did {found} than a random likely starter (complete "
+            "windows, 95% interval without 50%); this does not say we choose well among the "
+            "model's moves")
 
 
 def _signed(value: float | None, digits: int = 1) -> str:
@@ -428,20 +488,33 @@ def _total_lines(made: Sequence[MadeMoves]) -> list[str]:
 
 def _share_line(shares: SeasonShares) -> str:
     against = "likely starters" if shares.alternatives == "likely" else "all players"
-    windows = "complete windows" if shares.complete_only else "all windows so far"
+    windows = ("complete windows" if shares.complete_only
+               else "all windows so far (not used for the verdict)")
 
-    def cell(found: ShareEstimate | None, *, points: bool = False) -> str:
+    def cell(found: ShareEstimate | None, recomputed: int = 0) -> str:
         if found is None:
             return "none"
-        unit, sign = (" points", "+") if points else ("%", "")
-        text = f"{100 * found.mean:{sign}.0f}{unit}"
+        text = f"{100 * found.mean:.0f}%"
         if found.low is not None and found.high is not None:
             # A share cannot leave 0-100%, though its symmetric interval can.
-            low = found.low if points else max(0.0, found.low)
-            high = found.high if points else min(1.0, found.high)
-            text += f" [{100 * low:{sign}.0f} to {100 * high:{sign}.0f}]"
-        return text if points else (
-            f"{text} (n {found.n}, {found.players} players, {found.gameweeks} gameweeks)")
+            text += f" [{100 * max(0.0, found.low):.0f} to {100 * min(1.0, found.high):.0f}]"
+        again = f"{recomputed} recomputed, " if recomputed else ""
+        return f"{text} (n {found.n}, {again}{found.players} players, {found.gameweeks} gameweeks)"
 
+    apart = "none" if shares.difference is None else _points(shares.difference)
     return (f"  worse, {against}, {windows}: made {cell(shares.made)} | not made "
-            f"{cell(shares.not_made)} | difference {cell(shares.difference, points=True)}")
+            f"{cell(shares.not_made, shares.recomputed)} | difference, weeks mixed {apart}")
+
+
+def _points(found: ShareEstimate | WithinWeek) -> str:
+    text = f"{100 * found.mean:+.0f} points"
+    if found.low is None or found.high is None:
+        return text
+    return f"{text} [{100 * found.low:+.0f} to {100 * found.high:+.0f}]"
+
+
+def _within_week_line(rows: Sequence[WithinWeek]) -> str:
+    cells = [f"{'complete windows' if row.complete_only else 'all windows so far'} "
+             f"{_points(row)} ({row.gameweeks} gameweeks)" for row in rows]
+    return ("  same week, worse of the buys less worse of the best move not made, likely "
+            f"starters (not used for the verdict): {' | '.join(cells)}")

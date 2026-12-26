@@ -19,7 +19,6 @@ from fpl.payoff import (
     WeighedMove,
     WeighedMoves,
     build_payoff,
-    can_tell,
     difference,
     estimate,
     judge,
@@ -27,6 +26,8 @@ from fpl.payoff import (
     payoff_lines,
     predicted_gain,
     season_shares,
+    verdict,
+    within_week,
 )
 from tests.factories import bootstrap_payload, player_payload, team_payload
 
@@ -119,6 +120,15 @@ def test_repeating_a_player_does_not_narrow_the_interval():
     assert again.high - again.low >= once.high - once.low - 1e-9
 
 
+def test_moves_of_one_gameweek_do_not_narrow_the_interval():
+    """Three buys a week with the same share are one reading a week."""
+    shares = (0.2, 0.4, 0.6, 0.8)
+    found = estimate([Unit(s, player=10 * gw + i, gw=gw)
+                      for gw, s in enumerate(shares) for i in range(3)])
+    sd = (sum((s - 0.5) ** 2 for s in shares) / 3) ** 0.5
+    assert found.high - found.mean == pytest.approx(3.182 * sd / 4 ** 0.5)
+
+
 def test_no_interval_from_one_gameweek_or_one_player():
     assert estimate([Unit(0.5, 1, 3), Unit(0.9, 2, 3)]).low is None
     assert estimate([Unit(0.5, 1, 3), Unit(0.9, 1, 4)]).low is None
@@ -182,11 +192,52 @@ def shares(**changes):
                          made=ShareEstimate(**values), not_made=None, difference=None)]
 
 
+BELOW = {"mean": 0.3, "low": 0.2, "high": 0.4}
+
+
 @pytest.mark.parametrize("changes, expected", [
-    ({}, True), ({"low": 0.45}, False), ({"players": 9}, False), ({"gameweeks": 9}, False),
-    ({"low": None, "high": None}, False)])
+    ({}, "better"), (BELOW, "worse"), ({"low": 0.45}, "cannot tell"),
+    ({"players": 9}, "cannot tell"), (BELOW | {"gameweeks": 9}, "cannot tell"),
+    ({"low": None, "high": None}, "cannot tell")])
 def test_the_verdict_needs_a_clear_interval_and_enough_moves(changes, expected):
-    assert can_tell(shares(**changes)) is expected
+    assert verdict(shares(**changes)) == expected
+
+
+@pytest.mark.parametrize("found, text", [
+    ("better", "better than a random likely starter"),
+    ("worse", "worse than a random likely starter")])
+def test_a_settled_verdict_names_its_direction_and_drops_the_caution(found, text):
+    line = payoff_lines(TransferPayoff(round=30, verdict=found))[-1]
+    assert text in line
+    assert "prove nothing" not in line and "NOT" not in line
+
+
+def test_the_unsettled_verdict_keeps_the_caution():
+    line = payoff_lines(TransferPayoff(round=3))[-1]
+    assert "NOT told apart from chance" in line and "a few moves prove nothing" in line
+
+
+def test_the_within_week_reading_sets_the_buys_against_the_best_move_not_made():
+    found = {w.complete_only: w for w in within_week(
+        [made(2, [buy(1, 0.9), buy(2, 0.5)]), made(3, [buy(3, 0.8)]),
+         made(4, [buy(4, 0.1)], chip="wildcard"), made(5, [buy(5, 0.6)]),
+         made(9, [buy(6, 1.0)], k=1)],
+        [weighed(2, [buy(7, 0.4), buy(8, 0.0)]), weighed(3, [buy(9, 0.7)]),
+         weighed(6, [buy(10, 0.9)]), weighed(9, [buy(11, 0.0)], k=1)])}
+    # GW2 0.7 - 0.4, GW3 0.8 - 0.7; GW5 weighed nothing, GW6 bought nobody.
+    assert (found[True].gameweeks, found[True].mean) == (2, pytest.approx(0.2))
+    assert found[True].high - found[True].mean == pytest.approx(12.706 * 0.1)
+    assert (found[False].gameweeks, found[False].mean) == (3, pytest.approx(1.4 / 3))
+
+
+def test_the_season_line_says_how_many_moves_not_made_are_recomputed():
+    found = rows([], [weighed(2, [buy(1, 0.9), buy(2, 0.3)], source="recomputed"),
+                      weighed(3, [buy(3, 0.5)])])
+    assert found["likely", True].recomputed == 2
+    text = "\n".join(payoff_lines(build_payoff(9, [], [
+        weighed(2, [buy(1, 0.9), buy(2, 0.3)], source="recomputed"), weighed(3, [buy(3, 0.5)])])))
+    assert "(n 3, 2 recomputed, 3 players, 2 gameweeks)" in text
+    assert "all windows so far (not used for the verdict)" in text
 
 
 # --------------------------------------------------------------- table

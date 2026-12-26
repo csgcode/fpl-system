@@ -30,7 +30,7 @@ Call 1 — one message holding two tool uses, sent together:
     uv run python -m fpl entry-history --gw N --team-id <id>
     uv run python -m fpl corrections --gw N --round M
     grep -n '^def \|^class \|^[A-Z][A-Z0-9_]* = ' fpl/ep.py
-    [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro --no-transfers | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses| +[0-9]+ (XI|bench))'
+    [ -f data/late/decisions/gwM/final.md ] && uv run python -m fpl calibrate --gw N --round M --analysis-root data/late/analysis --decisions-root data/late/decisions --retro-root data/late/retro --no-transfers | grep -E '^(predictions:|squad XI|captain:|squad rows|squad misses|auto-subs:| +[0-9]+ (XI|bench))'
     [ -f data/late/decisions/gwM/late.md ] && sed -n '1,6p;/^## Rows changed/,/^## Printouts/p;/^## Lineup/,$p' data/late/decisions/gwM/late.md; grep 'data/late/decisions/gwM/plan.json' data/executor/gwM/runs.jsonl | grep -c '"command": "set-lineup".*"outcome": "\(applied\|already-applied\)"'
 
 (b) Read data/decisions/gwM/final.md.
@@ -114,9 +114,13 @@ of affordable random swaps for the same squad place that scored less. 50% is
 chance. The first figure draws from all players, so it flatters every regular;
 judge on the second, likely starters only. A few moves prove nothing: while the
 verdict says `NOT told apart from chance`, never write that a transfer, or our
-transfers, showed skill or were a mistake, and never raise a correction from
-this block. `[recorded]` moves come from the squad proposal's own list;
-`[recomputed]` ones were worked out again from the files of that decision.
+transfers, showed skill or were a mistake. Once it says `better` or `worse than
+a random likely starter`, report only that: it compares the players we bought
+with a random likely starter, and does not show that we choose well or badly
+among the model's moves. The `difference, weeks mixed` and `same week` figures
+are not verdicts. Never raise a correction from this block. `[recorded]` moves
+come from the squad proposal's own list; `[recomputed]` ones were worked out
+again from the files of that decision.
 A warning about an earlier gameweek's missing file was reported when it was
 new; do not repeat it.
 

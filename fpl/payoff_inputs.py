@@ -45,7 +45,7 @@ from fpl.payoff import (
 )
 from fpl.service import load_cached_bootstrap
 from fpl.squad_base import latest_final, squad_base
-from fpl.state import DecisionState, parse_state
+from fpl.state import MAX_GW, DecisionState, parse_state
 from fpl.store import SnapshotStore
 
 PROPOSAL_FILENAME = "squad-proposal.md"
@@ -172,8 +172,14 @@ class PayoffReader:
                 self._warn(f"round {round_}: no final {name} under gw{round_ + 1} — its points "
                            "are missing from the transfers block")
                 continue
-            found[round_] = _points_by_id(
-                EventLive.model_validate(self.store.load(round_ + 1, name)))
+            try:
+                live_then = EventLive.model_validate(self.store.load(round_ + 1, name))
+            except _UNREADABLE as exc:
+                self._warn(f"round {round_}: {name} under gw{round_ + 1} is unreadable "
+                           f"({_first_line(exc)}) — its points are missing from the transfers "
+                           "block")
+                continue
+            found[round_] = _points_by_id(live_then)
         found[match_round] = _points_by_id(live)
         return found
 
@@ -197,7 +203,7 @@ class PayoffReader:
     def account(self, event: int) -> EventPicks | None:
         name = f"picks-{self.team_id}-e{event}"
         for gw in (event + 1, event):
-            if gw <= 38 and self.store.exists(gw, name):
+            if gw <= MAX_GW and self.store.exists(gw, name):
                 try:
                     return EventPicks.model_validate(self.store.load(gw, name))
                 except ValueError as exc:
@@ -249,7 +255,7 @@ class PayoffReader:
                   weighed: list[WeighedMoves]) -> None:
         players = load_cached_bootstrap(self.store, gw).player_by_id()
         record = self._record(gw)
-        window = 1 if squad.chip == FREE_HIT else WINDOW
+        window = 1 if squad.chip == FREE_HIT else min(WINDOW, MAX_GW - gw + 1)
         rounds = tuple(r for r in range(gw, gw + window) if r in points)
         week = Week(players, {p.id: p.p_start for p in record},
                     {r: points[r] for r in rounds})

@@ -1581,7 +1581,8 @@ chooses a player, a transfer or a captain uses it.
 the difference between the account's picks snapshots of events M−1 and M.
 FPL does not record which sale paid for which purchase, so no pairs are
 claimed. The gain is the points of the players bought less the points of the
-players sold, over rounds M to M+5, on the bench or not. The cost of extra
+players sold, over rounds M to M+5 or to the last round of the season, on the
+bench or not. The cost of extra
 transfers is taken off afterwards. `k/6` says how many rounds have results.
 The prediction is the same sum over the decision record's EP, for the same
 rounds.
@@ -1601,7 +1602,11 @@ who was bought that week. They are marked `[recorded]`. A proposal without such
 a list is marked `[recomputed]`: the same list is worked out from the decision
 record's EP, that gameweek's bootstrap prices and the previous final.md's money.
 A recomputed list has no prior-only reading, no band-low drop and no true
-selling prices. Wildcard and free hit weeks have no list.
+selling prices. It takes the whole gap between the squad's market prices and
+its selling prices off the money for every move, so it can miss a move the
+decision could afford. In GW5 it misses Ndiaye → E.Le Fée, the move that was
+decided that week but never sent to FPL. Wildcard and free hit weeks have no
+list.
 
 **Chance.** Each bought player is compared with every other player who could
 have filled the same squad place: same position, status `a` or `d`, not in the
@@ -1617,20 +1622,36 @@ are printed:
 2. likely starters: only those the decision record gave a start chance of 0.5
    or more for that gameweek. This is the fair comparison.
 
+The share judges the player bought, not the player sold: a good purchase paid
+for by selling a better player still gets a high share. The gain in points
+covers both.
+
 **Season lines.** The mean share for the moves made, for the moves not made,
 and the difference, first over complete windows and then over all windows so
 far. Wildcard and free hit weeks are left out, and a player weighed for several
-sales in one gameweek counts once. The 95% interval clusters by bought player
+sales in one gameweek counts once. The lines say how many of the moves not made
+come from recomputed lists. The 95% interval clusters by bought player
 and by gameweek together, because the same player weighed in neighbouring weeks
 is scored on overlapping rounds. It uses Student's t with one degree of freedom
 fewer than the smaller number of clusters.
 
-**Verdict.** The moves made are `told apart from chance` only when, over
-complete windows and against likely starters, there are at least 10 different
-bought players and 10 gameweeks and the interval leaves out 50%. Until then the
-block says they are not, and a few moves prove nothing either way. Beating
-likely starters picked at random is also a low bar: the difference between the
-moves made and the moves not made is the reading on our own choice.
+The difference between the two shares is not a reading of our own choice. It
+mixes three things: how the model ranks moves, which gameweeks are counted (many
+of the moves not made come from weeks without a transfer) and what we chose.
+
+**Same week.** The fairer comparison takes only gameweeks that have both a
+transfer and a list. For each it subtracts the share of the best-ranked move
+not made from the mean share of the players bought, against likely starters. The
+line prints the mean over gameweeks with a 95% interval, which treats gameweeks
+as independent although their windows overlap. It is a reading only and does not
+enter the verdict.
+
+**Verdict.** It uses complete windows and likely starters only, and needs at
+least 10 different bought players, 10 gameweeks and an interval that leaves out
+50%. Until then the moves are `NOT told apart from chance`, and a few moves
+prove nothing either way. After that it says the players bought did `better` or
+`worse than a random likely starter`. That is a low bar, and it does not say
+that we choose well among the moves the model offers.
 
 **Squad total.** `squad XI … actual` and `bench stranded` score the lineup in
 final.md under FPL's rules (`fpl/fielded.py`): a starter who did not play is
