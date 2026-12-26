@@ -344,7 +344,8 @@ def summary_lines(records: Sequence[GateRecord],
     out: list[str] = []
     for record in records:
         out.append(_headline(record))
-        out.append(f"  {_status(record, reverted)}{_slice_suffix(record)}")
+        out.append(f"  {_status(record, reverted)}{_slice_suffix(record)}"
+                   f"{_squared_suffix(record)}")
     for o in overrides:
         out.append(f"override {_override_text(o)} ({o.date.isoformat()}): {o.reason}")
         out.append("  shipped by user override, not by a gate")
@@ -362,6 +363,18 @@ def _slice_suffix(record: GateRecord) -> str:
     if record.hypothesis is not None:
         suffix += f" · hypothesis {record.hypothesis}"
     return suffix
+
+
+def squared_text(squared: Mapping[str, Any]) -> str:
+    lo, hi = squared["ci"]
+    return (f"squared error (not a gate rule): Δ {signed(squared['delta'], 4)} "
+            f"[CI {signed(lo, 3)}, {signed(hi, 3)}]")
+
+
+def _squared_suffix(record: GateRecord) -> str:
+    """Records written before the squared error was reported hold none."""
+    squared = (record.comparison or {}).get("squared")
+    return f" · {squared_text(squared)}" if squared else ""
 
 
 def _slice_text(record: GateRecord) -> str:

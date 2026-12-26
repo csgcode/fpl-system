@@ -291,11 +291,21 @@ class SliceGate:
 
 
 @dataclass(frozen=True)
+class SquaredError:
+    """Mean e_variant² − e_baseline² with its clustered interval. Reported
+    beside the verdict; no gate rule reads it."""
+
+    delta: float
+    se: float
+    ci: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class Comparison:
     """A variant against the baseline on the same (round, id) lines.
-    `delta_mae`, `se`, `ci` and `round_deltas` come from the unrounded
-    per-line differences; the aggregates are rounded and for display only.
-    A slice with no lines is None."""
+    `delta_mae`, `se`, `ci`, `round_deltas` and `squared` come from the
+    unrounded per-line differences; the aggregates are rounded and for
+    display only. A slice with no lines is None."""
 
     n: int
     baseline: Aggregate
@@ -309,6 +319,7 @@ class Comparison:
     slices: dict[str, GroupComparison | None]
     beats: bool
     reasons: tuple[str, ...]
+    squared: SquaredError
     slice_gate: SliceGate | None = None
     p4: dict[str, P4Calibration] = field(default_factory=dict)
 
@@ -457,6 +468,8 @@ def compare(baseline: Sequence[BacktestLine], variant: Sequence[BacktestLine], *
         slices=slices,
         beats=not rules.reasons,
         reasons=rules.reasons,
+        squared=SquaredError(*_clustered(
+            pairs, [v.error ** 2 - b.error ** 2 for b, v in pairs])),
         slice_gate=None if gate_slice is None else _slice_gate(gate_slice, pairs, d),
         p4=p4_calibration([v for _, v in pairs]),
     )
@@ -502,16 +515,22 @@ def _slice_gate(name: str, pairs: list[Pair], d: list[float]) -> SliceGate:
                      variant_bias=rules.bias_variant)
 
 
-def _rules(pairs: list[Pair], d: list[float], *, pooled: bool) -> _Rules:
+def _clustered(pairs: list[Pair],
+               d: Sequence[float]) -> tuple[float, float, tuple[float, float]]:
+    """The mean of `d`, its standard error clustered by (round, club), and
+    the interval of ±GATE_Z standard errors."""
     n = len(d)
     delta = sum(d) / n
-
     clusters: dict[tuple[int, str], float] = {}
     for (b, _), di in zip(pairs, d):
         key = (b.round, b.club)
         clusters[key] = clusters.get(key, 0.0) + (di - delta)
     se = math.sqrt(sum(total ** 2 for total in clusters.values())) / n
-    ci = (delta - GATE_Z * se, delta + GATE_Z * se)
+    return delta, se, (delta - GATE_Z * se, delta + GATE_Z * se)
+
+
+def _rules(pairs: list[Pair], d: list[float], *, pooled: bool) -> _Rules:
+    delta, se, ci = _clustered(pairs, d)
 
     by_round: dict[int, list[float]] = {}
     for (b, _), di in zip(pairs, d):
@@ -1539,6 +1558,7 @@ def _comparison_text(c: Comparison, *, detail: bool, policy: bool) -> list[str]:
             f"{name} -" if g is None else f"{name} {signed(g.delta_mae, 4)} (n {g.n})"
             for name, g in c.slices.items()))
     out.append("gate: PASS" if c.beats else "gate: FAIL — " + "; ".join(c.reasons))
+    out.append(gates.squared_text(asdict(c.squared)))
     if c.slice_gate is not None:
         out += _slice_gate_text(c, policy=policy)
     return out
@@ -1607,6 +1627,7 @@ def comparison_document(c: Comparison) -> dict[str, Any]:
         "slices": {name: _group_document(g) for name, g in c.slices.items()},
         "beats": c.beats,
         "reasons": list(c.reasons),
+        "squared": {**asdict(c.squared), "ci": list(c.squared.ci)},
         "slice_gate": None if c.slice_gate is None else _slice_gate_document(c.slice_gate),
         "p4": p4_document(c.p4),
     }

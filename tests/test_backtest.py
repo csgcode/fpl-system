@@ -692,6 +692,32 @@ def test_compare_reports_paired_delta_and_gate():
     assert (result.slices["no_history"].n, result.slices["no_history"].delta_mae) == (1, -1.0)
 
 
+def test_compare_reports_the_squared_error_change_with_its_clustered_interval():
+    clubs = {1: "TST", 2: "TST", 3: "OPP", 4: "OPP"}
+
+    def side(errors):
+        return [_line(e, id=i, club=clubs[i]) for i, e in zip(clubs, errors)]
+
+    result = compare(side([2, -2, 4, -4]), side([1, -1, 2, -3]))
+    # e_v² − e_b² = −3, −3, −12, −7: mean −6.25; cluster sums 6.5 and −6.5
+    se = math.sqrt(2 * 6.5 ** 2) / 4
+    assert result.squared.delta == pytest.approx(-6.25)
+    assert result.squared.se == pytest.approx(se)
+    assert result.squared.ci == pytest.approx((-6.25 - 1.96 * se, -6.25 + 1.96 * se))
+
+
+def test_the_squared_error_never_decides_the_verdict():
+    """The absolute error improves on every line, so the five rules pass,
+    while one large miss growing makes the squared error worse."""
+    baseline = [_line(e, id=i) for i, e in enumerate([2.0] * 9 + [1.0], start=1)]
+    variant = [_line(e, id=i) for i, e in enumerate([1.0] * 9 + [6.5], start=1)]
+    result = compare(baseline, variant)
+    assert result.squared.delta > 0 > result.delta_mae
+    assert not any("squared" in reason for reason in result.reasons)
+    improving = compare(*_sides([2, -2], [1, -1]))
+    assert improving.beats and improving.squared.delta < 0
+
+
 def test_compare_slice_with_no_lines_is_none():
     baseline, variant = _sides([2, -2], [1, -1])
     result = compare(baseline, variant)

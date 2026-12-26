@@ -185,13 +185,16 @@ def test_set_prints_variant_round_deltas_and_gate(world, capsys):
     assert ", 4 " in deltas
     [gate] = [line for line in out.splitlines() if line.startswith("gate: ")]
     assert gate == "gate: PASS" or gate.startswith("gate: FAIL — ")
+    lines = out.splitlines()
+    squared = lines[lines.index(gate) + 1]
+    assert squared.startswith("squared error (not a gate rule): Δ ") and "[CI " in squared
 
 
 def test_sweep_output_is_compact(world, capsys):
     assert _run(world, "--sweep", "blend_k=300,450", "--cv") == 0
     lines = capsys.readouterr().out.splitlines()
     configs = 3
-    assert len(lines) <= configs + 6
+    assert len(lines) <= configs + 7
     [picks] = [line for line in lines if line.startswith("LORO picks: ")]
     assert picks.startswith("LORO picks: 3→") and ", 4→" in picks
     assert any(line.startswith("ship: blend_k=") for line in lines)
@@ -312,6 +315,7 @@ def test_json_format_is_one_document(world, capsys):
     comparison = document["comparison"]
     assert set(comparison["round_deltas"]) == {"3", "4"}
     assert {"n", "delta_mae", "se", "ci", "round_wins", "beats", "reasons"} <= set(comparison)
+    assert set(comparison["squared"]) == {"delta", "se", "ci"}
     assert document["variants"][0]["config"]["blend_k"] == 300.0
 
 
@@ -399,6 +403,7 @@ def test_record_writes_once_and_force_archives(world, capsys, tmp_path):
     assert record["baseline_config"] == asdict(DEFAULT_CONFIG)
     assert record["ship_value"] == {"blend_k": 300.0}
     assert record["comparison"]["n"] == 4
+    assert set(record["comparison"]["squared"]) == {"delta", "se", "ci"}
     assert record["verdict"] in ("PASS", "FAIL")
     assert record["reasons"] == record["comparison"]["reasons"]
     assert f"wrote {path}" in capsys.readouterr().out
