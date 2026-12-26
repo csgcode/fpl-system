@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum, IntEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -394,6 +394,8 @@ class MyTeamTransfersState(_FrozenModel):
     limit: int | None = None
     made: int | None = None
     cost: int | None = None
+    # Kept for the audit record only, so an unexpected type must not refuse a read.
+    status: Any = None
 
 
 class MyTeam(_FrozenModel):

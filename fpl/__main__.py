@@ -80,6 +80,7 @@ from fpl.fielded import BENCH_BOOST, TRIPLE_CAPTAIN
 from fpl.final_check import Finding, check_final, check_proposal
 from fpl.freshness import BASELINE_MAX_AGE_HOURS, FlagChange
 from fpl import (
+    late_swap,
     backlog,
     benchmark,
     backtest,
@@ -347,6 +348,11 @@ def build_parser() -> argparse.ArgumentParser:
             "--force-deadline", action="store_true",
             help="override the 30-minute deadline margin (never a passed deadline)",
         )
+        p.add_argument(
+            "--refuse-active-chip", action="store_true",
+            help="send nothing while a chip this command activates is already active: "
+                 "print the change to make on the website instead",
+        )
 
     add_write("auth-check", "pre-flight: prove the stored session still works")
     add_write("my-team", "authenticated read: squad, sell prices, chips, transfers")
@@ -510,6 +516,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     objective_report.add_arguments(objective)
     season_store.add_history_arguments(objective)
+
+    swap = add(
+        "late-swap",
+        "wildcard or free hit week: the free replacement of a decided starter ruled out late "
+        "(a proposal: writes data/late/swap/gw{N}/final.md, sends nothing)",
+        cached=False,
+    )
+    season_store.add_history_arguments(swap)
 
     backtest.register(add)
     gates.register(add)
@@ -846,6 +860,8 @@ def main(
             return run_final_check(args)
         if args.command == "objective":
             return objective_report.run(args.data_root, args)
+        if args.command == "late-swap":
+            return late_swap.run(args.data_root, args)
         if args.command == "backtest":
             return backtest.run(args.data_root, args)
         if args.command == "gates":
@@ -2338,7 +2354,8 @@ def run_write_command(
         service.validate_formation(gw, picks)
         routed = route_chip(chip, LINEUP_TARGET)
         notes = _chip_routing_notes(chip, routed, "make-transfers")
-        plan = service.plan_lineup(team_id=team_id, picks=picks, chip=routed)
+        plan = service.plan_lineup(team_id=team_id, picks=picks, chip=routed,
+                                   refuse_active_chip=args.refuse_active_chip)
         if plan.already_applied:
             done = "already applied — current lineup matches; no request sent"
             print(done)
@@ -2451,16 +2468,19 @@ def _transfer_plan(
             chip=chip,
             target_ids=execution.planned_picks().ids(),
             planned_prices=execution.planned_prices(),
+            refuse_active_chip=args.refuse_active_chip,
         )
     if args.from_final is not None:
         picks = parse_state_picks(_read_final(args.from_final), expected_gw=gw)
         return service.plan_transfers(
-            gw=gw, team_id=team_id, chip=chip, target_ids=picks.ids()
+            gw=gw, team_id=team_id, chip=chip, target_ids=picks.ids(),
+            refuse_active_chip=args.refuse_active_chip,
         )
     if args.transfers_out and args.transfers_in:
         return service.plan_transfers(
             gw=gw, team_id=team_id, chip=chip,
             out_ids=args.transfers_out, in_ids=args.transfers_in,
+            refuse_active_chip=args.refuse_active_chip,
         )
     raise ValueError("provide --from-plan, --from-final, or --out and --in id lists")
 

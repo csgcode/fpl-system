@@ -664,6 +664,25 @@ def free_hit_last_week(root):
     (decisions / f"gw{GW - 1}" / "final.md").write_text(free_hit)
 
 
+def test_fielded_scores_the_free_hit_15_in_its_own_gameweek(repo, capsys):
+    free_hit_last_week(repo)
+    last = repo / "data" / "decisions" / f"gw{GW - 1}" / "final.md"
+    own = repo / "data" / "decisions" / f"gw{GW}" / "final.md"
+    own.parent.mkdir()
+    own.write_text(last.read_text().replace(f"gw: {GW - 1}\n", f"gw: {GW}\n", 1))
+    path = str(own.relative_to(repo))
+
+    def xi(*extra) -> str:
+        run("--from-final", path, "--moves", "none", "--top", "0", *extra)
+        return next(line for line in capsys.readouterr().out.splitlines()
+                    if line.startswith(f"GW{GW} XI"))
+
+    assert "P16" in xi("--fielded") and "P8," not in xi("--fielded")
+    assert "P16" not in xi()
+    assert run("--fielded") == 1
+    assert "--fielded needs --from-final" in capsys.readouterr().err
+
+
 def test_after_a_free_hit_the_baseline_is_the_owned_squad_and_its_bank(repo, capsys):
     free_hit_last_week(repo)
     assert run("--format", "json") == 0

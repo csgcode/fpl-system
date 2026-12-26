@@ -20,7 +20,13 @@ user then applies plan.json on the website. A skip is not a workflow failure.
     Approved transfer id: <12-character id, or none>
 - Plan: the plan file to apply. Default data/decisions/gw{N}/plan.json. The
   late pass gives data/late/decisions/gw{N}/plan.json; use the path exactly
-  as given and never choose between the two yourself.
+  as given and never choose between the two yourself. In a wildcard or free
+  hit week it may give data/late/swap/gw{N}/plan.json, the same squad with a
+  ruled-out player replaced: the approval must name the id that plan's own
+  dry-run printed.
+- `Chip-week steps: on`, or nothing. With that exact line, add
+  `--refuse-active-chip` to every `make-transfers` and `set-lineup` command
+  below; without it, never.
 
 ## Preconditions — skip and report the first that fails
 1. `<Plan>` exists. Check with `ls`; do not open it.
@@ -83,6 +89,11 @@ plan already says, and an unknown chip name refuses rather than being dropped.
 A transfer chip with no transfers left to make is refused: the transfers POST
 is what activates it, so there would be nothing to carry it. Report the refusal
 and stop — the orchestrator re-plans or the user plays it on the site.
+
+With `--refuse-active-chip` a command that would still change something while
+its chip is active refuses with `<chip> is already active`, names the change to
+make on the website and sends nothing. STOP and relay the whole line. Once the
+user has made the change, a run with no approval prints "already applied".
 
 ## Condition matrix
 
@@ -165,5 +176,6 @@ explanation and no sign-off: when you skip, the `next:` line says why.
 | plan.json missing | `orchestrator: run the plan-builder, or the user applies the plan on the website` |
 | bank refusal | `orchestrator: re-run the data collector and plan-builder against a fresh bootstrap` |
 | stranded transfer chip | `orchestrator: re-plan, or the user plays the chip on the website` |
+| `<chip> is already active` refusal | `user: make the change named in the error line on the website, a transfer only if it costs 0 points, then say it is done` |
 | deadline refusal | `orchestrator: relay the deadline refusal to the user` |
 | other refusal or verify failure | `user: check the team on the website and resolve it by hand` |

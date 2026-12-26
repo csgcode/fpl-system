@@ -28,6 +28,7 @@ from fpl.auth import AuthCredentials
 from fpl.models import Bootstrap, MyTeam, MyTeamTransfersState
 from fpl.plan import (
     DEFAULT_TRANSFER_HIT,
+    LINEUP_CHIPS,
     NO_HIT_CHIPS,
     TRANSFER_CHIPS,
     pair_by_position,
@@ -328,7 +329,8 @@ class WriteService:
         validate_formation(load_cached_bootstrap(self._store, gw), picks)
 
     def plan_lineup(
-        self, *, team_id: int, picks: PlannedPicks, chip: str | None = None
+        self, *, team_id: int, picks: PlannedPicks, chip: str | None = None,
+        refuse_active_chip: bool = False,
     ) -> LineupPlan:
         current = self.my_team(team_id)
         _ensure_squad_owns(current, picks)
@@ -345,6 +347,9 @@ class WriteService:
             "chip": chip,
         }
         changes = _lineup_mismatches(current, picks, chip)
+        if changes and refuse_active_chip:
+            _ensure_no_active_chip(current, chip, LINEUP_CHIPS, "lineup",
+                                   _website_lineup(current, picks))
         return LineupPlan(
             team_id=team_id,
             url=my_team_url(team_id),
@@ -359,7 +364,7 @@ class WriteService:
         self._api.post_lineup(plan.team_id, plan.payload)
         after = self.my_team(plan.team_id)
         problems = _lineup_mismatches(after, plan.expected, plan.chip)
-        return self._record_and_verify("set-lineup", gw, plan.team_id, plan, problems)
+        return self._record_and_verify("set-lineup", gw, plan.team_id, plan, problems, after)
 
     def plan_transfers(
         self,
@@ -371,6 +376,7 @@ class WriteService:
         in_ids: Sequence[int] | None = None,
         target_ids: Iterable[int] | None = None,
         planned_prices: Mapping[int, int] | None = None,
+        refuse_active_chip: bool = False,
     ) -> TransferPlan:
         current = self.my_team(team_id)
         squad = current.squad_ids()
@@ -387,6 +393,9 @@ class WriteService:
                 team_id=team_id, url=TRANSFERS_URL, payload=payload,
                 already_applied=True, outs=(), ins=(), notes=(), chip=chip,
             )
+        if refuse_active_chip:
+            _ensure_no_active_chip(current, chip, TRANSFER_CHIPS, "transfers",
+                                   self._website_transfers(gw, outs, ins))
         rows = self._transfer_rows(gw, current, outs, ins)
         notes = list(_price_notes(rows, planned_prices))
         if planned_prices is not None:
@@ -420,8 +429,18 @@ class WriteService:
         if plan.chip is not None and not _chip_active(after, plan.chip):
             problems.append(f"chip {plan.chip} is not active")
         return self._record_and_verify(
-            "make-transfers", gw, plan.team_id, plan, problems
+            "make-transfers", gw, plan.team_id, plan, problems, after
         )
+
+    def _website_transfers(self, gw: int, outs: Sequence[int], ins: Sequence[int]) -> str:
+        """Read from the saved bootstrap: a refusal must not fetch a new one."""
+        by_id = load_cached_bootstrap(self._store, gw).player_by_id()
+
+        def names(ids: Sequence[int]) -> str:
+            return ", ".join(f"{by_id[pid].web_name if pid in by_id else '?'} ({pid})"
+                             for pid in ids)
+
+        return f"out: {names(outs)}; in: {names(ins)}"
 
     def _transfer_rows(
         self, gw: int, current: MyTeam, outs: Sequence[int], ins: Sequence[int]
@@ -450,6 +469,7 @@ class WriteService:
         team_id: int,
         plan: LineupPlan | TransferPlan,
         problems: Sequence[str],
+        after: MyTeam,
     ) -> Path:
         record = {
             "command": command,
@@ -458,6 +478,9 @@ class WriteService:
             "verified": not problems,
             "problems": list(problems),
         }
+        if plan.chip is not None or any(c.status_for_entry == "active" for c in after.chips):
+            record["chips_after"] = [[c.name, c.status_for_entry] for c in after.chips]
+            record["transfers_after"] = after.transfers.model_dump(exclude={"bank", "value"})
         stamp = self._now().strftime(ARCHIVE_STAMP_FORMAT)
         path = self._executor_store.save(
             gw, f"{command}-{stamp}", record, source_url=plan.url
@@ -500,6 +523,44 @@ def _chip_active(current: MyTeam, chip: str) -> bool:
     return any(
         c.name == chip and c.status_for_entry == "active" for c in current.chips
     )
+
+
+def _ensure_no_active_chip(
+    current: MyTeam, planned: str | None, owned_by_endpoint: frozenset[str],
+    endpoint: str, todo: str,
+) -> None:
+    """How FPL answers a second POST while a chip of that endpoint is active is
+    not known, so the change is handed to the owner instead of sent."""
+    active = sorted(c.name for c in current.chips
+                    if c.name in owned_by_endpoint and c.status_for_entry == "active")
+    unsaid = any(c.name == planned and c.status_for_entry is None for c in current.chips)
+    if not active and not unsaid:
+        return
+    chip = ", ".join(active) or planned
+    why = (f"{chip} is already active" if active
+           else f"my-team does not say whether {chip} is already active")
+    raise ValueError(
+        f"{why}, and how FPL answers a second {endpoint} POST then is not known: it "
+        "could cancel the chip or cost points. Nothing was sent. Change this on the "
+        f"website — {todo} — and check there that {chip} still shows as active"
+    )
+
+
+def _website_lineup(current: MyTeam, picks: PlannedPicks) -> str:
+    """The captain, vice and slots to change by hand; 12–15 are the bench."""
+    names = {p.id: f"{p.name} ({p.id})" for p in picks.picks}
+    now = {p.position: p for p in current.picks}
+    captain = next((p.element for p in current.picks if p.is_captain), None)
+    vice = next((p.element for p in current.picks if p.is_vice_captain), None)
+    todo = [f"{role}: {names[want.id]}, now {names.get(have, 'nobody')}"
+            for role, want, have in (("captain", picks.captain(), captain),
+                                     ("vice", picks.vice(), vice)) if want.id != have]
+    for p in picks.in_position_order():
+        have = now[p.position].element if p.position in now else None
+        if have != p.id:
+            todo.append(f"{'slot' if p.starts else 'bench slot'} {p.position}: "
+                        f"{names[p.id]}, now {names.get(have, 'nobody')}")
+    return "; ".join(todo) or "no captain, bench or slot change; the chip only"
 
 
 def _ensure_squad_owns(current: MyTeam, picks: PlannedPicks) -> None:
