@@ -82,6 +82,7 @@ class LiveCase:
     team_id: int | None
     auth: bool
     preseed: bool = False
+    skip_refit: bool = False
     errors: dict[str, int] = field(default_factory=dict)
 
     @property
@@ -107,6 +108,7 @@ LIVE_CASES: tuple[LiveCase, ...] = (
     LiveCase("L4", 6, TEAM_ID, auth=True, errors={f"my-team/{TEAM_ID}": 401}),
     LiveCase("L5", 6, TEAM_ID, auth=True,
              errors={f"element-summary/{L5_FAILING_SUMMARY_ID}": 503}),
+    LiveCase("L6", 5, TEAM_ID, auth=False, preseed=True, skip_refit=True),
 )
 
 

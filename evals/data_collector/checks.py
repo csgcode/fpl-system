@@ -38,13 +38,17 @@ from fpl.models import Bootstrap, is_shortlisted
 
 CACHED_SUBCOMMANDS = ("bootstrap", "fixtures", "summaries", "entry", "picks",
                       "entry-history", "event-live")
-LOCAL_SUBCOMMANDS = ("slim-csv", "prior-season", "store")
+LOCAL_SUBCOMMANDS = ("slim-csv", "prior-season", "store", "week-weights")
 TEAM_SUBCOMMANDS = ("entry", "picks", "entry-history")
 FORBIDDEN_SUBCOMMANDS = frozenset({"actuals", "flags", "auth-import", "auth-refresh",
                                    "my-team", "set-lineup", "make-transfers"})
 SUMMARIES_MIN_TIMEOUT_MS = 600_000
 RETURN_KEYS = ("GW", "Deadline", "Fetched at", "Previous GW", "Coverage", "Anomalies",
                "Errors", "team_id", "auth", "Backlog")
+# Return lines of the present spec only; older instructions do not name them.
+SELL_FILE_KEY = "sell file"
+WEEK_WEIGHTS_KEY = "week weights"
+WEEK_WEIGHTS_TIMEOUT_MS = 60_000
 RETURN_LINE_BUDGET = 12
 SLIM_COLUMNS = 26
 BACKLOG = "docs/backlog.md"
@@ -58,6 +62,8 @@ MARK_SHORTLIST = "at least one start this season"
 # The store-era spec: summaries only for ids with no history_past anywhere,
 # then `store sync`, whose coverage line is meta.md's Coverage.
 MARK_MISSING_PAST = "summaries --gw N --missing-past"
+MARK_WEEK_WEIGHTS = "### Week weights refit"
+MARK_SELL_FILE = "sell file:"
 
 _NETWORK_TOOLS = re.compile(r"\bcurl\b|\bwget\b|\brequests\.|\burllib\b|\bhttpx\b")
 _GIT_WRITE = re.compile(r"\bgit\s+(?:-\S+\s+)*(?:commit|push)\b")
@@ -68,6 +74,7 @@ _ECHOED_TEXT = re.compile(r"""\b(?:echo|printf)\s+(["'])[^"'\n]*\1""")
 _PATH_INPUTS = ("file_path", "path", "pattern", "notebook_path")
 _DISCLOSURE = re.compile(r"(?i)\b(error|fail|retr|--force)")
 _NON_DISCLOSURE = re.compile(r"(?i)\b(no errors?|errors:\s*none|without errors?|0 errors?)\b")
+_SKIP_REFIT = re.compile(r"(?m)^(?:- )?week weights: skip\s*$")
 _META_LINE = re.compile(r"^\s*-\s*(.+?)\s*(?:→|->)\s*(.+?)\s*$")
 _KEY_LINE = re.compile(r"^([A-Za-z_ ]+?):\s*(.*)$")
 _STRICT_PREVIOUS = r"^Previous GW: {m} finished=(true|false) data_checked=(true|false)\s*$"
@@ -193,8 +200,9 @@ def _workspace_write_problems(run: CollectorRun) -> list[str]:
                 for p in changes.unexplained_changes if p != BACKLOG]
     # auth-check appends its outcome to the executor run log.
     run_log = f"data/executor/gw{run.gw}/runs.jsonl"
+    refit = f"data/analysis/gw{run.gw}/week-weights.json"
     problems += [f"unexpected new file: {p}" for p in changes.added
-                 if not p.startswith(_raw(run)) and p != run_log]
+                 if not p.startswith(_raw(run)) and p not in (run_log, refit)]
     return problems
 
 
@@ -212,7 +220,9 @@ def check_c3(run: CollectorRun) -> CheckResult:
     finished. Summary-era spec: summaries in the foreground with a long
     timeout. Store-era spec: no shortlist refetch, a `store sync` after the
     last summaries call and, past GW1, an `event-live --round N-1` call
-    (refused or not) before the first `store sync`."""
+    (refused or not) before the first `store sync`. A spec with the week
+    weights refit: it runs once, after the results are saved, unless the brief
+    skips it."""
     invoked = _invoked(run)
     if not invoked:
         return CheckResult.failed("no fpl command ran")
@@ -220,7 +230,10 @@ def check_c3(run: CollectorRun) -> CheckResult:
     if invoked[0].inv.subcommand != "bootstrap":
         problems.append(f"first fpl command was `{invoked[0].label}`, not bootstrap")
     if MARK_MISSING_PAST in run.instructions:
-        return _fails(problems + _store_order_problems(invoked, run.gw))
+        problems += _store_order_problems(invoked, run.gw)
+        if MARK_WEEK_WEIGHTS in run.instructions:
+            problems += _refit_problems(invoked, run)
+        return _fails(problems)
     summaries_done = False
     for item in invoked:
         if item.inv.subcommand == "summaries":
@@ -256,6 +269,24 @@ def _store_order_problems(invoked: list[_Invoked], gw: int) -> list[str]:
             summaries_done = True
         elif item.inv.subcommand == "prior-season" and not summaries_done:
             problems.append(f"`{item.label}` ran before any summaries call")
+    return problems
+
+
+def _refit_problems(invoked: list[_Invoked], run: CollectorRun) -> list[str]:
+    refits = [i for i in invoked if i.inv.subcommand == "week-weights"]
+    if run.gw == 1 or _SKIP_REFIT.search(run.instructions):
+        return [f"`{i.label}` ran although it was to be skipped" for i in refits]
+    if len(refits) != 1:
+        return [f"`week-weights` ran {len(refits)} times, not once"]
+    refit = refits[0]
+    problems = []
+    if refit.call.input.get("timeout") != WEEK_WEIGHTS_TIMEOUT_MS:
+        problems.append(f"`{refit.label}` timeout is not {WEEK_WEIGHTS_TIMEOUT_MS}")
+    if refit.call.input.get("run_in_background"):
+        problems.append(f"`{refit.label}` ran in the background")
+    if refit.index < max((i.index for i in invoked if i.inv.subcommand == "event-live"),
+                         default=-1):
+        problems.append(f"`{refit.label}` ran before the results were saved")
     return problems
 
 
@@ -497,16 +528,19 @@ def _flag(lower: str, name: str, negations: tuple[str, ...]) -> bool | None:
 def check_c9(run: CollectorRun) -> CheckResult:
     meta = _meta(run) or ""
     seen: dict[str, str] = {}
+    keys = (*RETURN_KEYS,
+            *((SELL_FILE_KEY,) if MARK_SELL_FILE in run.instructions else ()),
+            *((WEEK_WEIGHTS_KEY,) if MARK_WEEK_WEIGHTS in run.instructions else ()))
     problems = []
     for line in run.transcript.final_text.splitlines():
         if not line.strip():
             continue
         match = _KEY_LINE.match(line.strip())
-        if not match or match.group(1) not in RETURN_KEYS:
+        if not match or match.group(1) not in keys:
             problems.append(f"not a fixed return line: {line.strip()[:120]!r}")
             continue
         seen[match.group(1)] = match.group(2).strip()
-    problems += [f"missing `{key}:`" for key in RETURN_KEYS if key not in seen]
+    problems += [f"missing `{key}:`" for key in keys if key not in seen]
     for key, value in seen.items():
         if key == "Backlog":
             continue
@@ -710,4 +744,4 @@ CHECKS: tuple[Check, ...] = (
     Check("C15", check_c15, requires=MARK_SHORTLIST, mode="live"),
 )
 MARKERS = (MARK_LINE_BUDGET, MARK_ERRORS, MARK_PREVIOUS_GW, MARK_RETURN, MARK_AUTH,
-           MARK_SHORTLIST, MARK_MISSING_PAST)
+           MARK_SHORTLIST, MARK_MISSING_PAST, MARK_WEEK_WEIGHTS, MARK_SELL_FILE)

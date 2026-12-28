@@ -45,6 +45,7 @@ from fpl.objective import (
     best_lineup,
     boundary_pairs,
     captain_ranking,
+    chosen_weights,
     dead_bench,
     evaluate_plan,
     gains_text,
@@ -73,6 +74,7 @@ from fpl.transfer_bar import (
     TransferBar,
     load_form,
 )
+from fpl.week_weights import WeekWeights
 
 DECISIONS_ROOT = Path("data/decisions")
 ANALYSIS_ROOT = Path("data/analysis")
@@ -134,6 +136,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
     history = History.from_args(data_root, args)
     blend, prior = load_views(SnapshotStore(data_root), args.analysis_root, gw, history)
     band = load_band_low(SnapshotStore(data_root), args.analysis_root, gw)
+    chosen = chosen_weights(data_root, gw)
     missing = [pid for pid in squad if pid not in blend or pid not in prior]
     if missing:
         raise ValueError(f"squad ids missing from the EP views: {', '.join(map(str, missing))}")
@@ -167,7 +170,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         report = replace(report, verdict_reasons=plans.reasons)
     if args.format == "json":
         document = _document(gw, base, squad, money, report, singles, blend, prior, args,
-                             blocked, bar, single_bars, band)
+                             blocked, bar, single_bars, band, chosen)
         document["chips"] = [_chip_dict(table, squad, blend) for table in tables]
         document["plan_search"] = (None if plans is None
                                    else plan_search.plan_document(plans, blend))
@@ -175,7 +178,7 @@ def run(data_root: Path, args: argparse.Namespace) -> int:
         print(json.dumps(document, indent=1, ensure_ascii=False))
     else:
         for line in _table(gw, base, squad, money, report, singles, blend, prior, args,
-                           blocked, bar, single_bars, band, plans):
+                           blocked, bar, single_bars, band, plans, chosen):
             print(line)
         for line in _chip_lines(tables, squad, gw, blend):
             print(line)
@@ -400,23 +403,25 @@ def _uneven_weights(gw: int, squad: list[int], blend: dict[int, Row]) -> dict[in
     return {} if set(found.values()) <= set(EQUAL_WEIGHTS) else found
 
 
-def _weight_lines(gw: int, squad: list[int], blend: dict[int, Row]):
+def _weight_lines(gw: int, squad: list[int], blend: dict[int, Row], chosen: WeekWeights):
     weights = _uneven_weights(gw, squad, blend)
-    if weights:
-        shown = ", ".join(f"GW{week} {weight:.3f}" for week, weight in weights.items())
-        yield (f"week weights: {shown} (sum {len(weights)}) — every gain, bar check, drop and "
-               f"bench charge over the horizon is weighed; the XI, captain, bench, free hit and "
-               f"chip readings of one gameweek are not")
+    if not weights:
+        yield f"week weights: equal ({chosen.text()})"
+        return
+    shown = ", ".join(f"GW{week} {weight:.3f}" for week, weight in weights.items())
+    yield (f"week weights: {shown} (sum {len(weights)}), {chosen.text()} — every gain, bar "
+           f"check, drop and bench charge over the horizon is weighed; the XI, captain, bench, "
+           f"free hit and chip readings of one gameweek are not")
 
 
 def _table(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
            args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
-           band: BandLow, plans: plan_search.PlanReading | None):
+           band: BandLow, plans: plan_search.PlanReading | None, chosen: WeekWeights):
     market = money.market
     horizon_end = gw if report.chip == "freehit" else gw + HORIZON - 1
     yield (f"objective gw{gw} — horizon GW{gw}–GW{horizon_end}; squad from {base.squad_path}"
            f"{_state_note(base)}")
-    yield from _weight_lines(gw, squad, blend)
+    yield from _weight_lines(gw, squad, blend, chosen)
     yield money.basis_line
     yield from _bar_lines(bar, market.free_transfers)
     yield f"baseline: blend {report.baseline[0]:.3f} prior {report.baseline[1]:.3f}"
@@ -695,7 +700,7 @@ def _blocked_document(blocked: Blocked | None, blend) -> dict:
 
 def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, singles, blend, prior,
               args, blocked: Blocked | None, bar: TransferBar, single_bars: dict[Move, Bar],
-              band: BandLow):
+              band: BandLow, chosen: WeekWeights):
     market = money.market
     lineup = best_lineup(list(report.squad_after), blend, 0)
     plain, banded = _captains(list(report.squad_after), blend, band)
@@ -704,6 +709,7 @@ def _document(gw, base: SquadBase, squad, money: Money, report: PlanReport, sing
         "gw": gw,
         **({"week_weights": {str(week): round(weight, 6) for week, weight in weights.items()}}
            if weights else {}),
+        "week_weights_from": chosen.document(),
         "squad_from": str(base.squad_path),
         "state_from": str(base.path),
         "sell_basis": market.sell_basis,

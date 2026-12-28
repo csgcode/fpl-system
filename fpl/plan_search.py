@@ -7,7 +7,7 @@ buys, doing nothing included. Which buy replaces which sale never matters.
 
 score(squad) = objective − bench charge − band-low drop, on the blend and on
 the prior-only view, each a sum over the horizon at the week weights the views
-carry (fpl/objective.py HORIZON_WEIGHTS). A plan passes when, against every
+carry (fpl/week_weights.py). A plan passes when, against every
 part that is itself affordable and club-legal (doing nothing always counts), it
 gains at least the summed bars of the extra moves on blend, and blend +
 prior-only of the difference is at least FREE_COMBINED_FLOOR.

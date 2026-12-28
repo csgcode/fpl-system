@@ -6,8 +6,8 @@ best XI is exact: it is the best of every legal formation, each filled by the
 top players per position, and the squad's maximum is always in it, so the
 captain term never changes which XI wins.
 
-HORIZON_WEIGHTS is the one place that says how much each gameweek counts.
-`load_views` and `load_band_low` stamp it on the rows and the band-low table,
+How much each gameweek counts comes from the saved week weights
+(fpl/week_weights.py), or from HORIZON_WEIGHTS when that is set. `load_views` and `load_band_low` stamp it on the rows and the band-low table,
 and every sum over the horizon reads it from there. `Row.ep` and
 `BandLow.week` stay unweighed: the XI, captain, bench order and chip readings
 of one gameweek never see a weight.
@@ -45,6 +45,7 @@ from typing import NamedTuple
 
 from fpl.ep import (
     DEFAULT_CONFIG,
+    HORIZON,
     MAX_GW,
     POINTS,
     FixturesDocument,
@@ -66,13 +67,13 @@ from fpl.season_store import History
 from fpl.service import load_cached_bootstrap, load_cached_summaries
 from fpl.store import SnapshotStore
 from fpl.transfer_bar import BASE_BAR, FREE_COMBINED_FLOOR, Bar, TransferBar
+from fpl.week_weights import EQUAL_WEIGHTS, WeekWeights, check_weights, lookup
 
-HORIZON = 6
-EQUAL_WEIGHTS = (1.0,) * HORIZON
-# What GW N, N+1, … N+5 count in a transfer reading. They sum to HORIZON, so the
-# bars and gates, set in points over six gameweeks, keep their meaning.
-HORIZON_WEIGHTS: tuple[float, ...] = EQUAL_WEIGHTS
-_WEIGHT_SUM_TOLERANCE = 1e-6
+# What GW N, N+1, … N+5 count in a transfer reading. None: the saved week
+# weights. Set to EQUAL_WEIGHTS to switch the saved weights off for every
+# reader. A set sums to HORIZON, so the bars and gates, set in points over six
+# gameweeks, keep their meaning.
+HORIZON_WEIGHTS: tuple[float, ...] | None = None
 HIT_GATE = 6.0
 CHIP_GATE = 6.0
 HIT_COST = 4
@@ -113,16 +114,20 @@ _EPS = 1e-9
 _ORDER_DP = 9
 
 
-def week_weights(gw: int, weights: Sequence[float] | None = None) -> tuple[float, ...]:
-    """The weights of GW `gw`..`gw`+5 (default: HORIZON_WEIGHTS). When the
-    season ends inside the horizon, the gameweeks left keep their proportions
-    and sum to their number, and the rest weigh 0: the last gameweek alone
-    counts once, whatever the setting."""
-    chosen = tuple(HORIZON_WEIGHTS if weights is None else weights)
-    if len(chosen) != HORIZON or min(chosen) <= 0 \
-            or abs(sum(chosen) - HORIZON) > _WEIGHT_SUM_TOLERANCE:
-        raise ValueError(f"week weights must be {HORIZON} positive numbers that sum to "
-                         f"{HORIZON}, got {chosen}")
+def chosen_weights(raw_root: Path, gw: int) -> WeekWeights:
+    """The week weights every reading of `gw` uses, and where they come from."""
+    if HORIZON_WEIGHTS is not None:
+        return WeekWeights(tuple(HORIZON_WEIGHTS), "setting")
+    return lookup(raw_root, gw)
+
+
+def week_weights(gw: int, weights: Sequence[float]) -> tuple[float, ...]:
+    """The weights of GW `gw`..`gw`+5. When the season ends inside the
+    horizon, the gameweeks left keep their proportions and sum to their
+    number, and the rest weigh 0: the last gameweek alone counts once,
+    whatever the weights."""
+    chosen = tuple(weights)
+    check_weights(chosen)
     left = MAX_GW - gw + 1
     if left >= HORIZON:
         return chosen
@@ -1235,9 +1240,9 @@ def load_views(store: SnapshotStore, analysis_root: Path, gw: int,
     reading rebuilt in memory from the same inputs. `check_digest=False`
     is for reading historical files, whose stamps may predate this code's
     model; the prior view is then rebuilt with this code regardless, at the
-    club half-life the files were rated with. The rows carry `week_weights(gw)`."""
+    club half-life the files were rated with. The rows carry the week weights of `gw`."""
     bootstrap = load_cached_bootstrap(store, gw)
-    weights = week_weights(gw)
+    weights = week_weights(gw, chosen_weights(store.root, gw).values)
     blend_documents, digests = _players_documents(analysis_root / f"gw{gw}")
     if check_digest:
         _check_model_digests(digests)
@@ -1254,7 +1259,8 @@ def load_band_low(store: SnapshotStore, analysis_root: Path, gw: int) -> BandLow
     analysis_dir = analysis_root / f"gw{gw}"
     documents, _ = _players_documents(analysis_dir)
     return BandLow.from_fixtures(documents, load_fixtures(analysis_dir / "fixtures.json"),
-                                 load_cached_bootstrap(store, gw), gw, week_weights(gw))
+                                 load_cached_bootstrap(store, gw), gw,
+                                 week_weights(gw, chosen_weights(store.root, gw).values))
 
 
 def _players_documents(analysis_dir: Path) -> tuple[list[dict], dict[Path, set[str]]]:

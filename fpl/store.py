@@ -77,6 +77,10 @@ class SnapshotStore:
         self._now = now
         self._dir_name = dir_name
 
+    @property
+    def root(self) -> Path:
+        return self._root
+
     def dir(self, gw: int) -> Path:
         return self._root / self._dir_name(gw)
 

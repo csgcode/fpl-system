@@ -66,6 +66,9 @@ squad optimizer grades on with `objective --sell-file`. It comes from the
 authenticated session, so it lives with the executor records, never in
 data/raw/. Never open or edit it.
 
+`week-weights` writes data/analysis/gw{N}/week-weights.json. It is derived, so
+a later run in the same gameweek may replace it.
+
 `store sync` also updates data/store/season-2026-27.sqlite, the git-ignored
 season store derived from data/raw. It is not a raw file; never edit it.
 
@@ -99,7 +102,10 @@ the last completed GW.
 7. `uv run python -m fpl slim-csv --gw N`
 8. GW1 only: `uv run python -m fpl prior-season --gw N`, after step 4 has
    finished — it reads the summaries.
-9. The auth pre-flight (below).
+9. `uv run python -m fpl week-weights --gw N`, with the Bash tool's `timeout`
+   parameter set to 60000 — the week weights refit (below). Skip at GW1, and
+   when your brief says `week weights: skip`.
+10. The auth pre-flight (below).
 
 | Output | Command | Network |
 |---|---|---|
@@ -114,6 +120,14 @@ the last completed GW.
 | per-player actual points | `uv run python -m fpl actuals --gw N --round M --ids ...` | local only — reads the round's final event-live snapshot; A6 calls this, not you |
 | players-slim.csv | `uv run python -m fpl slim-csv --gw N` | local only |
 | prior-season.json | `uv run python -m fpl prior-season --gw N` (GW1 only) | local only |
+| data/analysis/gw{N}/week-weights.json | `uv run python -m fpl week-weights --gw N` | local only |
+
+### Week weights refit
+Step 9 works out how much each of the six gameweeks counts in the transfer
+score and saves it for `objective`. Never retry it, and never open or edit its
+file. When it exits non-zero or times out, record the failure under Errors,
+write its first error line (or `timed out`) on the `week weights:` line, and
+go on: `objective` uses the last saved weights.
 
 ### Round M not data-checked
 When step 2 refused, every reader of the season store refuses too, naming
@@ -126,6 +140,8 @@ only these, in order, and record each in meta.md as usual:
    says `data_checked=false`, stop here and report that.
 2. `uv run python -m fpl event-live --gw N --round M`
 3. `uv run python -m fpl store sync --gw N`
+4. `uv run python -m fpl week-weights --gw N`, as in step 9 above, unless your
+   brief says `week weights: skip` — it now counts round M.
 
 The readers would also sync the store themselves on their next run; step 3
 makes the Coverage line current.
@@ -138,6 +154,7 @@ lines and keep every other line as it is:
 - Commands run: keep the earlier lines and append one line per command of
   this re-run, in the same `- <subcommand and flags> → <cache note>` form.
 - Coverage: rewrite it from step 3's `coverage gwN:` line.
+- week weights: rewrite it from step 4.
 - Errors: keep the earlier `event-live exit 1: …` entry and append
   `; retried → <result>` to it, where <result> is `ok` or the new error
   line. When step 1 stopped the re-run, append
@@ -147,7 +164,7 @@ Return to the orchestrator as usual, from the updated meta.md.
 
 Cached commands print `(fetched)`, `(cached, age Xh)`, `(F fetched, C cached)`
 or, for a final snapshot, `(cached, age Xh, final)` — record which in
-meta.md; record `store sync` as `local`. `flags` always hits the network.
+meta.md; record `store sync` and `week-weights` as `local`. `flags` always hits the network.
 
 `team_id` comes from data/entry.json. When non-null, run `entry`, `picks`, and
 `entry-history`; when null, skip all three and note the skip in meta.md.
@@ -196,6 +213,7 @@ Errors: none
 team_id: <value | null — entry/picks/entry-history skipped>
 auth: <PASS | FAIL — reason | skipped (no data/auth.json) | skipped (null team_id)>
 sell file: <path | not written (reason) | none>
+week weights: <written | skipped (brief) | skipped (GW1) | failed — reason>
 ```
 
 - Copy Previous GW from the `current GW … status:` line of this GW's
@@ -238,4 +256,4 @@ sell file: <path | not written (reason) | none>
 ## Return to the orchestrator
 Return exactly these lines, copied from meta.md, and nothing else.
 At most 12 lines: GW, Deadline, Fetched at, Previous GW, Coverage, Anomalies,
-Errors, team_id, auth, sell file, and `Backlog: none | <n> rows appended`.
+Errors, team_id, auth, sell file, week weights, and `Backlog: none | <n> rows appended`.

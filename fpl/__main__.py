@@ -92,6 +92,7 @@ from fpl import (
     persistence,
     season_store,
     team_share,
+    week_weights,
 )
 from fpl.season_store import History, default_store_path
 from fpl.sell_file import from_my_team as sell_from_my_team
@@ -537,6 +538,7 @@ def build_parser() -> argparse.ArgumentParser:
     gates.register(add)
     persistence.register(add)
     condition_check.register(add)
+    week_weights.register(add)
 
     calibrate = add("calibrate", "join EP predictions vs a completed round's actuals")
     calibrate.add_argument(
@@ -891,6 +893,8 @@ def main(
             return persistence.run(args)
         if args.command == "conditions":
             return condition_check.run(args)
+        if args.command == "week-weights":
+            return week_weights.run(args.data_root, args)
         if args.command == "corrections":
             return run_corrections(args)
         if args.command == "store":

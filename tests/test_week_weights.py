@@ -20,7 +20,6 @@ from fpl.models import Chip
 from fpl.objective import (
     EQUAL_WEIGHTS,
     HORIZON,
-    HORIZON_WEIGHTS,
     BandLow,
     Market,
     Move,
@@ -79,10 +78,11 @@ def dense_case(seed):
 
 
 def test_the_setting_is_one_positive_weight_per_week_summing_to_the_horizon():
-    assert len(HORIZON_WEIGHTS) == HORIZON
-    assert sum(HORIZON_WEIGHTS) == pytest.approx(HORIZON)
-    assert min(HORIZON_WEIGHTS) > 0
-    assert week_weights(20) == HORIZON_WEIGHTS
+    assert week_weights(20, TILTED) == TILTED
+
+
+def test_the_saved_weights_are_used_unless_the_setting_overrides_them():
+    assert objective_module.HORIZON_WEIGHTS is None
 
 
 @pytest.mark.parametrize("bad", [
@@ -291,7 +291,9 @@ def test_the_report_names_the_weights_only_when_they_differ(repo, monkeypatch, c
     equal = capsys.readouterr().out
     run("--format", "json")
     equal_json = json.loads(capsys.readouterr().out)
-    assert "week weights" not in equal and "week_weights" not in equal_json
+    assert equal.splitlines()[1].startswith("week weights: equal (set by HORIZON_WEIGHTS")
+    assert "week_weights" not in equal_json
+    assert equal_json["week_weights_from"]["source"] == "setting"
 
     monkeypatch.setattr(objective_module, "HORIZON_WEIGHTS", TILTED)
     run()

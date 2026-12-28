@@ -159,3 +159,9 @@ def test_prepare_pins_the_workspace_clock_and_the_preseed_to_it(monkeypatch):
     assert captured["now"] == REPLAY_NOW[5]
     meta = json.loads(captured["spec"].files["data/raw/gw5/.meta/bootstrap.json"])
     assert datetime.fromisoformat(meta["fetched_at"]) == REPLAY_NOW[5] - timedelta(hours=1)
+
+
+def test_only_the_skip_case_is_briefed_to_skip_the_refit():
+    line = "\n- week weights: skip\n"
+    assert line in build_prompt(Path("/w"), live_case("L6"), "x")
+    assert line not in build_prompt(Path("/w"), live_case("L2"), spec_body(SPEC))

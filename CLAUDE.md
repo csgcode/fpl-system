@@ -167,6 +167,14 @@ Scoring context that changes valuation this season:
    round N−1 is not data-checked yet, every season-store reader refuses
    until the snapshot exists: wait, then re-run the collector, which follows
    its "Round M not data-checked" steps.
+   The collector also refits the week weights, after it has saved round
+   N−1's results and before the auth pre-flight:
+   `uv run python -m fpl week-weights --gw N` →
+   data/analysis/gw{N}/week-weights.json. This is the default and takes
+   seconds. When the user's message says to skip the refit, write the line
+   `week weights: skip` in the collector's brief. A refit that is skipped,
+   fails or times out never holds up the cycle: `objective` then uses the last
+   saved weights and says so.
 1a. OPTIONAL, monitoring only: once the collector has saved round N−1's final
    snapshot, offer the user `fpl benchmark collect --round {N-1}`
    (docs/benchmark.md). It takes about half an hour of paced public requests
@@ -516,6 +524,7 @@ All FPL API access goes through the deterministic CLI
 | `benchmark collect --round N [--top K] [--control-rank R] [--control-size S] [--benchmark-root <p>]` | monitoring only (docs/benchmark.md): refuses unless the latest cached bootstrap in data/raw shows round N finished and data-checked; a new cohort also needs that bootstrap's current round to be N and the clock before round N+1's deadline (the standings are a live table), while resuming a recorded cohort works at any time with the same group options (others refuse). Records the cohort after round N — overall positions 1..K (default 100) and S managers (default 100) centred on position R (default 10000), entry id, position, rank and total only — then stores each member's history (refetched each collection, the old copy archived) and the picks of every round up to N not yet stored (final, never refetched). Public endpoints, at most 2 requests a second, backoff 5/15/45/120 s (or `Retry-After`) on 429, 5xx and dropped connections; stops with a message after the fifth failure or at the first 403, keeping what is stored; re-running resumes the recorded cohort; a missing replay recording fails at once. Refuses a benchmark root inside a git work tree that git does not ignore. Writes under data/benchmark/ only | public API, no credentials |
 | `benchmark import --round N --from <dir> [--collected-at <ISO time>] [--benchmark-root <p>]` | loads the 2026-12-18 one-off collection (raw/standings, raw/entries, raw/manifest.json) into data/benchmark/ as the round N cohort, names dropped; the cohort's time is the `collected_at` the source records, else `--collected-at` (required then; file times are never used); refuses a root git does not ignore, and refuses when the manifest's groups differ from the groups selected from the standings pages, or when a round N cohort is already stored | local only |
 | `benchmark report --round N [--format table\|json] [--entry-file <p>] [--benchmark-root <p>]` | read-only: our rounds 1..N against the round N cohort — points per round and totals (mean and median per group), rounds of 60+ and 90+, captain points and most-captained player per round, chips by round, transfers and hits, bench points and auto-subs, spend by position and £10m+ players in the round N squads (gw N bootstrap prices), team value and bank, and a check that points rebuilt from picks equal the history. Header labels the top group luck-selected and prints group sizes. Ours from data/raw (the benchmark copy fills a missing round) | local only |
+| `week-weights [--analysis-root <p> --decisions-root <p>] [--out <p>]` | fits how much each of the six gameweeks counts in `objective`'s transfer readings from how well our decided forecasts for 1 to 6 weeks ahead matched the results of the data-checked rounds before GW N; writes data/analysis/gw{N}/week-weights.json. No weight moves more than 0.05 from the previous saved set. Prints the weights, the fit when the limit shortened it, and each round left out with the reason. Refuses once data/decisions/gw{N}/final.md exists, except with `--out`; a failure exits 1 and writes nothing. `objective` reads GW N's file, else the latest earlier one, else data/model/week-weights-seed.json (from GW18), else equal weights, always from beside data/raw, whatever `--analysis-root` says, and its `week weights:` line names the source. Rule and switch-off: docs/ep-model.md §7 | local only |
 
 Authenticated write mechanics (details: docs/api-write.md):
 - Credentials live in git-ignored data/auth.json (template:
@@ -616,6 +625,12 @@ Mechanics:
   to regenerate only until final.md exists for that GW (`ep` refuses
   afterwards).
 - data/analysis/club-priors.json is written once at GW1 and never overwritten.
+- data/analysis/gw{N}/week-weights.json is derived (`fpl week-weights`).
+  Writing it again before the decision is safe: it starts from the previous
+  saved set, never from itself. The command refuses once
+  data/decisions/gw{N}/final.md exists. Committed in the cycle commit.
+  data/model/week-weights-seed.json is the committed set used from GW18 on
+  while no gameweek has saved its own.
 - data/store/ is derived from data/raw and git-ignored; rebuild it with
   `fpl store rebuild`.
 - data/benchmark/ holds other managers' results for monitoring and

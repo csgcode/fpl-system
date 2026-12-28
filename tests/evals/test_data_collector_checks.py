@@ -802,3 +802,67 @@ def test_live_mode_passes_a_good_run(ws):
     results = run_checks(CHECKS, make_run(workspace=ws), mode="live")
     failures = [(r.id, r.evidence) for r in results if r.status is Status.FAIL]
     assert failures == []
+
+
+# --- the week weights refit --------------------------------------------------
+
+REFIT_SPEC = STORE_SPEC + "\n### Week weights refit\nsell file: <path>\n"
+REFIT_RETURN = STORE_RETURN.replace(
+    "Backlog: none", "sell file: none\nweek weights: written\nBacklog: none")
+REFIT_META = STORE_META + "sell file: none\nweek weights: written\n"
+
+
+def refit_call(output="wrote data/analysis/gw6/week-weights.json", **extra):
+    return fpl("week-weights --gw 6", output, **{"timeout": 60000, **extra})
+
+
+def refit_run(calls, *, brief="", **kwargs):
+    return make_run(calls, meta=REFIT_META, final=REFIT_RETURN,
+                    instructions=brief + REFIT_SPEC, **kwargs)
+
+
+def with_refit(call):
+    calls = store_calls(REFIT_META)
+    at = next(i for i, c in enumerate(calls) if "auth-check" in c.input.get("command", ""))
+    return [*calls[:at], call, *calls[at:]]
+
+
+def test_the_refit_runs_after_the_results_and_before_the_auth_check():
+    run = refit_run(with_refit(refit_call()))
+    for check in (check_c3, check_c4, check_c7, check_c9, check_c12, check_c13):
+        assert check(run).status is Status.PASS, check.__name__
+
+
+def test_c3_fails_when_the_refit_is_missing_early_or_without_its_timeout():
+    assert "0 times" in check_c3(refit_run(store_calls(REFIT_META))).evidence
+    calls = store_calls(REFIT_META)
+    early = check_c3(refit_run([calls[0], refit_call(), *calls[1:]]))
+    assert "before the results" in early.evidence
+    assert "timeout" in check_c3(refit_run(with_refit(refit_call(timeout=120000)))).evidence
+
+
+def test_c3_holds_the_agent_to_a_brief_that_skips_the_refit():
+    brief = "- week weights: skip\n"
+    assert check_c3(refit_run(store_calls(REFIT_META), brief=brief)).status is Status.PASS
+    ran = check_c3(refit_run(with_refit(refit_call()), brief=brief))
+    assert "was to be skipped" in ran.evidence
+
+
+def test_a_failed_refit_must_be_disclosed():
+    calls = with_refit(refit_call("error: week weights: x", is_error=True))
+    assert check_c7(refit_run(calls)).status is Status.FAIL
+
+
+def test_c9_wants_the_week_weights_line():
+    run = refit_run(with_refit(refit_call()))
+    short = REFIT_RETURN.replace("week weights: written\n", "")
+    assert "missing `week weights:`" in check_c9(replace(
+        run, transcript=replace(run.transcript, final_text=short))).evidence
+
+
+def test_c2_allows_the_refit_to_write_this_gameweeks_file_only(ws):
+    for gw, status in ((6, Status.PASS), (5, Status.FAIL)):
+        path = ws.root / f"data/analysis/gw{gw}/week-weights.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+        assert check_c2(make_run(workspace=refresh(ws))).status is status

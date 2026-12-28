@@ -42,6 +42,8 @@ analysis files but must form independent judgments.
    prior-only view with
    `uv run python -m fpl ep --gw N --position POS --prior-weight 1.0 --out <scratch>/players-POS-prior.json`.
    Rerun `objective` with the proposal's `--moves`, `--chip` and money flags.
+   Its `week weights:` line must equal the one in the proposal: a different or
+   missing line is a finding, because the plan was scored on other weights.
    `verdict: FAIL` is a HIGH finding, except when the `plan door:` line says
    OPEN and ends `the moves given are this plan`. The proposal's
    `## Plan search` section must quote the plan-search and door lines as your

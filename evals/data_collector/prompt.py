@@ -13,7 +13,7 @@ Run facts:
 - N = {gw} (the gameweek being prepared); M = {previous} (the last completed gameweek).
 - data/entry.json team_id: {team_id}.
 - Never run `git commit` — the orchestrator owns the cycle commit.
-
+{brief}
 {spec}"""
 
 
@@ -21,4 +21,5 @@ def build_prompt(ws: Path, case: LiveCase, body: str) -> str:
     return TEMPLATE.format(
         ws=ws, gw=case.gw, previous=case.previous_gw,
         team_id=case.team_id if case.team_id is not None else "null", spec=body,
+        brief="- week weights: skip\n" if case.skip_refit else "",
     )

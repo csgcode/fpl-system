@@ -44,8 +44,8 @@ Score every option with
 — never with your own script. Add `--moves <out:in,…>` to grade a plan
 (`--moves none` to grade banking). It prints each figure on both readings:
 blend (players-*.json) and prior-only (the same inputs at prior weight 1.0).
-Paste its `baseline:` and `plan:` lines verbatim into the proposal, and its
-`week weights:` line when it prints one (no line: every GW counts 1); every EP
+Paste its `baseline:`, `plan:` and `week weights:` lines verbatim into the
+proposal; every EP
 figure you cite comes from it. Without a chip it also searches every plan of up
 to three free transfers and prints `plan search:`, `recommended plan:` and
 `plan door:` lines (§ Transfer rule). If `objective` refuses with "players files
@@ -279,7 +279,7 @@ steps above settle it again if both could be played when that week comes.
 
 ## Output → data/decisions/gw{N}/squad-proposal.md
 Squad table (player, price, EP6: his plain six-GW sum, which does not add up
-to `objective`'s figures when it prints `week weights:`), XI + formation, captain + vice, bench
+to `objective`'s figures unless its `week weights:` line says equal), XI + formation, captain + vice, bench
 order, remaining bank, transfers made (weekly), predicted GW points total,
 the rationale + rejected alternatives, plus:
 

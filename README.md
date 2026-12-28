@@ -50,6 +50,7 @@ fpl/                   deterministic data CLI package
   state.py             final.md STATE block parsing + validation
   plan.py              execution-plan model, squad legality, transfer ids
   store.py             snapshot persistence: cache, archive-on-refresh
+  week_weights.py      `fpl week-weights`: what each gameweek ahead counts
   service.py           fetch-if-stale orchestration, validate-before-persist
   repository.py        filtered player queries over cached snapshots
   benchmark.py         `fpl benchmark` collect/import (other managers, local only)

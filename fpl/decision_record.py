@@ -243,3 +243,43 @@ def record_predictions(analysis_root: Path, decisions_root: Path, gw: int) -> Re
         predictions = load_predictions(Path(tmp) / rel)
     return RecordPredictions(predictions, f"commit {sha[:12]}",
                              tuple(drifted(repo, sha, [rel])))
+
+
+def decided_forecasts(analysis_root: Path, decisions_root: Path,
+                      gw: int) -> tuple[tuple[PlayerPrediction, ...], str] | None:
+    """Every gameweek of the gw's predictions as decided, and where they were
+    read: the files on disk when they are the ones the predictions lock names,
+    else those of the decision commit. None for a gameweek never decided. A
+    lock keeps gameweek N's EP only, so files it does not name cannot be
+    repaired from it and refuse."""
+    analysis_dir = analysis_root / f"gw{gw}"
+    lock_path = decisions_root / f"gw{gw}" / LOCK_FILENAME
+    locked = None
+    if lock_path.is_file():
+        locked, _, raw = _read_lock(lock_path, gw)
+        if _is_locked(analysis_dir, locked):
+            return load_predictions(analysis_dir), f"lock {hashlib.sha256(raw).hexdigest()[:12]}"
+    repo = repo_root(analysis_root.resolve())
+    rel = str(Path(_repo_relative(analysis_root.resolve(), repo, "--analysis-root")) / f"gw{gw}")
+    sha = decision_commit(repo, gw, _repo_relative(decisions_root.resolve(), repo,
+                                                   "--decisions-root"))
+    if sha is None:
+        if locked is None and not (decisions_root / f"gw{gw}" / _FINAL_FILENAME).is_file():
+            return None
+        raise ValueError(f"gw{gw}: the decided players files are not on disk and no commit "
+                         f"adds its final.md")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            materialize(repo, sha, [rel], Path(tmp))
+        except subprocess.CalledProcessError:
+            raise ValueError(f"gw{gw}: decision commit {sha[:12]} holds no {rel}") from None
+        if locked is not None and not _is_locked(Path(tmp) / rel, locked):
+            raise ValueError(f"gw{gw}: neither the players files on disk nor those of decision "
+                             f"commit {sha[:12]} are the ones {lock_path} names")
+        return load_predictions(Path(tmp) / rel), f"commit {sha[:12]}"
+
+
+def _is_locked(analysis_dir: Path, files: dict[str, str]) -> bool:
+    return set(files) == set(_PLAYERS_FILES) and all(
+        (analysis_dir / name).is_file() and _sha256(analysis_dir / name) == digest
+        for name, digest in files.items())

@@ -573,13 +573,56 @@ decides which plan to propose.
 - **Objective:** the sum over GW N..N+5 of the best XI's EP plus the
   captain's EP, each gameweek times its week weight. The captain is the XI's
   highest `ep_gw[k]`, so it counts twice.
-- **Week weights** (`HORIZON_WEIGHTS` in `fpl/objective.py`): how much each of
-  the six gameweeks counts in a transfer reading. This is the only place they
-  are set. They are positive and must sum to 6, so a gain stays in points over
-  six gameweeks and the 1.5 bar, the 6.0 gates and the tie margins keep their
-  meaning. When every weight is 1, all gameweeks count the same and the report
-  says nothing about them. Otherwise `objective` prints a `week weights:` line
-  under its first line, and the JSON adds `week_weights`.
+- **Week weights** (`fpl/week_weights.py`): how much each of the six gameweeks
+  counts in a transfer reading. They are positive and must sum to 6, so a gain
+  stays in points over six gameweeks and the 1.5 bar, the 6.0 gates and the tie
+  margins keep their meaning. `objective` always prints a `week weights:` line
+  under its first line, with the weights and where they come from. The JSON
+  gives the source in `week_weights_from`, and the weights in `week_weights`
+  when they are not all 1.
+  - *Fit:* `fpl week-weights --gw N` compares our decided forecasts with what
+    the players then scored. For each week ahead (GW d itself, d+1, … d+5) it
+    pools every player of every decision d whose EP averages 2.5 or more over
+    the six gameweeks, and takes the slope of actual points on forecast EP
+    (least squares, with an intercept). A slope of 1 means that a forecast
+    difference of one point came true in full. A player missing from the
+    results scored 0, a negative slope counts as 0, and a week ahead with fewer
+    than three rounds of results is not fitted.
+
+    `weight = 0.5 + 0.5 × slope ÷ mean slope`, 1 for a week not fitted, then
+    all six scaled to sum to 6
+
+    Half of each weight is the equal weight, because the slopes are noisy. With
+    fewer than two weeks fitted, or a mean slope of 0, the weights are equal.
+  - *Rounds:* only decisions and results before GW N, and only rounds whose
+    saved live stats are final (§8). A round without them is left out, and the
+    command says so. The gate (§8) closes rounds to changed models; the fit may
+    read them because it only compares the recorded predictions of the model in
+    use with results, as `calibrate` does.
+  - *Forecasts:* the decided ones. They are the players files on disk when
+    their hashes match the predictions lock, else those of the decision commit.
+    When a lock matches neither, the command refuses.
+  - *Limit:* no weight moves more than 0.05 from the previous saved set. When
+    one would, the whole step is shortened by one factor, so the sum stays 6.
+    The previous set is the latest earlier gameweek's, else the seed, and never
+    GW N's own file, so running the command again changes nothing.
+  - *Which set GW N uses:* its own `data/analysis/gw{N}/week-weights.json`,
+    else the latest earlier gameweek's, else the seed
+    `data/model/week-weights-seed.json` from the gameweek named in it (18), else
+    equal weights. The files are always read beside the raw data, also when
+    `--analysis-root` points elsewhere, so the late check uses the weekly
+    weights. A file that is not valid refuses.
+  - *Switching off:* set `HORIZON_WEIGHTS` in `fpl/objective.py` to
+    `EQUAL_WEIGHTS`. Every reader then counts the gameweeks equally. It is
+    `None` while the saved weights are in use.
+  - *Evidence:* weak. Our transfers of rounds 3 to 15 were replayed with
+    weights fitted on earlier rounds only. They scored 0.18 points a gameweek
+    more than with equal weights (95% range +0.01 to +0.35 when only the luck
+    of the rounds counts, −0.19 to +0.55 when the luck of the players counts
+    too). The test was not blind: it was planned after other weights had been
+    tried on the same rounds. The rule was not shown to beat a fixed 1.15 for
+    the first three weeks and 0.85 for the last three. Using it is the user's
+    decision.
   - *Weighed:* every sum over the six gameweeks, on both readings. That is the
     single moves, the marginals, the greedy reference, the blend margin that
     makes two of its moves a near tie, the band-low drop, the bank unlocks, the
@@ -1816,7 +1859,8 @@ The design:
   keeps his chance, so he can move above an unflagged one. GW N does not
   change.
 - It is refused together with week weights that are not equal (§7): both
-  would lower the later weeks for the same reason.
+  would lower the later weeks for the same reason. The fitted week weights in
+  use are not equal, so it stays off while they are.
 - The `chip` and `chip-window` lines use the chances without it, because the
   squad can be repaired before the week in which a chip is played.
 - Its basis is `developed`: the factors come from rounds 1–15.
