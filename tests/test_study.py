@@ -6,11 +6,12 @@ opened it. The committed season is in test_study_season.py."""
 
 from __future__ import annotations
 
-import dataclasses
 import inspect
 import json
+import os
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -36,6 +37,7 @@ OPENING = tuple(range(1, 16))
 EP = {1: 4.0, 2: 3.0, 3: 5.0, 4: 4.8, 5: 4.6, 6: 1.0, 7: 0.9, 8: 6.0, 9: 5.5, 10: 5.2, 11: 5.1,
       12: 1.2, 13: 7.0, 14: 4.5, 15: 1.1, 16: 0.7, 17: 0.6, 18: 0.5}
 UNSCORED_ID = 19
+DOUBTFUL = 10
 POINTS = {**dict.fromkeys(range(1, 20), 2), 13: 10, 8: 8, 15: 5, 6: 3}
 WEEKS = (3, 15, 16)
 # Saved for gameweek 15; gameweek 16 has none of its own and carries them.
@@ -71,8 +73,10 @@ def price(player: int, gw: int) -> int:
 
 
 def ep_gw(player: int) -> list[float]:
-    """The same six gameweeks from any week, but player 14 leads two ahead."""
-    return [20.0 if player == 14 and k == 2 else EP[player] for k in range(6)]
+    """The same six gameweeks from any week, but two ahead player 14 leads and
+    15 starts instead of 12."""
+    return [{14: 20.0, 15: 9.0}.get(player, EP[player]) if k == 2 else EP[player]
+            for k in range(6)]
 
 
 def p_start_gw() -> list[float]:
@@ -92,6 +96,12 @@ class MadeUp:
 
     def saved_weights(self, gw: int) -> Path:
         return self.data / f"analysis/gw{gw}/week-weights.json"
+
+    def change_on_disk(self, path: str, old: str, new: str) -> None:
+        target = self.data / path
+        text = target.read_text()
+        assert old in text
+        target.write_text(text.replace(old, new))
 
     def lines(self) -> list[dict]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -134,7 +144,8 @@ class MadeUp:
 def _bootstrap(gw: int) -> dict:
     return bootstrap_payload(
         elements=[player_payload(id=p, code=p, web_name=f"P{p}", element_type=int(position),
-                                 now_cost=price(p, gw), team=1)
+                                 now_cost=price(p, gw), team=1,
+                                 status="d" if p == DOUBTFUL else "a")
                   for p, position in POSITIONS.items()],
         teams=[team_payload(), team_payload(id=2, name="Other", short_name="OTH")])
 
@@ -144,9 +155,18 @@ def _analysis(gw: int) -> dict[str, str]:
         [{"id": p, "ep_gw": ep_gw(p), "p_start_gw": p_start_gw(), "uncertainty": "low"}
          for p in EP if POSITIONS[p] is position])
         for position in (Position.GKP, Position.DEF, Position.MID, Position.FWD)}
+    for position in (Position.GKP, Position.DEF, Position.MID, Position.FWD):
+        files[f"data/analysis/gw{gw}/inputs-{position.name}.json"] = json.dumps({
+            "schema_version": 1, "gw": gw, "position": position.name, "players": [
+                {"id": p, "p_start": 0.9, "uncertainty": "LOW"}
+                for p in EP if POSITIONS[p] is position]})
+    # Rated with a club half-life the code no longer has as its default.
     files[f"data/analysis/gw{gw}/fixtures.json"] = json.dumps({
         "schema_version": 1, "gw": gw, "base_lambda": {"home": 1.5, "away": 1.2},
-        "ratings": {}, "fixtures": []})
+        "club_half_life_matches": 7.0,
+        "ratings": {club: {"att": 1.0, "defw": 1.0} for club in ("TST", "OTH")},
+        "fixtures": [{"club": "TST", "gw": n, "opp": "OTH", "venue": "H", "lambda_att": 1.5,
+                      "lambda_def": 1.2, "p_cs": 0.3, "band": True} for n in range(gw, gw + 6)]})
     return files
 
 
@@ -172,6 +192,9 @@ def template(tmp_path_factory) -> Path:
         season.live(round_)
         season.raw.save(round_ + 1, "fixtures",
                         [fixture_payload(id=r, event=r) for r in range(1, 16)], "made-up")
+    for player in EP:
+        season.raw.save(2, f"players/summary-{player}", {"history": [], "history_past": []},
+                        "made-up")
     for gw in FPL_RECORD:
         season.picks(gw)
     for gw, files_of_gw in AUDITS.items():
@@ -235,6 +258,17 @@ def test_nothing_in_the_interface_raises_the_round_limit(season):
     assert opened.last_round == 15
     with pytest.raises(AttributeError):
         opened.last_round = 16
+
+
+def test_a_study_leaves_no_folder_behind(season, tmp_path):
+    left = tmp_path / "temporary"
+    left.mkdir()
+    script = ("import sys; from pathlib import Path; from fpl.study import open_study; "
+              "open_study(sys.argv[1], data=sys.argv[2]).week(3); "
+              "assert list(Path(sys.argv[3]).iterdir())")
+    subprocess.run([sys.executable, "-c", script, str(season.plan), str(season.data), str(left)],
+                   check=True, env={**os.environ, "TMPDIR": str(left)})
+    assert list(left.iterdir()) == []
 
 
 # -------------------------------------------------- results and closed rounds
@@ -359,6 +393,13 @@ def test_a_plan_git_does_not_hold_is_logged_as_such_with_one_warning(season, cap
     assert capsys.readouterr().err.count("is not committed as it stands") == 1
 
 
+def test_a_plan_staged_but_not_committed_is_not_committed(season):
+    season.plan.write_text("edited, only staged")
+    subprocess.run(["git", "-C", str(season.repo), "add", PLAN], check=True)
+    season.open().results(3)
+    assert season.lines()[0]["committed"] is False
+
+
 def test_newly_released_rounds_are_logged_without_a_warning(season, monkeypatch, capsys):
     season.open().results(3)
     monkeypatch.setattr(gates, "last_look", lambda root: 18)
@@ -436,7 +477,6 @@ def test_every_row_carries_the_weeks_weights(season, monkeypatch):
 
 
 def test_a_week_uses_the_week_weights_saved_by_its_decision(season):
-    pytest.importorskip("fpl.week_weights", reason="week weights are not saved to files here")
     season.saved_weights(15).write_text("changed after the decision")
     opened = season.open()
     weights = {gw: opened.week(gw).blend[13].week_weights for gw in (16, 15, 3)}
@@ -444,8 +484,77 @@ def test_a_week_uses_the_week_weights_saved_by_its_decision(season):
 
 
 def test_a_cached_week_cannot_be_edited(season):
+    week = season.open().week(3)
     with pytest.raises(TypeError):
-        season.open().week(3).blend[13] = None
+        week.blend[13] = None
+    with pytest.raises(TypeError):
+        week.band.weeks[13] = (9.0,) * 6
+
+
+def test_a_bootstrap_changed_after_the_decision_is_not_read(season):
+    season.change_on_disk("raw/gw3/bootstrap.json", '"now_cost": 50', '"now_cost": 90')
+    opened = season.open()
+    assert opened.week(3).blend[1].price == 50
+    assert opened.account(3).market.sell[1] == 50
+
+
+def test_a_decision_commit_without_the_weeks_analysis_is_refused(season):
+    opened = season.open()
+    with pytest.raises(ValueError, match="gw5: decision commit [0-9a-f]{12} holds no "
+                                         "data/analysis/gw5/players-GKP.json"):
+        opened.week(5)
+
+
+def test_a_decision_commit_without_inputs_has_no_prior_reading(season):
+    commit_files(season.repo, {"data/analysis/gw3/inputs-GKP.json": None}, "without inputs")
+    # A new history of one commit, which is then the decision commit.
+    subprocess.run(["git", "-C", str(season.repo), "checkout", "-q", "--orphan", "again"],
+                   check=True)
+    commit_files(season.repo, {}, "every decision")
+    opened = season.open()
+    assert opened.week(3).scored == set(EP)
+    with pytest.raises(ValueError, match="gw3: decision commit [0-9a-f]{12} holds no "
+                                         "data/analysis/gw3/inputs-GKP.json"):
+        opened.prior_only(3)
+
+
+def test_a_decision_commit_without_a_bootstrap_is_refused(season, after_the_first_look):
+    commit_files(season.repo, {"data/decisions/gw18/final.md": "gw18"}, "decide")
+    with pytest.raises(ValueError, match="gw18: decision commit [0-9a-f]{12} holds no "
+                                         "data/raw/gw18/bootstrap.json"):
+        season.open().week(18)
+
+
+def test_a_commit_git_cannot_list_is_refused(season, monkeypatch):
+    run = subprocess.run
+
+    def without_ls_tree(command, **kwargs):
+        if "ls-tree" in command:
+            return subprocess.CompletedProcess(command, 128, stdout=b"", stderr=b"fatal")
+        return run(command, **kwargs)
+
+    opened = season.open()
+    monkeypatch.setattr(subprocess, "run", without_ls_tree)
+    with pytest.raises(ValueError, match="gw3: git cannot list decision commit [0-9a-f]{12}"):
+        opened.week(3)
+
+
+def test_the_prior_reading_covers_the_same_players_with_the_same_weights(season):
+    opened = season.open()
+    week, prior = opened.week(15), opened.prior_only(15)
+    assert prior.keys() == week.blend.keys()
+    assert prior[UNSCORED_ID] == week.blend[UNSCORED_ID]
+    assert {row.week_weights for row in prior.values()} == {SAVED_WEIGHTS}
+    assert prior[13].ep(0) > 0
+    assert opened.prior_only(15) is prior
+    assert not season.log.exists()
+
+
+def test_inputs_changed_after_the_decision_are_not_read(season):
+    decided = season.open().prior_only(3)
+    season.change_on_disk("analysis/gw3/inputs-FWD.json", '"p_start": 0.9', '"p_start": 0.2')
+    season.change_on_disk("analysis/gw3/fixtures.json", '"lambda_att": 1.5', '"lambda_att": 3.0')
+    assert season.open().prior_only(3) == decided
 
 
 def test_forecasts_leave_closed_rounds_blank(season):
@@ -463,6 +572,7 @@ def test_forecasts_put_what_happened_beside_what_was_forecast(season):
     assert set(rows) == set(EP)
     double = rows[10]
     assert (double.ahead, double.ep, double.p_start) == (1, 5.2, 0.8)
+    assert (double.status, rows[9].status) == ("d", "a")
     assert (double.points, double.minutes, double.starts) == (2, 90, 2)
     assert (rows[9].points, rows[9].minutes, rows[9].starts) == (0, 0, 0)
 
@@ -470,6 +580,13 @@ def test_forecasts_put_what_happened_beside_what_was_forecast(season):
 def test_forecasts_come_in_order_of_week_round_and_player(season):
     keys = [(row.week, row.round, row.player) for row in season.open().forecasts(15, 16)]
     assert keys == sorted(keys)
+
+
+def test_the_open_week_after_the_last_result_has_forecasts_and_no_results(season):
+    rows = season.open().forecasts(16)
+    assert {row.week for row in rows} == {16} and {row.points for row in rows} == {None}
+    with pytest.raises(ValueError, match="gw17 was decided with results of round 16"):
+        season.open().forecasts(17)
 
 
 def test_an_empty_range_of_weeks_has_no_forecasts(season):
@@ -527,6 +644,18 @@ def test_a_transfer_that_was_not_verified_does_not_count(season):
     season.audit(4, 1, AUDITS[4][0], verified=False)
     with pytest.raises(ValueError, match="gw4: the transfers on record"):
         season.open().account(5)
+
+
+def test_chained_transfers_of_gw2_are_undone_last_to_first(season):
+    season.audit(2, 1, [(8, 50, 17, 50)])
+    season.audit(2, 2, [(17, 50, 16, 60)])
+    assert season.open().account(2).squad == OPENING
+
+
+def test_an_opening_squad_that_cannot_be_worked_out_is_refused(season):
+    season.audit(2, 1, [(8, 50, 17, 50)])
+    with pytest.raises(ValueError, match=r"gw2: the transfers on record .*ids 17\b"):
+        season.open().account(2)
 
 
 def test_selling_a_player_who_is_not_owned_is_refused(season):
@@ -591,9 +720,10 @@ def test_the_captains_points_count_twice_for_him(season):
 
 def test_a_later_round_is_picked_from_that_rounds_forecast(season):
     opened = season.open()
-    captains = [opened.field(opened.week(3), OPENING, round=r).picks.captain().id
-                for r in (3, 4, 5)]
-    assert captains == [13, 13, 14]
+    fielded = [opened.field(opened.week(3), OPENING, round=r) for r in (3, 4, 5)]
+    assert [f.picks.captain().id for f in fielded] == [13, 13, 14]
+    assert [set(OPENING) - f.by_player.keys() for f in fielded] == [
+        {2, 6, 7, 15}, {2, 6, 7, 15}, {2, 6, 7, 12}]
 
 
 @pytest.mark.parametrize("round_", [2, 9])
@@ -607,6 +737,20 @@ def test_an_unknown_player_is_refused(season):
     opened = season.open()
     with pytest.raises(ValueError, match="ids not in gw3's bootstrap: 98, 99"):
         opened.field(opened.week(3), [*OPENING[:13], 99, 98], round=3)
+
+
+@pytest.mark.parametrize("squad, has", [
+    ([*range(1, 15), 16], "2 GKP, 5 DEF, 6 MID, 2 FWD from 15 ids"),
+    ([*range(1, 15)], "2 GKP, 5 DEF, 5 MID, 2 FWD from 14 ids"),
+    ([*OPENING, 16], "2 GKP, 5 DEF, 6 MID, 3 FWD from 16 ids"),
+    ([*OPENING, 1], "2 GKP, 5 DEF, 5 MID, 3 FWD from 16 ids"),
+    ([*range(1, 15), 1], "2 GKP, 5 DEF, 5 MID, 2 FWD from 15 ids"),
+], ids=["wrong shape", "one short", "one too many", "one named twice", "twice for another"])
+def test_a_squad_that_is_not_fifteen_players_of_fpls_shape_is_refused(season, squad, has):
+    opened = season.open()
+    with pytest.raises(ValueError, match="a squad is 15 different players, 2 GKP, 5 DEF, 5 MID, "
+                                         f"3 FWD: this one has {has}"):
+        opened.field(opened.week(3), squad, round=3)
 
 
 # ---------------------------------------------------------------- intervals

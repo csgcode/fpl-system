@@ -20,8 +20,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
@@ -174,12 +175,14 @@ class Study:
         self._check_week(gw)
         if gw not in self._weeks:
             data = self._decided(gw)
+            files = [f"players-{position.name}.json" for position in SHAPE]
+            self._require_analysis(gw, [*files, "fixtures.json"])
             bootstrap = self._bootstrap(gw)
             documents = [
-                document for position in SHAPE for document in json.loads(
-                    (data / "analysis" / f"gw{gw}" / f"players-{position.name}.json")
-                    .read_text(encoding="utf-8"))]
+                document for name in files for document in json.loads(
+                    (data / "analysis" / f"gw{gw}" / name).read_text(encoding="utf-8"))]
             band = load_band_low(SnapshotStore(data / "raw"), data / "analysis", gw)
+            band = replace(band, weeks=MappingProxyType(dict(band.weeks)))
             rows = rows_from_documents(documents, bootstrap, band.week_weights)
             self._weeks[gw] = Week(
                 gw=gw, commit=self._commits[gw], band=band, scored=frozenset(rows),
@@ -194,6 +197,7 @@ class Study:
         weights = self.week(gw).band.week_weights
         if gw not in self._priors:
             data = self._decided(gw)
+            self._require_analysis(gw, [f"inputs-{position.name}.json" for position in SHAPE])
             bootstrap = self._bootstrap(gw)
             documents = prior_documents(SnapshotStore(data / "raw"), data / "analysis", gw,
                                         bootstrap, self._season, historical=True)
@@ -241,9 +245,11 @@ class Study:
         return History("store", raw, self._folder / "season.sqlite")
 
     def forecasts(self, first: int = FIRST_WEEK, last: int | None = None) -> list[Forecast]:
-        """One row per forecast player, decision week `first` to `last`
-        (default: the last released round) and week ahead."""
-        last = self._last_round if last is None else last
+        """One row per forecast player, decision week `first` to `last` and
+        week ahead. `last` defaults to the last released round, or to `first`
+        when that is later: the open week after it has forecasts and no
+        results yet."""
+        last = max(first, self._last_round) if last is None else last
         if first > last:
             return []
         self._check_week(first)
@@ -344,7 +350,8 @@ class Study:
 
     def field(self, week: Week, squad: Iterable[int], *, round: int) -> Fielded:
         """What `squad` scores in gameweek `round` with the lineup and captain
-        `week` forecast as best for it. No chip and no transfer cost."""
+        `week` forecast as best for it. No chip and no transfer cost, and
+        neither the budget nor the club limit is checked."""
         k = round - week.gw
         if not 0 <= k < HORIZON:
             raise ValueError(f"gw{week.gw} forecasts gw{week.gw} to gw{week.gw + HORIZON - 1}, "
@@ -352,6 +359,10 @@ class Study:
         ids = sorted(squad)
         if unknown := [pid for pid in ids if pid not in week.blend]:
             raise ValueError(f"ids not in gw{week.gw}'s bootstrap: {_listed(unknown)}")
+        shape = Counter(week.blend[pid].position for pid in set(ids))
+        if shape != SHAPE or len(ids) != sum(SHAPE.values()):
+            raise ValueError(f"a squad is {sum(SHAPE.values())} different players, "
+                             f"{_shape(SHAPE)}: this one has {_shape(shape)} from {len(ids)} ids")
         stats = self.results(round)
         lineup = best_lineup(ids, week.blend, k)
         captain, vice = (pid for pid, *_ in captain_ranking(lineup, week.blend, k, n=2))
@@ -390,13 +401,24 @@ class Study:
             raw, analysis, model = (f"{self._rel}/{name}" for name in (
                 f"raw/gw{gw}/bootstrap.json", "analysis", "model"))
             held = _git(self._repo, "ls-tree", "-r", "--name-only", commit, "--",
-                        raw, analysis, model) or b""
+                        raw, analysis, model)
+            if held is None:
+                raise ValueError(f"gw{gw}: git cannot list decision commit {commit[:12]}")
+            names = held.decode().splitlines()
+            if raw not in names:
+                raise ValueError(f"gw{gw}: decision commit {commit[:12]} holds no {raw}")
             materialize(self._repo, commit, [
-                name for name in held.decode().splitlines()
-                if name.startswith((raw, f"{analysis}/gw{gw}/"))
+                name for name in names if name.startswith((raw, f"{analysis}/gw{gw}/"))
                 or Path(name).name.startswith("week-weights")], folder)
             self._commits[gw] = commit
         return folder / self._rel
+
+    def _require_analysis(self, gw: int, names: Iterable[str]) -> None:
+        folder = f"analysis/gw{gw}"
+        for name in names:
+            if not (self._decided(gw) / folder / name).is_file():
+                raise ValueError(f"gw{gw}: decision commit {self._commits[gw][:12]} holds no "
+                                 f"{self._rel}/{folder}/{name}")
 
     def _log_opening(self) -> None:
         if not self._logged:
@@ -429,6 +451,10 @@ def _by_player(picks: PlannedPicks, score: FieldedScore,
 def _squad_differs(gw: int, ids: Iterable[int]) -> ValueError:
     return ValueError(f"gw{gw}: the transfers on record do not give FPL's squad (differs on "
                       f"ids {_listed(sorted(ids))}); purchase prices cannot be worked out")
+
+
+def _shape(counts: Mapping[Position, int]) -> str:
+    return ", ".join(f"{counts.get(position, 0)} {position.name}" for position in SHAPE)
 
 
 def _listed(ids: Iterable[int]) -> str:
