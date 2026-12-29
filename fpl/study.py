@@ -43,7 +43,6 @@ from fpl.objective import (
     load_band_low,
     prior_documents,
     rows_from_documents,
-    week_weights,
 )
 from fpl.payoff import FREE_HIT, TRANSFER_CHIPS, Unit, difference, estimate
 from fpl.season_store import History
@@ -72,9 +71,9 @@ class Week:
     """A gameweek as it was decided, read from its decision commit. `blend`
     has a row for every player of that week's bootstrap; one outside `scored`
     had no forecast, so his EP is 0 and his status "unscored", which no
-    transfer search buys. The week weights in the rows are today's, not the
-    ones in use when the gameweek was decided, and a status can be newer than
-    the forecast beside it."""
+    transfer search buys. The rows carry the week weights `objective` reads
+    from the files of that decision. A status can be newer than the forecast
+    beside it."""
 
     gw: int
     commit: str
@@ -157,7 +156,6 @@ class Study:
         # History that outlived its folder would read as an empty season.
         self._folder = Path(tempfile.mkdtemp(prefix="fpl-study-"))
         atexit.register(shutil.rmtree, self._folder, ignore_errors=True)
-        self._decided = self._folder / "decided" / self._rel
         self._logged = False
         self._commits: dict[int, str] = {}
         self._weeks: dict[int, Week] = {}
@@ -175,18 +173,17 @@ class Study:
     def week(self, gw: int) -> Week:
         self._check_week(gw)
         if gw not in self._weeks:
+            data = self._decided(gw)
             bootstrap = self._bootstrap(gw)
-            self._extract(gw, f"analysis/gw{gw}")
-            analysis = self._decided / "analysis"
             documents = [
                 document for position in SHAPE for document in json.loads(
-                    (analysis / f"gw{gw}" / f"players-{position.name}.json")
+                    (data / "analysis" / f"gw{gw}" / f"players-{position.name}.json")
                     .read_text(encoding="utf-8"))]
-            rows = rows_from_documents(documents, bootstrap, week_weights(gw))
+            band = load_band_low(SnapshotStore(data / "raw"), data / "analysis", gw)
+            rows = rows_from_documents(documents, bootstrap, band.week_weights)
             self._weeks[gw] = Week(
-                gw=gw, commit=self._commits[gw], blend=_with_unscored(rows, bootstrap, gw),
-                band=load_band_low(SnapshotStore(self._decided / "raw"), analysis, gw),
-                scored=frozenset(rows))
+                gw=gw, commit=self._commits[gw], band=band, scored=frozenset(rows),
+                blend=_with_unscored(rows, bootstrap, band.week_weights))
         return self._weeks[gw]
 
     def prior_only(self, gw: int) -> Mapping[int, Row]:
@@ -194,14 +191,14 @@ class Study:
         inputs at prior weight 1.0. It is worked out by today's model, not the
         one in use when the gameweek was decided. The first call of a study
         builds a season store, which takes several seconds."""
-        self.week(gw)
+        weights = self.week(gw).band.week_weights
         if gw not in self._priors:
+            data = self._decided(gw)
             bootstrap = self._bootstrap(gw)
-            documents = prior_documents(
-                SnapshotStore(self._decided / "raw"), self._decided / "analysis", gw,
-                bootstrap, self._season, historical=True)
+            documents = prior_documents(SnapshotStore(data / "raw"), data / "analysis", gw,
+                                        bootstrap, self._season, historical=True)
             self._priors[gw] = _with_unscored(
-                rows_from_documents(documents, bootstrap, week_weights(gw)), bootstrap, gw)
+                rows_from_documents(documents, bootstrap, weights), bootstrap, weights)
         return self._priors[gw]
 
     # ------------------------------------------------------------ results
@@ -376,23 +373,30 @@ class Study:
                              f"which is not released; the last week open is gw{closed}")
 
     def _bootstrap(self, gw: int) -> Bootstrap:
-        self._extract(gw, f"raw/gw{gw}/bootstrap.json")
-        return load_cached_bootstrap(SnapshotStore(self._decided / "raw"), gw)
+        return load_cached_bootstrap(SnapshotStore(self._decided(gw) / "raw"), gw)
 
     def _prices(self, gw: int) -> dict[int, int]:
         return {player.id: player.now_cost for player in self._bootstrap(gw).elements}
 
-    def _extract(self, gw: int, path: str) -> None:
-        """Puts `path` of the data folder, as gameweek `gw` was decided, under
-        `_decided`."""
+    def _decided(self, gw: int) -> Path:
+        """A data folder of gameweek `gw`'s own, holding its bootstrap and
+        analysis as decided, and every week-weights file of that commit:
+        `objective` falls back on an earlier gameweek's."""
+        folder = self._folder / "decided" / f"gw{gw}"
         if gw not in self._commits:
             commit = decision_commit(self._repo, gw, decisions_rel=f"{self._rel}/decisions")
             if commit is None:
                 raise ValueError(f"gw{gw} has no decision commit")
+            raw, analysis, model = (f"{self._rel}/{name}" for name in (
+                f"raw/gw{gw}/bootstrap.json", "analysis", "model"))
+            held = _git(self._repo, "ls-tree", "-r", "--name-only", commit, "--",
+                        raw, analysis, model) or b""
+            materialize(self._repo, commit, [
+                name for name in held.decode().splitlines()
+                if name.startswith((raw, f"{analysis}/gw{gw}/"))
+                or Path(name).name.startswith("week-weights")], folder)
             self._commits[gw] = commit
-        if not (self._decided / path).exists():
-            materialize(self._repo, self._commits[gw], [f"{self._rel}/{path}"],
-                        self._folder / "decided")
+        return folder / self._rel
 
     def _log_opening(self) -> None:
         if not self._logged:
@@ -400,13 +404,14 @@ class Study:
             self._logged = True
 
 
-def _with_unscored(rows: Mapping[int, Row], bootstrap: Bootstrap, gw: int) -> Mapping[int, Row]:
+def _with_unscored(rows: Mapping[int, Row], bootstrap: Bootstrap,
+                   weights: tuple[float, ...]) -> Mapping[int, Row]:
     nothing = (0.0,) * HORIZON
     unscored = {
         player.id: Row(
             id=player.id, name=player.web_name, position=player.element_type, club=player.team,
             price=player.now_cost, status=UNSCORED, ep_gw=nothing, p_start0=0.0,
-            uncertainty="", defcon_share=0.0, p_start_gw=nothing, week_weights=week_weights(gw))
+            uncertainty="", defcon_share=0.0, p_start_gw=nothing, week_weights=weights)
         for player in bootstrap.elements
         if player.element_type in SHAPE and player.id not in rows}
     return MappingProxyType({**rows, **unscored})

@@ -38,6 +38,8 @@ EP = {1: 4.0, 2: 3.0, 3: 5.0, 4: 4.8, 5: 4.6, 6: 1.0, 7: 0.9, 8: 6.0, 9: 5.5, 10
 UNSCORED_ID = 19
 POINTS = {**dict.fromkeys(range(1, 20), 2), 13: 10, 8: 8, 15: 5, 6: 3}
 WEEKS = (3, 15, 16)
+# Saved for gameweek 15; gameweek 16 has none of its own and carries them.
+SAVED_WEIGHTS = (1.2, 1.1, 1.0, 1.0, 0.9, 0.8)
 
 # Prices that differ from 50, from the gameweek they start to hold.
 PRICES = {2: {16: 60}, 4: {16: 63, 17: 55, 3: 47, 18: 40}, 5: {8: 52}, 7: {8: 53},
@@ -87,6 +89,9 @@ class MadeUp:
 
     def open(self):
         return open_study(self.plan, data=self.data)
+
+    def saved_weights(self, gw: int) -> Path:
+        return self.data / f"analysis/gw{gw}/week-weights.json"
 
     def lines(self) -> list[dict]:
         return [json.loads(line) for line in self.log.read_text().splitlines()]
@@ -158,6 +163,10 @@ def template(tmp_path_factory) -> Path:
     }
     for gw in WEEKS:
         files |= _analysis(gw)
+    files["data/analysis/gw15/week-weights.json"] = json.dumps({
+        "schema_version": 1, "rule": "fitted-1", "gw": 15, "weights": SAVED_WEIGHTS,
+        "fitted": SAVED_WEIGHTS, "slopes": [None] * 6, "target_rounds": [[]] * 6,
+        "left_out": {}, "forecasts": {}, "previous": None})
     commit_files(season.repo, files, "every decision")
     for round_ in range(1, 16):
         season.live(round_)
@@ -424,6 +433,14 @@ def test_every_row_carries_the_weeks_weights(season, monkeypatch):
     week = season.open().week(3)
     assert {row.week_weights for row in week.blend.values()} == {weights}
     assert week.band.week_weights == weights
+
+
+def test_a_week_uses_the_week_weights_saved_by_its_decision(season):
+    pytest.importorskip("fpl.week_weights", reason="week weights are not saved to files here")
+    season.saved_weights(15).write_text("changed after the decision")
+    opened = season.open()
+    weights = {gw: opened.week(gw).blend[13].week_weights for gw in (16, 15, 3)}
+    assert weights == {16: SAVED_WEIGHTS, 15: SAVED_WEIGHTS, 3: (1.0,) * 6}
 
 
 def test_a_cached_week_cannot_be_edited(season):

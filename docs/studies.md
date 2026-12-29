@@ -21,7 +21,7 @@ Write `docs/plans/<study>/PLAN.md` and commit it: the question, the comparison, 
 | `study.history` | past matches, for functions that take a `History` | When it refuses a round it prints a fetch command. Do not run it: the round is closed. |
 | `estimate(units)`, `difference(a, b)` | a mean, or the difference of two, with a 95% range | See "Ranges". |
 
-- Rows carry today's week weights, and `prior_only` is today's model. Both follow the code, not the date of the decision.
+- `prior_only` is today's model: it follows the code, not the date of the decision. The week weights in the rows are the ones `objective` reads from the files of that decision, unless `HORIZON_WEIGHTS` in `fpl/objective.py` is set.
 - The mappings are read-only and cannot be pickled. Copy one with `dict(...)` to change or save it.
 
 ## Example
