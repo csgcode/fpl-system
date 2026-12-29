@@ -1,7 +1,7 @@
 {
  "schema_version": 1,
  "gw": 18,
- "read_at": "2026-12-29T14:50:22.233579Z",
+ "read_at": "2026-12-29T16:12:08.289188Z",
  "bank": 5,
  "sell_sum": 1002,
  "budget": 1007,
@@ -18,11 +18,6 @@
    "purchase_price": 52
   },
   {
-   "element": 115,
-   "selling_price": 56,
-   "purchase_price": 55
-  },
-  {
    "element": 60,
    "selling_price": 57,
    "purchase_price": 55
@@ -31,6 +26,11 @@
    "element": 4,
    "selling_price": 82,
    "purchase_price": 80
+  },
+  {
+   "element": 332,
+   "selling_price": 45,
+   "purchase_price": 45
   },
   {
    "element": 366,
@@ -48,9 +48,9 @@
    "purchase_price": 63
   },
   {
-   "element": 127,
-   "selling_price": 50,
-   "purchase_price": 50
+   "element": 453,
+   "selling_price": 64,
+   "purchase_price": 61
   },
   {
    "element": 411,
@@ -68,19 +68,19 @@
    "purchase_price": 45
   },
   {
-   "element": 453,
-   "selling_price": 64,
-   "purchase_price": 61
+   "element": 115,
+   "selling_price": 56,
+   "purchase_price": 55
+  },
+  {
+   "element": 127,
+   "selling_price": 50,
+   "purchase_price": 50
   },
   {
    "element": 249,
    "selling_price": 56,
    "purchase_price": 55
-  },
-  {
-   "element": 332,
-   "selling_price": 45,
-   "purchase_price": 45
   }
  ]
 }
