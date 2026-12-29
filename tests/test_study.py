@@ -68,7 +68,7 @@ def price(player: int, gw: int) -> int:
                  if n <= gw and player in PRICES[n]), 50)
 
 
-def ep_gw(player: int, gw: int) -> list[float]:
+def ep_gw(player: int) -> list[float]:
     """The same six gameweeks from any week, but player 14 leads two ahead."""
     return [20.0 if player == 14 and k == 2 else EP[player] for k in range(6)]
 
@@ -136,7 +136,7 @@ def _bootstrap(gw: int) -> dict:
 
 def _analysis(gw: int) -> dict[str, str]:
     files = {f"data/analysis/gw{gw}/players-{position.name}.json": json.dumps(
-        [{"id": p, "ep_gw": ep_gw(p, gw), "p_start_gw": p_start_gw(), "uncertainty": "low"}
+        [{"id": p, "ep_gw": ep_gw(p), "p_start_gw": p_start_gw(), "uncertainty": "low"}
          for p in EP if POSITIONS[p] is position])
         for position in (Position.GKP, Position.DEF, Position.MID, Position.FWD)}
     files[f"data/analysis/gw{gw}/fixtures.json"] = json.dumps({
