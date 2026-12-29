@@ -7,10 +7,11 @@ top players per position, and the squad's maximum is always in it, so the
 captain term never changes which XI wins.
 
 How much each gameweek counts comes from the saved week weights
-(fpl/week_weights.py), or from HORIZON_WEIGHTS when that is set. `load_views` and `load_band_low` stamp it on the rows and the band-low table,
-and every sum over the horizon reads it from there. `Row.ep` and
-`BandLow.week` stay unweighed: the XI, captain, bench order and chip readings
-of one gameweek never see a weight.
+(fpl/week_weights.py), or from HORIZON_WEIGHTS when that is set. `load_views`
+and `load_band_low` stamp it on the rows and the band-low table, and every sum
+over the horizon reads it from there. `Row.ep` and `BandLow.week` stay
+unweighed: the XI, captain, bench order and chip readings of one gameweek
+never see a weight.
 
 Two singles with the same outgoing player whose blend gains are within
 NEAR_TIE_MOVE are a near tie: the reference takes the steadier incoming
@@ -117,7 +118,7 @@ _ORDER_DP = 9
 def chosen_weights(raw_root: Path, gw: int) -> WeekWeights:
     """The week weights every reading of `gw` uses, and where they come from."""
     if HORIZON_WEIGHTS is not None:
-        return WeekWeights(tuple(HORIZON_WEIGHTS), "setting")
+        return WeekWeights(gw, tuple(HORIZON_WEIGHTS), "setting")
     return lookup(raw_root, gw)
 
 

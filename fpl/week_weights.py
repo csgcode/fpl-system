@@ -156,6 +156,10 @@ class SavedWeights(BaseModel):
         check_weights(self.fitted)
         if len(self.slopes) != HORIZON or len(self.target_rounds) != HORIZON:
             raise ValueError(f"slopes and target_rounds need {HORIZON} entries each")
+        if not all(slope is None or math.isfinite(slope) for slope in self.slopes):
+            raise ValueError("slopes must be finite")
+        if not all(MIN_GW <= r < self.gw for r in self.rounds):
+            raise ValueError(f"target rounds must be before gw{self.gw}")
         return self
 
     @property
@@ -198,10 +202,11 @@ def saved_path(root: Path, gw: int) -> Path:
 
 @dataclass(frozen=True)
 class WeekWeights:
-    """The weights a gameweek uses and `source`, where they come from: own,
+    """The weights gameweek `gw` uses and `source`, where they come from: own,
     carried (an earlier gameweek's), seed, none (nothing saved) or setting
     (HORIZON_WEIGHTS in fpl/objective.py)."""
 
+    gw: int
     values: tuple[float, ...]
     source: str
     fitted_for: int | None = None
@@ -209,10 +214,11 @@ class WeekWeights:
 
     def text(self) -> str:
         rounds = f"rounds {span(self.rounds)}" if self.rounds else "too few rounds"
+        unsaved = f"(no refit saved for GW{self.gw})"
         return {
             "own": f"fitted on {rounds} for GW{self.fitted_for}",
-            "carried": f"carried from GW{self.fitted_for} (refit skipped)",
-            "seed": f"from the seed fitted on {rounds} (refit skipped)",
+            "carried": f"carried from GW{self.fitted_for} {unsaved}",
+            "seed": f"from the seed fitted on {rounds} {unsaved}",
             "none": "no saved weights",
             "setting": "set by HORIZON_WEIGHTS in fpl/objective.py, saved weights switched off",
         }[self.source]
@@ -228,12 +234,12 @@ def lookup(raw_root: Path, gw: int) -> WeekWeights:
     root = analysis_root(raw_root)
     if saved_path(root, gw).is_file():
         own = read_saved(saved_path(root, gw), gw)
-        return WeekWeights(own.weights, "own", gw, own.rounds)
+        return WeekWeights(gw, own.weights, "own", gw, own.rounds)
     earlier = _earlier(root, seed_path(raw_root), gw)
     if earlier is None:
-        return WeekWeights(EQUAL_WEIGHTS, "none")
+        return WeekWeights(gw, EQUAL_WEIGHTS, "none")
     source, saved = earlier
-    return WeekWeights(saved.weights, source, saved.gw, saved.rounds)
+    return WeekWeights(gw, saved.weights, source, saved.gw, saved.rounds)
 
 
 def _earlier(root: Path, seed: Path, gw: int) -> tuple[str, SavedWeights] | None:
@@ -266,7 +272,7 @@ def load_results(raw_root: Path, gw: int) -> tuple[dict[int, dict[int, int]], di
     left_out: dict[int, str] = {}
     for r in range(MIN_GW, gw):
         name = f"event-live-e{r}"
-        places = [place for place in dict.fromkeys((r + 1, gw)) if store.exists(place, name)]
+        places = [place for place in range(r + 1, gw + 1) if store.exists(place, name)]
         final = next((p for p in places if live_final(raw_root, p, r) is not None), None)
         if final is None:
             left_out[r] = ("saved live stats are not final" if places

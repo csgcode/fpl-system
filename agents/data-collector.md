@@ -236,8 +236,8 @@ week weights: <written | skipped (brief) | skipped (GW1) | failed — reason>
   (Write tool or a heredoc). Never redirect CLI output (`>`, `>>`, `tee`) into
   data/raw/: the CLI saves the snapshot itself, and a redirect empties the
   file before the CLI reads it.
-- When a command exits non-zero, read its error line. You may retry it once;
-  add `--force` only when the error says a cached snapshot cannot be read.
+- When a command exits non-zero, read its error line. You may retry it once
+  (never `week-weights`); add `--force` only when the error says a cached snapshot cannot be read.
   Record the failure, the retry and its result under Errors in meta.md and in
   your return. A later success never hides an earlier failure.
 - Take every count from the CLI's stdout, not from `ls` or your own scripts.

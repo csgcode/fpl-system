@@ -583,7 +583,7 @@ decides which plan to propose.
   - *Fit:* `fpl week-weights --gw N` compares our decided forecasts with what
     the players then scored. For each week ahead (GW d itself, d+1, … d+5) it
     pools every player of every decision d whose EP averages 2.5 or more over
-    the six gameweeks, and takes the slope of actual points on forecast EP
+    the six gameweeks (from GW34, over the gameweeks left), and takes the slope of actual points on forecast EP
     (least squares, with an intercept). A slope of 1 means that a forecast
     difference of one point came true in full. A player missing from the
     results scored 0, a negative slope counts as 0, and a week ahead with fewer
@@ -615,13 +615,18 @@ decides which plan to propose.
   - *Switching off:* set `HORIZON_WEIGHTS` in `fpl/objective.py` to
     `EQUAL_WEIGHTS`. Every reader then counts the gameweeks equally. It is
     `None` while the saved weights are in use.
-  - *Evidence:* weak. Our transfers of rounds 3 to 15 were replayed with
-    weights fitted on earlier rounds only. They scored 0.18 points a gameweek
-    more than with equal weights (95% range +0.01 to +0.35 when only the luck
+  - *Evidence:* weak. Random squads were carried forward through our recorded
+    forecasts from each start in GW3 to GW10 up to round 15 (400 squads for
+    each start), with transfers chosen on weights fitted on earlier rounds
+    only. They scored 0.18 points a gameweek more than with equal weights (95% range +0.01 to +0.35 when only the luck
     of the rounds counts, −0.19 to +0.55 when the luck of the players counts
     too). The test was not blind: it was planned after other weights had been
     tried on the same rounds. The rule was not shown to beat a fixed 1.15 for
-    the first three weeks and 0.85 for the last three. Using it is the user's
+    the first three weeks and 0.85 for the last three. On our own squad the
+    fitted weights scored 10 points more than equal weights in the replay from
+    GW3, and the same in each of the twelve later starts. An earlier test, of
+    how well the weights rank swaps, was planned before any result was seen and
+    showed no clear gain. Using it is the user's
     decision.
   - *Weighed:* every sum over the six gameweeks, on both readings. That is the
     single moves, the marginals, the greedy reference, the blend margin that

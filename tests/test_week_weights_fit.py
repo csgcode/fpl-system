@@ -188,7 +188,7 @@ def seed_of(root):
 
 def document(gw, weights=SET_A, **overrides):
     return {"schema_version": 1, "rule": "fitted-1", "gw": gw, "weights": list(weights),
-            "fitted": list(weights), "slopes": [1.0] * 6, "target_rounds": [[1, 2, 3]] * 6,
+            "fitted": list(weights), "slopes": [1.0] * 6, "target_rounds": [list(range(1, min(gw, 4)))] * 6,
             "left_out": {}, "forecasts": {}, "previous": None, **overrides}
 
 
@@ -220,6 +220,30 @@ def test_a_round_is_used_once_its_live_stats_are_final(season, results17):
     assert refit(18) == 0
     saved = json.loads(path_of(season, 18).read_text())
     assert saved["left_out"] == {} and saved["target_rounds"][0][-1] == 17
+
+
+def test_live_stats_saved_in_a_later_gameweek_are_found_but_not_past_this_one(season):
+    raw = season / "data" / "raw"
+    for folder in ("", ".meta"):
+        (raw / "gw15" / folder).mkdir(exist_ok=True)
+        (raw / "gw14" / folder / "event-live-e13.json").rename(
+            raw / "gw15" / folder / "event-live-e13.json")
+    results, left_out = load_results(raw, 17)
+    assert 13 in results and not left_out
+    assert load_results(raw, 14)[1] == {13: "no live stats saved"}
+
+
+def test_a_rule_of_another_version_still_reads(tmp_path):
+    put(path_of(tmp_path, 18), document(18, rule="fitted-9"))
+    assert lookup(tmp_path / "data" / "raw", 18).source == "own"
+
+
+def test_without_git_or_a_matching_lock_the_refusal_names_no_foreign_flag(tmp_path):
+    analysis, decisions = tmp_path / "analysis", tmp_path / "decisions"
+    analysis.mkdir()
+    with pytest.raises(ValueError, match="gw3.*git repository") as caught:
+        decided_forecasts(analysis, decisions, 3)
+    assert "--predictions-from" not in str(caught.value)
 
 
 def test_reruns_write_the_same_bytes_and_do_not_creep(season):
@@ -354,14 +378,14 @@ def test_the_lookup_takes_the_own_set_then_the_latest_earlier_then_the_seed(tmp_
     put(seed_of(tmp_path), document(18))
     assert lookup(raw, 17).source == "none"
     assert (lookup(raw, 18).values, lookup(raw, 18).text()) == (
-        SET_A, "from the seed fitted on rounds 1-3 (refit skipped)")
+        SET_A, "from the seed fitted on rounds 1-3 (no refit saved for GW18)")
     assert lookup(raw, 19).source == "seed"
 
     put(path_of(tmp_path, 18), document(18, SET_B))
     assert (lookup(raw, 18).values, lookup(raw, 18).text()) == (
         SET_B, "fitted on rounds 1-3 for GW18")
     assert (lookup(raw, 19).values, lookup(raw, 19).text()) == (
-        SET_B, "carried from GW18 (refit skipped)")
+        SET_B, "carried from GW18 (no refit saved for GW19)")
     put(path_of(tmp_path, 20), document(20))
     assert lookup(raw, 19).values == SET_B
     assert lookup(raw, 25).fitted_for == 20
@@ -379,6 +403,9 @@ def test_the_lookup_takes_the_own_set_then_the_latest_earlier_then_the_seed(tmp_
     (document(17), "gw17, not gw18"),
     (document(18, schema_version=2), "schema_version 2"),
     (document(18, extra=1), "extra"),
+    (json.dumps(document(18, slopes=[0.5] * 6)).replace("0.5", "NaN", 1), "finite"),
+    (json.dumps(document(18, slopes=[0.5] * 6)).replace("0.5", "Infinity", 1), "finite"),
+    (document(18, target_rounds=[[16, 17, 18]] * 6), "before gw18"),
 ])
 def test_a_malformed_file_refuses_and_names_itself(tmp_path, content, problem):
     put(path_of(tmp_path, 18), content)
@@ -416,7 +443,7 @@ def test_objective_uses_the_same_set_on_the_weekly_and_the_late_folder(  # noqa:
     run("--analysis-root", str(late))
     assert lines(capsys)[1] == weekly[1]
     assert weekly[1].startswith(f"week weights: GW{GW} 1.100, ")
-    assert f"fitted on rounds 1-3 for GW{GW}" in weekly[1]
+    assert f"fitted on rounds 1-2 for GW{GW}" in weekly[1]
     store = SnapshotStore(repo / "data" / "raw")
     for root in (repo / "data" / "analysis", late):
         views = load_views(store, root, GW)
@@ -433,7 +460,7 @@ def test_one_gameweek_readings_and_the_kill_switch(repo, monkeypatch, capsys):  
     run("--format", "json")
     weighed = json.loads(capsys.readouterr().out)
     assert weighed["week_weights_from"] == {"source": "carried", "fitted_for": GW - 1,
-                                            "rounds": [1, 2, 3]}
+                                            "rounds": [1]}
     for reading in ("xi", "captain_band_low", "bench", "dead_bench", "chips", "chip_window"):
         assert weighed[reading] == before[reading]
     assert list(weighed["week_weights"].values()) == list(SET_B)

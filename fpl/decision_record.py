@@ -259,10 +259,15 @@ def decided_forecasts(analysis_root: Path, decisions_root: Path,
         locked, _, raw = _read_lock(lock_path, gw)
         if _is_locked(analysis_dir, locked):
             return load_predictions(analysis_dir), f"lock {hashlib.sha256(raw).hexdigest()[:12]}"
-    repo = repo_root(analysis_root.resolve())
-    rel = str(Path(_repo_relative(analysis_root.resolve(), repo, "--analysis-root")) / f"gw{gw}")
-    sha = decision_commit(repo, gw, _repo_relative(decisions_root.resolve(), repo,
-                                                   "--decisions-root"))
+    try:
+        repo = repo_root(analysis_root.resolve())
+        rel = str(analysis_root.resolve().relative_to(repo) / f"gw{gw}")
+        decisions_rel = str(decisions_root.resolve().relative_to(repo))
+    except ValueError:
+        raise ValueError(f"gw{gw}: no predictions lock matches the players files on disk, and "
+                         f"{analysis_root} and {decisions_root} are not in one git repository "
+                         f"to read its decision commit from") from None
+    sha = decision_commit(repo, gw, decisions_rel)
     if sha is None:
         if locked is None and not (decisions_root / f"gw{gw}" / _FINAL_FILENAME).is_file():
             return None

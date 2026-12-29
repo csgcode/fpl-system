@@ -172,7 +172,10 @@ Scoring context that changes valuation this season:
    `uv run python -m fpl week-weights --gw N` →
    data/analysis/gw{N}/week-weights.json. This is the default and takes
    seconds. When the user's message says to skip the refit, write the line
-   `week weights: skip` in the collector's brief. A refit that is skipped,
+   `week weights: skip` in every collector brief of that gameweek. Once the
+   gameweek has a squad proposal, every collector brief carries that line (a
+   re-run after `flags` exit 5, for example), so that the weights stay those
+   the proposal was scored on. A refit that is skipped,
    fails or times out never holds up the cycle: `objective` then uses the last
    saved weights and says so.
 1a. OPTIONAL, monitoring only: once the collector has saved round N−1's final
