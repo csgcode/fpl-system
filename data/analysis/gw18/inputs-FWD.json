@@ -1,0 +1,657 @@
+{
+ "schema_version": 1,
+ "gw": 18,
+ "position": "FWD",
+ "players": [
+  {
+   "id": 411,
+   "name": "Haaland",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "17/17 starts, 90' in each of r12-r17 - unbroken, C21 0.93+ tier. MCI's only senior FWD; pens #1."
+  },
+  {
+   "id": 379,
+   "name": "Isak",
+   "p_start": 0.94,
+   "uncertainty": "MED",
+   "notes": "79/76/90 r15-r17, unbroken - C21 0.93+ tier. Ekitike still out (i, unknown return date). pens #2."
+  },
+  {
+   "id": 106,
+   "name": "Thiago",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "90/80/90 r15-r17, started every match since the ban: C21 0.93+ tier. Wilson out (i). pens #1."
+  },
+  {
+   "id": 108,
+   "name": "Wilson",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.02,
+    0.03,
+    0.05,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, hamstring, unknown return date. GW18 0 by rule; later values a guess. Behind Thiago when fit."
+  },
+  {
+   "id": 165,
+   "name": "João Pedro",
+   "p_start": 0.55,
+   "p_start_gw": [
+    0.55,
+    0.63,
+    0.67,
+    0.72,
+    0.72,
+    0.72
+   ],
+   "uncertainty": "MED",
+   "notes": "d/75 knee again, after 65' and a start in r17 (3 goals), after 0' r12-r15. GW18 held under the 0.75 cap: a fresh knee flag three days after his first start back. d x0.9 from GW18: 0.55/0.70/0.75/0.80/0.80/0.80"
+  },
+  {
+   "id": 136,
+   "name": "Welbeck",
+   "p_start": 0.42,
+   "p_start_gw": [
+    0.42,
+    0.33,
+    0.28,
+    0.25,
+    0.22,
+    0.2
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Started r16 (90'), 24' sub r17 as Joao Pedro started. Started one of the two most recent rounds, so out of the rotation band (C21); cover for Joao Pedro's d/75, tapering."
+  },
+  {
+   "id": 170,
+   "name": "Emegha",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.05,
+    0.1,
+    0.12,
+    0.15
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, hamstring, unknown return date. GW18 0 by rule; later values a guess. Behind Joao Pedro when fit."
+  },
+  {
+   "id": 26,
+   "name": "Havertz",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.88,
+    0.88,
+    0.9,
+    0.9,
+    0.9
+   ],
+   "uncertainty": "LOW",
+   "notes": "81/90/85 r15-r17: unbroken, C21 0.93 tier; 15/17 starts. Shaded at GW19-20 because a fit alternative (Gyokeres) competes for the one place. pens #4."
+  },
+  {
+   "id": 25,
+   "name": "Gyökeres",
+   "p_start": 0.1,
+   "p_start_gw": [
+    0.1,
+    0.15,
+    0.15,
+    0.12,
+    0.12,
+    0.12
+   ],
+   "uncertainty": "MED",
+   "notes": "8/0/4' r15-r17 behind Havertz, 2 starts all season. Rotation band. pens #2."
+  },
+  {
+   "id": 401,
+   "name": "Marmoush",
+   "p_start": 0.14,
+   "p_start_gw": [
+    0.14,
+    0.2,
+    0.2,
+    0.18,
+    0.18,
+    0.18
+   ],
+   "uncertainty": "MED",
+   "notes": "10/19/0' r15-r17 as Solanke started all; last start r13. Rotation band. pens #2."
+  },
+  {
+   "id": 526,
+   "name": "Solanke",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.88,
+    0.88,
+    0.9,
+    0.9,
+    0.9
+   ],
+   "uncertainty": "MED",
+   "notes": "90/88/90 r15-r17, four straight starts: C21 0.93 tier. Unexplained 0' r13 and a fit Marmoush, so shaded after GW18. pens #1."
+  },
+  {
+   "id": 166,
+   "name": "N.Jackson",
+   "p_start": 0.94,
+   "uncertainty": "MED",
+   "notes": "90/87/76 r15-r17 unbroken; 16/17 starts. Abraham 0' all six rounds. pens #3."
+  },
+  {
+   "id": 56,
+   "name": "Abraham",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "0' in r12-r17; behind Jackson."
+  },
+  {
+   "id": 582,
+   "name": "Madjo",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "13' sub r17, 0' r15-r16; no starts."
+  },
+  {
+   "id": 634,
+   "name": "Fernandez-Pardo",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.87,
+    0.87,
+    0.87,
+    0.87,
+    0.87
+   ],
+   "uncertainty": "HIGH",
+   "notes": "75/76/90 r15-r17, three straight starts: now meets the C21 0.93 tier. Shaded after GW18: only three in a row, with Osula fit and Wissa back from his ban.",
+   "overrides": {
+    "attack_mult": 0.5
+   },
+   "reason": "No PL history - the position league-mean default for a regular starter flatters a new signing at a weak-attack club (NEW att 0.88). Cut at GW9 and again at GW10: the team-xG share check flagged the row at the previous multiplier both times."
+  },
+  {
+   "id": 465,
+   "name": "Osula",
+   "p_start": 0.12,
+   "p_start_gw": [
+    0.12,
+    0.18,
+    0.18,
+    0.18,
+    0.18,
+    0.18
+   ],
+   "uncertainty": "HIGH",
+   "notes": "14/0/5' r15-r17 off the bench or unused; Fernandez-Pardo has the shirt. Rotation band. pens #3."
+  },
+  {
+   "id": 464,
+   "name": "Wissa",
+   "p_start": 0.07,
+   "p_start_gw": [
+    0.07,
+    0.1,
+    0.12,
+    0.12,
+    0.12,
+    0.12
+   ],
+   "uncertainty": "LOW",
+   "notes": "Ban over (a/100). Subs of 0/2/13' r14-r16 before it, 0' r17 suspended; behind Fernandez-Pardo. pens #2."
+  },
+  {
+   "id": 271,
+   "name": "Muniz",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "90/67/90 r15-r17, started all of r12-r17 - unbroken. Gonzalo off the bench. pens #1."
+  },
+  {
+   "id": 569,
+   "name": "Gonzalo",
+   "p_start": 0.12,
+   "p_start_gw": [
+    0.12,
+    0.15,
+    0.15,
+    0.15,
+    0.15,
+    0.15
+   ],
+   "uncertainty": "LOW",
+   "notes": "38/45/28' r15-r17, all from the bench (starts still 11). Rotation band. pens #2."
+  },
+  {
+   "id": 79,
+   "name": "Evanilson",
+   "p_start": 0.88,
+   "p_start_gw": [
+    0.88,
+    0.9,
+    0.9,
+    0.9,
+    0.9,
+    0.9
+   ],
+   "uncertainty": "LOW",
+   "notes": "Benched r17 (27' sub) after starting all 16 before it: streak broken, so out of the 0.93 tier (C21). No news; no other listed FWD replaced him (Rodriguez 4')."
+  },
+  {
+   "id": 81,
+   "name": "Rodríguez",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "78' all season, 4' r17, no starts, behind Evanilson."
+  },
+  {
+   "id": 608,
+   "name": "Jebbison",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "31' all season, 0' r12-r17; third at BOU."
+  },
+  {
+   "id": 223,
+   "name": "Mateta",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.02,
+    0.07,
+    0.15,
+    0.25,
+    0.35
+   ],
+   "uncertainty": "MED",
+   "notes": "Status i, hamstring, unknown return date, after 90' r16. GW18 0 by rule; later values a guess. First choice when fit. pens #1."
+  },
+  {
+   "id": 222,
+   "name": "Strand Larsen",
+   "p_start": 0.5,
+   "p_start_gw": [
+    0.5,
+    0.6,
+    0.65,
+    0.65,
+    0.6,
+    0.55
+   ],
+   "uncertainty": "MED",
+   "notes": "Ankle cleared (a/100); 23' sub r17 while Nketiah started. More starts this season (8 v 4), so expected to regain the place while Mateta is out; tapers with Mateta's guessed return."
+  },
+  {
+   "id": 224,
+   "name": "Nketiah",
+   "p_start": 0.48,
+   "p_start_gw": [
+    0.48,
+    0.38,
+    0.32,
+    0.25,
+    0.2,
+    0.15
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Started r17 (66') with Mateta out, so out of the rotation band (C21); Strand Larsen is fit again and competes. pens #2 behind Mateta."
+  },
+  {
+   "id": 346,
+   "name": "Calvert-Lewin",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "17/17 starts, 90' r13-r17 - unbroken. pens #1."
+  },
+  {
+   "id": 347,
+   "name": "Nmecha",
+   "p_start": 0.06,
+   "uncertainty": "HIGH",
+   "notes": "12/2/16' subs r15-r17 behind an ever-present Calvert-Lewin. pens #2."
+  },
+  {
+   "id": 138,
+   "name": "Kostoulas",
+   "p_start": 0.93,
+   "p_start_gw": [
+    0.93,
+    0.87,
+    0.87,
+    0.87,
+    0.87,
+    0.87
+   ],
+   "uncertainty": "MED",
+   "notes": "72/79/70 r15-r17: three straight starts, C21 0.93 tier; 13/17 starts. Shaded after GW18: benched as recently as r14, with Georginio fit. Ferguson out (i), Tzimas d/50."
+  },
+  {
+   "id": 125,
+   "name": "Georginio",
+   "p_start": 0.1,
+   "p_start_gw": [
+    0.1,
+    0.15,
+    0.17,
+    0.17,
+    0.17,
+    0.17
+   ],
+   "uncertainty": "HIGH",
+   "notes": "17/10/0' r15-r17 after starting r14; behind Kostoulas. Rotation band. 4-start sample."
+  },
+  {
+   "id": 594,
+   "name": "David",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "23' all season, 0' r12-r17; Kostoulas and Georginio ahead. pens #2."
+  },
+  {
+   "id": 137,
+   "name": "Tzimas",
+   "p_start": 0.03,
+   "p_start_gw": [
+    0.03,
+    0.03,
+    0.04,
+    0.04,
+    0.04,
+    0.04
+   ],
+   "uncertainty": "HIGH",
+   "notes": "d/50, lack of match fitness; 0' all season. d x0.9 from GW18: 0.03/0.04/0.05/0.05/0.05/0.05"
+  },
+  {
+   "id": 249,
+   "name": "Barry",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "17/17 starts, 62/90/90 r15-r17 unbroken; pens #1; xG 10.0."
+  },
+  {
+   "id": 167,
+   "name": "Delap",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "83/67/90 r15-r17: started every match since the r14 ban, so three straight and in the C21 0.93 tier; 14/17 starts. pens #3."
+  },
+  {
+   "id": 491,
+   "name": "Igor Jesus",
+   "p_start": 0.25,
+   "p_start_gw": [
+    0.25,
+    0.3,
+    0.3,
+    0.3,
+    0.3,
+    0.3
+   ],
+   "uncertainty": "MED",
+   "notes": "0/22/25' r15-r17: started neither of the two most recent rounds, so back to the rotation band. Has started alongside Delap, r12-r13. pens #4."
+  },
+  {
+   "id": 490,
+   "name": "Wood",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.03,
+    0.05,
+    0.08,
+    0.1
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, hamstring, expected back 5 Jan - back_gw 20, so 0 through GW19. No starts all season."
+  },
+  {
+   "id": 493,
+   "name": "Kalimuendo",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "0' r14-r17, no starts."
+  },
+  {
+   "id": 316,
+   "name": "Emersonn",
+   "p_start": 0.3,
+   "p_start_gw": [
+    0.3,
+    0.4,
+    0.45,
+    0.49,
+    0.49,
+    0.49
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Now d/75, unspecified injury; 45/0/0' r15-r17 while Flemming started r16-r17. 14/17 starts. d x0.9 from GW18: 0.30/0.45/0.50/0.55/0.55/0.55",
+   "overrides": {
+    "minutes_per_start": 67,
+    "attack_mult": 0.85
+   },
+   "reason": "Hooked in most starts (73/70/74/45 r12-r15) so the 90' default overstates him. attack_mult 0.85: promoted club, no PL history before this season, so the league-mean prior flatters him."
+  },
+  {
+   "id": 640,
+   "name": "Flemming",
+   "p_start": 0.7,
+   "p_start_gw": [
+    0.7,
+    0.58,
+    0.53,
+    0.48,
+    0.46,
+    0.46
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Started r16-r17 (62/66') with Emersonn out, now d/75; 3 starts in all. Tapers as Emersonn recovers. pens #2."
+  },
+  {
+   "id": 320,
+   "name": "Akpom",
+   "p_start": 0.06,
+   "uncertainty": "HIGH",
+   "notes": "27/23' subs r16-r17; no starts.",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "Promoted club (IPS att 0.82); the league-mean default for a regular starter flatters him."
+  },
+  {
+   "id": 295,
+   "name": "McBurnie",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.05,
+    0.15,
+    0.25,
+    0.35,
+    0.45
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, thigh, unknown return date; 0' r16-r17. GW18 0 by rule; later values a guess. 14 starts. pens #1."
+  },
+  {
+   "id": 632,
+   "name": "Ansah",
+   "p_start": 0.68,
+   "p_start_gw": [
+    0.68,
+    0.63,
+    0.57,
+    0.5,
+    0.42,
+    0.33
+   ],
+   "uncertainty": "HIGH",
+   "notes": "First start r17 (71') after 34/45' subs, with McBurnie out: out of the rotation band (C21). One start only. Tapers with McBurnie's guessed return.",
+   "overrides": {
+    "attack_mult": 0.7
+   },
+   "reason": "Promoted club (HUL att 0.78) and almost no PL minutes; the league-mean default for a regular starter flatters him."
+  },
+  {
+   "id": 637,
+   "name": "Vaz",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "0' r12-r17 even with McBurnie out; behind Ansah.",
+   "overrides": {
+    "attack_mult": 0.7
+   },
+   "reason": "Promoted club (HUL att 0.78) and almost no PL minutes; the league-mean default for a regular starter flatters him."
+  },
+  {
+   "id": 492,
+   "name": "Awoniyi",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.05,
+    0.1,
+    0.2,
+    0.3
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, ankle, unknown return date; 0' r12-r17. GW18 0 by rule; later values a guess. pens #6."
+  },
+  {
+   "id": 194,
+   "name": "Thomas-Asante",
+   "p_start": 0.65,
+   "p_start_gw": [
+    0.65,
+    0.68,
+    0.7,
+    0.68,
+    0.62,
+    0.57
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Benched r17 (33' sub, Cherif started) after starting r13-r16: streak broken, out of the 0.93 tier. 4 of the last 5 starts keep him favourite. Tapers with Awoniyi's guessed return. pens #5.",
+   "overrides": {
+    "attack_mult": 0.55
+   },
+   "reason": "Promoted club with no meaningful PL scoring history; the league-mean default for a regular starter overstates his rate. Cut at GW9-GW15 on EP>club flags, but the share check read xG EP<club at 0.25 (GW16) and again at 0.4 (GW18): the cuts overshot, so raised to 0.55."
+  },
+  {
+   "id": 599,
+   "name": "Cherif",
+   "p_start": 0.37,
+   "p_start_gw": [
+    0.37,
+    0.32,
+    0.28,
+    0.25,
+    0.22,
+    0.2
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Started r17 (56') ahead of Thomas-Asante after 11/17/26' subs r14-r16, so out of the rotation band (C21). 5 starts.",
+   "overrides": {
+    "attack_mult": 0.5
+   },
+   "reason": "Promoted club (COV att 0.77) with no PL scoring record; the league-mean default for a regular starter flatters him."
+  },
+  {
+   "id": 195,
+   "name": "Simms",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "0' r13-r17; third of the fit FWDs at COV."
+  },
+  {
+   "id": 193,
+   "name": "Wright",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0.02,
+    0.03,
+    0.05,
+    0.05
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, lack of match fitness, unknown return date; 0' all season. Later values a guess."
+  },
+  {
+   "id": 552,
+   "name": "Brobbey",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0.05,
+    0.1,
+    0.2,
+    0.3,
+    0.4
+   ],
+   "uncertainty": "MED",
+   "notes": "Status i, unspecified injury, unknown return date; 0' r16-r17. GW18 0 by rule; later values a guess."
+  },
+  {
+   "id": 553,
+   "name": "Isidor",
+   "p_start": 0.65,
+   "p_start_gw": [
+    0.65,
+    0.72,
+    0.75,
+    0.72,
+    0.65,
+    0.58
+   ],
+   "uncertainty": "MED",
+   "notes": "Hamstring cleared (a/100); 19' sub r17 after 0' r16. SUN's only established fit FWD with Brobbey out; regular minutes r12-r15 before the injury. Tapers with Brobbey's guessed return."
+  },
+  {
+   "id": 440,
+   "name": "Zirkzee",
+   "p_start": 0.2,
+   "p_start_gw": [
+    0.2,
+    0.25,
+    0.25,
+    0.25,
+    0.25,
+    0.25
+   ],
+   "uncertainty": "HIGH",
+   "notes": "45/1/2' r15-r17, 3 starts all season though Sesko is out: MUN prefer to go without him. Rotation band."
+  },
+  {
+   "id": 439,
+   "name": "Šeško",
+   "p_start": 0,
+   "p_start_gw": [
+    0,
+    0,
+    0,
+    0.03,
+    0.05,
+    0.08
+   ],
+   "uncertainty": "HIGH",
+   "notes": "Status i, shin, unknown return date. 0 starts all season. Later values a guess."
+  }
+ ]
+}

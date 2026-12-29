@@ -1,0 +1,97 @@
+{
+ "gw": 18,
+ "refreshed_at": "2026-12-29T14:49:16.798783+00:00",
+ "baseline": {
+  "source": "data/raw/gw18/.archive/bootstrap-20261229T142833_874014Z.json",
+  "fetched_at": "2026-12-29T14:28:33.874014+00:00",
+  "age_hours": 0.3452568802777778,
+  "stale": false
+ },
+ "gate_ids": [
+  385,
+  566,
+  60,
+  4,
+  332,
+  366,
+  480,
+  124,
+  453,
+  411,
+  346,
+  496,
+  115,
+  127,
+  249
+ ],
+ "gate_changed": false,
+ "gate": [],
+ "pool": [
+  {
+   "id": 37,
+   "web_name": "Lindel\u00f6f",
+   "position": "DEF",
+   "changes": [
+    {
+     "field": "status",
+     "before": "i",
+     "after": "d"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 0,
+     "after": 50
+    },
+    {
+     "field": "news",
+     "before": "Hamstring injury - Expected back 2 Jan",
+     "after": "Hamstring injury - 50% chance of playing"
+    }
+   ]
+  },
+  {
+   "id": 97,
+   "web_name": "Jensen",
+   "position": "MID",
+   "changes": [
+    {
+     "field": "status",
+     "before": "a",
+     "after": "i"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 100,
+     "after": 0
+    },
+    {
+     "field": "news",
+     "before": "",
+     "after": "Knock - Unknown return date"
+    }
+   ]
+  },
+  {
+   "id": 316,
+   "web_name": "Emersonn",
+   "position": "FWD",
+   "changes": [
+    {
+     "field": "status",
+     "before": "d",
+     "after": "a"
+    },
+    {
+     "field": "chance_of_playing_next_round",
+     "before": 75,
+     "after": 100
+    },
+    {
+     "field": "news",
+     "before": "Unspecified injury - 75% chance of playing",
+     "after": ""
+    }
+   ]
+  }
+ ]
+}

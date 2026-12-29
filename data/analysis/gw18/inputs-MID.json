@@ -1,0 +1,2426 @@
+{
+ "schema_version": 1,
+ "gw": 18,
+ "position": "MID",
+ "players": [
+  {
+   "id": 13,
+   "name": "Rice",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,29,90,90,90,90; start streak R14-R17"
+  },
+  {
+   "id": 14,
+   "name": "Eze",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 32,90,90,8,15,20; subs R15-R17; Saka due back GW19",
+   "p_start_gw": [
+    0.25,
+    0.22,
+    0.2,
+    0.2,
+    0.2,
+    0.2
+   ]
+  },
+  {
+   "id": 15,
+   "name": "Ødegaard",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 57,90,61,90,82,90; 17/17 starts"
+  },
+  {
+   "id": 16,
+   "name": "Madueke",
+   "p_start": 0.72,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 79,78,69,71,74,33; R17 33 sub, streak R12-R16 broken; tapers on Saka dated return",
+   "p_start_gw": [
+    0.72,
+    0.68,
+    0.6,
+    0.52,
+    0.48,
+    0.48
+   ]
+  },
+  {
+   "id": 17,
+   "name": "Merino",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 57,78,28,0,7,90; R17 90 start in place of Bruno G. (C21 raise)"
+  },
+  {
+   "id": 7,
+   "name": "Lewis-Skelly",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 32,11,9,1,0,0; fringe"
+  },
+  {
+   "id": 12,
+   "name": "Saka",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,0,0,0,0,0; thigh, expected back 2 Jan (slipped again): back_gw 19 (return day) so GW19 low; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.2,
+    0.45,
+    0.65,
+    0.8,
+    0.85
+   ]
+  },
+  {
+   "id": 452,
+   "name": "Bruno G.",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,60,80,89,82,0; R17 0 min with no flag after start streak R12-R16; C21: below 0.93"
+  },
+  {
+   "id": 557,
+   "name": "Tzolis",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 57,11,0,81,90,69; started R15-R17 (81, 90, 69); tapers on Saka dated return",
+   "p_start_gw": [
+    0.75,
+    0.62,
+    0.5,
+    0.42,
+    0.35,
+    0.35
+   ]
+  },
+  {
+   "id": 19,
+   "name": "Zubimendi",
+   "p_start": 0.06,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,7,0; unused R17; ramp is a guess",
+   "p_start_gw": [
+    0.06,
+    0.1,
+    0.15,
+    0.2,
+    0.2,
+    0.2
+   ]
+  },
+  {
+   "id": 20,
+   "name": "Dowman",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 10,0,20,18,0,56; R17 56 start, his first of note (C21 raise); Saka due back GW19",
+   "p_start_gw": [
+    0.3,
+    0.22,
+    0.15,
+    0.1,
+    0.08,
+    0.08
+   ]
+  },
+  {
+   "id": 53,
+   "name": "Manzambi",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,84,45,55,77,90; start streak R12-R17",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 54,
+   "name": "Gomes",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 77,73,59,83,54,0; suspended until 2 Jan: back_gw 19 (eligible that day); regular starter before",
+   "p_start_gw": [
+    0.0,
+    0.8,
+    0.88,
+    0.88,
+    0.88,
+    0.88
+   ]
+  },
+  {
+   "id": 45,
+   "name": "McGinn",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 77,90,77,90,87,90; start streak R12-R17"
+  },
+  {
+   "id": 41,
+   "name": "Buendía",
+   "p_start": 0.6,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,45,90,34,12,65; R17 65 start with Gomes banned; Gomes back GW19; pen2",
+   "p_start_gw": [
+    0.6,
+    0.35,
+    0.3,
+    0.3,
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": 47,
+   "name": "Kamara",
+   "p_start": 0.93,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,45,0,90,90,90; start streak R15-R17"
+  },
+  {
+   "id": 52,
+   "name": "Alysson",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 67,45,45,15,72,0; unspecified 75%, missed R17; in and out before; d x0.9 from GW18: 0.45/0.60/0.60/0.60/0.60/0.60",
+   "p_start_gw": [
+    0.45,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54
+   ]
+  },
+  {
+   "id": 618,
+   "name": "Goretzka",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 12,16,30,6,0,0; expected back 16 Jan: back_gw 21 (return day) so GW21 low; sub before; ramp is a guess",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.0,
+    0.0,
+    0.0,
+    0.05,
+    0.12,
+    0.2
+   ]
+  },
+  {
+   "id": 631,
+   "name": "Mbaye",
+   "p_start": 0.25,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 22,5,45,74,17,24; subs R16-R17 (17, 24)",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 160,
+   "name": "Garnacho",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 46,
+   "name": "Barkley",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 12,0,12,0,2,90; R17 90 start as Gomes cover (C21 raise); Gomes back GW19",
+   "p_start_gw": [
+    0.4,
+    0.12,
+    0.08,
+    0.06,
+    0.05,
+    0.05
+   ]
+  },
+  {
+   "id": 48,
+   "name": "Onana",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; knee, unknown return date; fringe guess",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 35,
+   "name": "Bogarde",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe; Gomes out GW18",
+   "p_start_gw": [
+    0.05,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.02
+   ]
+  },
+  {
+   "id": 68,
+   "name": "Tavernier",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,28,75,71,80,90; start streak R14-R17"
+  },
+  {
+   "id": 67,
+   "name": "Rayan",
+   "p_start": 0.9,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 76,78,62,81,25,90; R17 90 start; 16/17 starts, one sub R16"
+  },
+  {
+   "id": 78,
+   "name": "Kroupi.Jr",
+   "p_start": 0.42,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 59,61,27,26,25,62; R17 62 start (C21 raise) after subs R14-R16; pen1 when on"
+  },
+  {
+   "id": 70,
+   "name": "Kluivert",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 30,0,90,63,90,61; start streak R14-R17"
+  },
+  {
+   "id": 69,
+   "name": "Scott",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 30,67,62,90,56,80; start streak R13-R17"
+  },
+  {
+   "id": 75,
+   "name": "Christie",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 59,22,27,26,0,9; 9 sub R17; no start since R12"
+  },
+  {
+   "id": 73,
+   "name": "Adams",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 90,90,62,90,90,90; start streak R12-R17"
+  },
+  {
+   "id": 71,
+   "name": "Cook",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,27,0,33,0; fringe"
+  },
+  {
+   "id": 77,
+   "name": "Adli",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,67,14,18,64,28; R17 28 sub after R16 start; Rayan back in the side",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 74,
+   "name": "Brooks",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 13,22,19,18,9,0; fringe"
+  },
+  {
+   "id": 72,
+   "name": "Gannon-Doak",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,11,0,8,0,0; fringe"
+  },
+  {
+   "id": 76,
+   "name": "Tóth.A",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; hamstring, unknown return date; fringe guess",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 94,
+   "name": "Schade",
+   "p_start": 0.22,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 37,90,23,29,27,31; subs R15-R17; pen2"
+  },
+  {
+   "id": 95,
+   "name": "O.Dango",
+   "p_start": 0.92,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 86,90,90,60,62,58; start streak R12-R17 but withdrawn near 60 in R15-R17"
+  },
+  {
+   "id": 105,
+   "name": "Anthony",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 86,78,66,90,90,88; start streak R11-R17"
+  },
+  {
+   "id": 86,
+   "name": "Lewis-Potter",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,78,66,75,62,71; 17/17 starts"
+  },
+  {
+   "id": 97,
+   "name": "Jensen",
+   "p_start": 0.08,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 20,11,10,45,9,18; fringe"
+  },
+  {
+   "id": 96,
+   "name": "Damsgaard",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 69,90,84,86,32,71; start streak R11-R17"
+  },
+  {
+   "id": 98,
+   "name": "Janelt",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,79,90,90,90; start streak R11-R17"
+  },
+  {
+   "id": 565,
+   "name": "M.Sangaré",
+   "p_start": 0.65,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,64,66,90,62,31; R17 31 sub, streak R12-R16 broken; Yarmoliuk started",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 102,
+   "name": "Yarmoliuk",
+   "p_start": 0.42,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,25,23,45,27,58; R17 58 start in place of M.Sangare (C21 raise)"
+  },
+  {
+   "id": 100,
+   "name": "Carvalho",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 3,2,5,3,0,0; fringe"
+  },
+  {
+   "id": 103,
+   "name": "Dasilva",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 99,
+   "name": "Milambo",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 124,
+   "name": "Groß",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,90; 17/17 starts; pens"
+  },
+  {
+   "id": 127,
+   "name": "Gomez",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 66,79,78,90,79,70; 17/17 starts"
+  },
+  {
+   "id": 129,
+   "name": "Ayari",
+   "p_start": 0.15,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,10,90,17,16,19; subs R15-R17; Hinshelwood has the place"
+  },
+  {
+   "id": 123,
+   "name": "Hinshelwood",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,79,11,72,73,90; started R15-R17 (72, 73, 90)"
+  },
+  {
+   "id": 639,
+   "name": "Andrés",
+   "p_start": 0.92,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,90,0,90,80; started R16-R17 since ban; 12 starts",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 121,
+   "name": "Mitoma",
+   "p_start": 0.0,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,0,0,0,0,0; hamstring, unknown return date; no minutes all season; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.03,
+    0.07,
+    0.1,
+    0.15,
+    0.2
+   ]
+  },
+  {
+   "id": 122,
+   "name": "Minteh",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 23,0,22,0,10,9; fringe"
+  },
+  {
+   "id": 126,
+   "name": "O'Riley",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 652,
+   "name": "Azeez",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,11,0,0,0,0; fringe"
+  },
+  {
+   "id": 600,
+   "name": "Osman",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 12,0,0,0,3,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 135,
+   "name": "Yohanna",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; unspecified injury, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.02
+   ]
+  },
+  {
+   "id": 154,
+   "name": "Palmer",
+   "p_start": 0.92,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,82,90,28,90; R17 90 start; 16/17 starts, one sub R16; pens"
+  },
+  {
+   "id": 40,
+   "name": "Rogers",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,90; 17/17 starts"
+  },
+  {
+   "id": 156,
+   "name": "Neto",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,82,90,90,90; start streak R12-R17"
+  },
+  {
+   "id": 157,
+   "name": "Estêvão",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,28,7,14,90,0; unused R17 after R16 start in place of Palmer (C21 raise kept)"
+  },
+  {
+   "id": 159,
+   "name": "Caicedo",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,75,90,74; start streak R12-R17"
+  },
+  {
+   "id": 161,
+   "name": "Lavia",
+   "p_start": 0.65,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,75,90,90,61,15; R17 15 sub, streak R12-R16 broken; Henderson started"
+  },
+  {
+   "id": 101,
+   "name": "Henderson",
+   "p_start": 0.42,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 84,61,0,24,0,90; R17 90 start in place of Lavia (C21 raise)"
+  },
+  {
+   "id": 568,
+   "name": "Barco",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,6,7,0,10,1; fringe"
+  },
+  {
+   "id": 164,
+   "name": "Quenda",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 5,0,0,0,0,1; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 158,
+   "name": "Gittens",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 183,
+   "name": "Rudoni",
+   "p_start": 0.55,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 62,90,90,90,63,0; 0 min R17 with no flag now, shoulder doubt GW17; start streak R12-R16 before; ramp is a guess; pens",
+   "overrides": {
+    "attack_mult": 0.9
+   },
+   "reason": "promoted club and no PL history: league-mean default flatters him; GW16 share check read xA EP<club at 0.75 after the cut, so raised to 0.9",
+   "p_start_gw": [
+    0.55,
+    0.7,
+    0.8,
+    0.85,
+    0.88,
+    0.88
+   ]
+  },
+  {
+   "id": 188,
+   "name": "Torp",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 13,76,90,72,80,73; start streak R13-R17",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 655,
+   "name": "Gboho",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 27,76,45,17,9,74; R17 74 start in place of Rudoni (C21 raise)",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 185,
+   "name": "Sakamoto",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 63,90,90,72,26,90; R17 90 start; one sub R16",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 184,
+   "name": "Grimes",
+   "p_start": 0.1,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 27,84,61,0,0,0; unused R15-R17; pen4"
+  },
+  {
+   "id": 186,
+   "name": "Mason-Clark",
+   "p_start": 0.05,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,13,28,25,0,15; fringe",
+   "overrides": {
+    "attack_mult": 0.55
+   },
+   "reason": "promoted club and no PL history: league-mean default flatters him; GW18 share check xG EP>club at 0.65, lowered"
+  },
+  {
+   "id": 190,
+   "name": "Tchaouna",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 584,
+   "name": "Hamer",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 76,5,28,90,90,90; started R15-R17 (90 each)"
+  },
+  {
+   "id": 104,
+   "name": "Onyeka",
+   "p_start": 0.12,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 62,13,0,0,45,0; unused R17"
+  },
+  {
+   "id": 187,
+   "name": "Eccles",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; ankle, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.02
+   ]
+  },
+  {
+   "id": 575,
+   "name": "Yirenkyi",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,17,45,16; suspended until 2 Jan: back_gw 19 (eligible that day); 16 sub R17",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.0,
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.4
+   ]
+  },
+  {
+   "id": 210,
+   "name": "Wharton",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,87,90,90,90; 17/17 starts"
+  },
+  {
+   "id": 214,
+   "name": "Kamada",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 71,90,90,90,90,90; 17/17 starts"
+  },
+  {
+   "id": 211,
+   "name": "Yeremy",
+   "p_start": 0.94,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,68,76,85,79,90; start streak R13-R17"
+  },
+  {
+   "id": 241,
+   "name": "McNeil",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 71,85,21,4,45,0; unused R17, subs before"
+  },
+  {
+   "id": 213,
+   "name": "Lerma",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 45,90,2,13,90,3; 3 sub R17 after R16 start; alternating"
+  },
+  {
+   "id": 42,
+   "name": "Guessand",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 81,0,0,0,10,1; fringe"
+  },
+  {
+   "id": 208,
+   "name": "Sarr",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; groin, unknown return date; 15 min all season; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.08,
+    0.15,
+    0.25,
+    0.3,
+    0.35
+   ]
+  },
+  {
+   "id": 644,
+   "name": "Timber",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 45,21,13,0,0,0; ankle, expected back 2 Jan: back_gw 19 (return day) so GW19 low; losing place before",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.0,
+    0.03,
+    0.08,
+    0.12,
+    0.15,
+    0.15
+   ]
+  },
+  {
+   "id": 647,
+   "name": "Osorio",
+   "p_start": 0.88,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 18,0,68,76,45,86; start streak R14-R17; 45 in R16; attack_mult 0.95 dropped: GW18 share check xA EP<club"
+  },
+  {
+   "id": 595,
+   "name": "Gozo",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 8,0,0,0,0,3; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 218,
+   "name": "Doucouré",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; unspecified 75%; no minutes; fringe; d x0.9 from GW18: 0.02/0.02/0.02/0.02/0.02/0.02",
+   "p_start_gw": [
+    0.02,
+    0.01,
+    0.01,
+    0.01,
+    0.01,
+    0.01
+   ]
+  },
+  {
+   "id": 236,
+   "name": "Dewsbury-Hall",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 88,90,90,90,90,90; 17/17 starts"
+  },
+  {
+   "id": 239,
+   "name": "Garner",
+   "p_start": 0.92,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,0; back from ban (R17 missed): streak before it, so just below 0.93"
+  },
+  {
+   "id": 238,
+   "name": "Grealish",
+   "p_start": 0.0,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 88,90,90,62,45,90; ineligible v parent club GW18; back_gw 19; R17 90 start",
+   "p_start_gw": [
+    0.0,
+    0.85,
+    0.85,
+    0.85,
+    0.85,
+    0.85
+   ]
+  },
+  {
+   "id": 242,
+   "name": "George",
+   "p_start": 0.6,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 16,3,4,27,90,45; R17 45 sub after R16 start; Grealish ineligible GW18, back GW19",
+   "p_start_gw": [
+    0.6,
+    0.28,
+    0.28,
+    0.28,
+    0.28,
+    0.28
+   ]
+  },
+  {
+   "id": 244,
+   "name": "Armstrong",
+   "p_start": 0.35,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 17,23,4,27,45,90; R17 90 start as Garner ban cover; Garner back, Grealish ineligible GW18",
+   "p_start_gw": [
+    0.35,
+    0.15,
+    0.15,
+    0.15,
+    0.15,
+    0.15
+   ]
+  },
+  {
+   "id": 246,
+   "name": "Röhl",
+   "p_start": 0.75,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 1,86,90,87,45,45; starts R13-R17 but 45 in R16 and R17; Garner back from ban"
+  },
+  {
+   "id": 247,
+   "name": "Hackney",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 72,66,85,62,45,75; start streak R12-R17",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "no PL history: league-mean default flatters him; GW16 share check xG EP>club at 0.85, lowered"
+  },
+  {
+   "id": 245,
+   "name": "Dibling",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 73,0,85,90,45,45; start streak R14-R17, 45 in R16-R17"
+  },
+  {
+   "id": 209,
+   "name": "Johnson",
+   "p_start": 0.08,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 1,8,0,2,6,0; fringe; Grealish ineligible GW18",
+   "p_start_gw": [
+    0.08,
+    0.04,
+    0.04,
+    0.04,
+    0.04,
+    0.04
+   ]
+  },
+  {
+   "id": 243,
+   "name": "Alcaraz",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 1,8,0,27,0,14; fringe"
+  },
+  {
+   "id": 21,
+   "name": "Nørgaard",
+   "p_start": 0.0,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,0,0,0,0,0; achilles, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 261,
+   "name": "Iwobi",
+   "p_start": 0.92,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 74,63,31,76,67,76; started R15-R17; 16/17 starts"
+  },
+  {
+   "id": 268,
+   "name": "King",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,70,28,0,0,0; expected back 16 Jan: back_gw 21 (return day) so GW21 low; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.0,
+    0.0,
+    0.05,
+    0.35,
+    0.6
+   ]
+  },
+  {
+   "id": 580,
+   "name": "Charles",
+   "p_start": 0.9,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 78,90,90,66,90,0; back from ban (R17 missed); start streak before it, so below 0.93",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 265,
+   "name": "Berge",
+   "p_start": 0.95,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 90,90,90,90,90,90; start streak R11-R17"
+  },
+  {
+   "id": 264,
+   "name": "Bobb",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,0,0,0,0,0; expected back 16 Jan: back_gw 21 (return day) so GW21 low; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.0,
+    0.0,
+    0.05,
+    0.35,
+    0.55
+   ]
+  },
+  {
+   "id": 262,
+   "name": "Smith Rowe",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; no minutes R12-R17; guess",
+   "p_start_gw": [
+    0.04,
+    0.05,
+    0.06,
+    0.08,
+    0.08,
+    0.08
+   ]
+  },
+  {
+   "id": 570,
+   "name": "Palacios",
+   "p_start": 0.4,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 15,26,58,51,0,45; R17 45 sub, starts R14-R15; King and Bobb out to GW21",
+   "overrides": {
+    "attack_mult": 0.65
+   },
+   "reason": "no PL history: league-mean default flatters him; GW18 share check xA EP>club at 0.75, lowered",
+   "p_start_gw": [
+    0.4,
+    0.4,
+    0.4,
+    0.4,
+    0.3,
+    0.22
+   ]
+  },
+  {
+   "id": 263,
+   "name": "Kevin",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,76,76,8,0; unused R17, 8 sub R16 after two starts; King and Bobb out to GW21",
+   "p_start_gw": [
+    0.3,
+    0.3,
+    0.3,
+    0.3,
+    0.22,
+    0.18
+   ]
+  },
+  {
+   "id": 635,
+   "name": "Larsson",
+   "p_start": 0.1,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 30,19,29,0,0,13; sub minutes",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 266,
+   "name": "Cairney",
+   "p_start": 0.2,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 11,6,31,23,45,45; R17 45 sub after R16 start; Charles back from ban"
+  },
+  {
+   "id": 636,
+   "name": "Ángel",
+   "p_start": 0.2,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,13,22,45; R17 45 start as Charles ban cover; Charles back",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.2,
+    0.12,
+    0.12,
+    0.12,
+    0.12,
+    0.12
+   ]
+  },
+  {
+   "id": 286,
+   "name": "Belloumi",
+   "p_start": 0.8,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 83,75,26,22,90,86; started R16-R17 (90, 86)",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 642,
+   "name": "Thomas",
+   "p_start": 0.93,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 76,90,70,68,45,90; start streak R12-R17",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 576,
+   "name": "Stroud",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,45,0,0,0,0; calf, unknown return date; ramp is a guess",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.45
+   ]
+  },
+  {
+   "id": 589,
+   "name": "Gourna-Douath",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 76,20,63,90,90,90; suspended until 2 Jan: back_gw 19 (eligible that day); start streak R14-R17",
+   "p_start_gw": [
+    0.0,
+    0.92,
+    0.92,
+    0.92,
+    0.92,
+    0.92
+   ]
+  },
+  {
+   "id": 617,
+   "name": "Cho",
+   "p_start": 0.15,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 6,14,63,0,16,18; sub R16-R17",
+   "overrides": {
+    "attack_mult": 0.65
+   },
+   "reason": "promoted club and no PL history: league-mean default flatters him; GW16 share check xG EP>club at 0.75, lowered"
+  },
+  {
+   "id": 290,
+   "name": "Slater",
+   "p_start": 0.95,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 86,90,90,90,90,86; 17/17 starts; 4.5 nailed",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 340,
+   "name": "Gelhardt",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,7,3; fringe"
+  },
+  {
+   "id": 240,
+   "name": "Iroegbunam",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; hamstring, unknown return date; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.45
+   ]
+  },
+  {
+   "id": 563,
+   "name": "Morita",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; groin, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.04,
+    0.05,
+    0.05,
+    0.05
+   ]
+  },
+  {
+   "id": 645,
+   "name": "Mouzakitis",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 3,0,0,0,0,3; cover for Gourna-Douath ban GW18 is a guess; fringe otherwise",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.12,
+    0.03,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 574,
+   "name": "Hjertø-Dahl",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,26,12,0,18; cover for Gourna-Douath ban GW18 is a guess; fringe otherwise",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.35,
+    0.04,
+    0.04,
+    0.04,
+    0.04,
+    0.04
+   ]
+  },
+  {
+   "id": 292,
+   "name": "Ömür",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 289,
+   "name": "Crooks",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 13,69,90,77,73,71; start streak R13-R17; 4.3",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 591,
+   "name": "Enciso",
+   "p_start": 0.88,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,63,72,79,23; R17 23 sub, his first non-start in 17 rounds, no flag"
+  },
+  {
+   "id": 619,
+   "name": "Palacios",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 67,84,0,0,0,0; hamstring, unknown return date; ramp is a guess",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5
+   ]
+  },
+  {
+   "id": 315,
+   "name": "Fatawu",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,63,90,70,65; R17 65 start; one sub R16"
+  },
+  {
+   "id": 267,
+   "name": "Lukić",
+   "p_start": 0.75,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,85,74,45,0,90; R17 90 start after unused R16; streak R12-R15 before"
+  },
+  {
+   "id": 318,
+   "name": "Philogene",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 16,57,0,0,0,12; 12 sub R17"
+  },
+  {
+   "id": 313,
+   "name": "Clarke",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 73,32,26,17,28,77; R17 77 start (C21 raise) in place of Enciso; pen1 when on"
+  },
+  {
+   "id": 562,
+   "name": "Maeda",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,26,0,61,24; R17 24 sub after R16 start",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 571,
+   "name": "Florentino",
+   "p_start": 0.88,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 22,5,90,87,79,66; start streak R14-R17; tapers as Palacios may return",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.88,
+    0.87,
+    0.82,
+    0.76,
+    0.7,
+    0.66
+   ]
+  },
+  {
+   "id": 310,
+   "name": "Matusiwa",
+   "p_start": 0.72,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,4,15,45,90,90; started R16-R17 (90, 90); tapers as Palacios may return",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.72,
+    0.7,
+    0.65,
+    0.6,
+    0.55,
+    0.5
+   ]
+  },
+  {
+   "id": 309,
+   "name": "Núñez",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,2,10,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 324,
+   "name": "Mehmeti",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,10,0; fringe",
+   "overrides": {
+    "attack_mult": 0.75
+   },
+   "reason": "promoted club and no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 338,
+   "name": "Ampadu",
+   "p_start": 0.92,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,0; back from ban (R17 missed); 16/16 starts before it, so just below 0.93"
+  },
+  {
+   "id": 345,
+   "name": "Tanaka",
+   "p_start": 0.94,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 69,45,75,79,61,90; start streak R12-R17"
+  },
+  {
+   "id": 339,
+   "name": "Longstaff",
+   "p_start": 0.95,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 69,45,63,90,90,90; start streak R12-R17"
+  },
+  {
+   "id": 336,
+   "name": "Okafor",
+   "p_start": 0.35,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 69,69,45,0,0,28; thigh cleared: R17 28 sub on return; ramp is a guess",
+   "p_start_gw": [
+    0.35,
+    0.45,
+    0.52,
+    0.58,
+    0.62,
+    0.62
+   ]
+  },
+  {
+   "id": 335,
+   "name": "Stach",
+   "p_start": 0.1,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 20,45,26,0,28,0; knock 50%; no minutes R17, sub only since R11; d x0.9 from GW18: 0.10/0.15/0.20/0.20/0.20/0.20",
+   "p_start_gw": [
+    0.1,
+    0.13,
+    0.18,
+    0.18,
+    0.18,
+    0.18
+   ]
+  },
+  {
+   "id": 260,
+   "name": "Wilson",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 20,45,14,77,87,73; started R15-R17 (77, 87, 73); tapers as Okafor returns",
+   "p_start_gw": [
+    0.85,
+    0.78,
+    0.72,
+    0.68,
+    0.65,
+    0.62
+   ]
+  },
+  {
+   "id": 337,
+   "name": "Aaronson",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 20,12,47,0,0,0; foot, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.04,
+    0.05,
+    0.05,
+    0.05
+   ]
+  },
+  {
+   "id": 343,
+   "name": "James",
+   "p_start": 0.08,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,45,0,0,28,28; sub R16-R17"
+  },
+  {
+   "id": 344,
+   "name": "Gruev",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,10,0,61; R17 61 start as Ampadu ban cover; Ampadu back",
+   "p_start_gw": [
+    0.12,
+    0.05,
+    0.05,
+    0.05,
+    0.05,
+    0.05
+   ]
+  },
+  {
+   "id": 648,
+   "name": "Bahoya",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,1,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 366,
+   "name": "Wirtz",
+   "p_start": 0.9,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 88,90,82,90,90,19; R17 19 sub, his first non-start in 17 rounds, no flag; C21: below 0.93"
+  },
+  {
+   "id": 368,
+   "name": "Szoboszlai",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,77,90; start streak R11-R17; pens"
+  },
+  {
+   "id": 627,
+   "name": "Barcola",
+   "p_start": 0.55,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 73,27,59,0,88,0; unspecified 75%, missed R17; d x0.9 from GW18: 0.55/0.70/0.82/0.85/0.85/0.85",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.55,
+    0.63,
+    0.73,
+    0.76,
+    0.76,
+    0.76
+   ]
+  },
+  {
+   "id": 372,
+   "name": "Mac Allister",
+   "p_start": 0.92,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 90,27,63,0,90,90; started R16-R17 (90, 90) since ban"
+  },
+  {
+   "id": 369,
+   "name": "Ngumoha",
+   "p_start": 0.45,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 58,62,7,27,2,81; R17 81 start (C21 raise) with Barcola and Gakpo out; both 75%",
+   "p_start_gw": [
+    0.45,
+    0.3,
+    0.2,
+    0.15,
+    0.12,
+    0.12
+   ]
+  },
+  {
+   "id": 377,
+   "name": "Munoz",
+   "p_start": 0.55,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 16,77,90,62,13,87; R17 87 start with Barcola and Gakpo out; both 75%",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.55,
+    0.42,
+    0.35,
+    0.32,
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": 367,
+   "name": "Gakpo",
+   "p_start": 0.5,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,0,0,90,87,0; unspecified 75%, missed R17; started R15-R16 before; d x0.9 from GW18: 0.50/0.68/0.75/0.78/0.78/0.78",
+   "p_start_gw": [
+    0.5,
+    0.61,
+    0.67,
+    0.7,
+    0.7,
+    0.7
+   ]
+  },
+  {
+   "id": 371,
+   "name": "Gravenberch",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; foot, unknown return date; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.45
+   ]
+  },
+  {
+   "id": 375,
+   "name": "Nyoni",
+   "p_start": 0.8,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 31,62,26,90,90,90; role: three straight 90s with Gravenberch out injured; tapers as Gravenberch may return",
+   "p_start_gw": [
+    0.8,
+    0.77,
+    0.72,
+    0.66,
+    0.6,
+    0.56
+   ]
+  },
+  {
+   "id": 381,
+   "name": "Koumas",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 1,12,26,10,0,2; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 370,
+   "name": "Chiesa",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,8; fringe"
+  },
+  {
+   "id": 374,
+   "name": "Endo",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; expected back 30 Jan: return day of the last window match; out all window"
+  },
+  {
+   "id": 397,
+   "name": "Semenyo",
+   "p_start": 0.68,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,28,65,45,12,62; R17 62 start; starts R14, R15, R17, one sub R16"
+  },
+  {
+   "id": 400,
+   "name": "Doku",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 66,81,24,90,90,80; started R15-R17 (90, 90, 80)"
+  },
+  {
+   "id": 237,
+   "name": "Ndiaye",
+   "p_start": 0.52,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 76,61,54,45,77,27; R17 27 sub; alternating R15-R17"
+  },
+  {
+   "id": 399,
+   "name": "Cherki",
+   "p_start": 0.3,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,0,13,8,83,9; R17 9 sub after R16 start"
+  },
+  {
+   "id": 398,
+   "name": "Foden",
+   "p_start": 0.07,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 23,0,35,0,6,0; unused R17; no start since R11"
+  },
+  {
+   "id": 155,
+   "name": "Enzo",
+   "p_start": 0.93,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 66,81,65,90,77,63; start streak R12-R17"
+  },
+  {
+   "id": 481,
+   "name": "Anderson",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,74,90,90,82,90; start streak R11-R17",
+   "overrides": {
+    "prior_weight": 0.45,
+    "bonus_per_start": 0.12
+   },
+   "reason": "role change: 25/26 prior is Forest attacking-mid role (16 bonus); at City he plays deeper, 0 bonus from 95 BPS in 5 starts"
+  },
+  {
+   "id": 616,
+   "name": "Bouaddi",
+   "p_start": 0.62,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,35,81,7,90; R17 90 start; alternating R14-R17",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 406,
+   "name": "Kovačić",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 13,15,54,0,0,0; unspecified, unknown return date; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.05,
+    0.08,
+    0.1,
+    0.1,
+    0.1
+   ]
+  },
+  {
+   "id": 628,
+   "name": "Allan",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,8,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 426,
+   "name": "B.Fernandes",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,90; start streak R11-R17; pens"
+  },
+  {
+   "id": 427,
+   "name": "Mbeumo",
+   "p_start": 0.94,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 45,45,75,90,78,78; start streak R14-R17"
+  },
+  {
+   "id": 428,
+   "name": "Cunha",
+   "p_start": 0.3,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 27,29,68,0,11,0; unspecified 75%, missed R17; Mount and Rashford started; d x0.9 from GW18: 0.30/0.42/0.48/0.50/0.50/0.50",
+   "p_start_gw": [
+    0.3,
+    0.37,
+    0.43,
+    0.45,
+    0.45,
+    0.45
+   ]
+  },
+  {
+   "id": 429,
+   "name": "Rashford",
+   "p_start": 0.75,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 0,0,0,45,90,87; started R16-R17 (90, 87)"
+  },
+  {
+   "id": 43,
+   "name": "Tielemans",
+   "p_start": 0.8,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 82,74,90,62,24,87; R17 87 start; one sub R16"
+  },
+  {
+   "id": 432,
+   "name": "Mainoo",
+   "p_start": 0.85,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,0,27,78,90; started R16-R17 (78, 90) after illness"
+  },
+  {
+   "id": 415,
+   "name": "Dorgu",
+   "p_start": 0.35,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 69,45,21,27,45,68; knock 75%; R17 68 start (C21 raise) after subs R14-R16; d x0.9 from GW18: 0.35/0.30/0.30/0.30/0.30/0.30",
+   "p_start_gw": [
+    0.35,
+    0.27,
+    0.27,
+    0.27,
+    0.27,
+    0.27
+   ]
+  },
+  {
+   "id": 431,
+   "name": "Amad",
+   "p_start": 0.07,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 45,60,0,3,0,0; unused R16-R17"
+  },
+  {
+   "id": 430,
+   "name": "Mount",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 7,0,90,90,45,90; start streak R14-R17"
+  },
+  {
+   "id": 162,
+   "name": "Andrey Santos",
+   "p_start": 0.32,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,15,90,71,65,11; R17 11 sub; Mainoo and Tielemans started"
+  },
+  {
+   "id": 435,
+   "name": "Lacey",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 20,0,0,18,12,2; fringe"
+  },
+  {
+   "id": 434,
+   "name": "J.Fletcher",
+   "p_start": 0.02,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 131,
+   "name": "Baleba",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; hamstring, expected back 1 Feb: out all window"
+  },
+  {
+   "id": 433,
+   "name": "Ugarte",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; knee, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 453,
+   "name": "Barnes",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,75,90,84; 17/17 starts; pens"
+  },
+  {
+   "id": 454,
+   "name": "Elanga",
+   "p_start": 0.25,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 90,90,79,0,7,17; subs R16-R17; Murphy in his place"
+  },
+  {
+   "id": 459,
+   "name": "L.Miley",
+   "p_start": 0.95,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,90,90,90,90; start streak R11-R17"
+  },
+  {
+   "id": 460,
+   "name": "Willock",
+   "p_start": 0.22,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 70,65,62,0,31,17; subs R16-R17"
+  },
+  {
+   "id": 456,
+   "name": "J.Ramsey",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 83,64,79,87,90,90; start streak R12-R17"
+  },
+  {
+   "id": 457,
+   "name": "J.Murphy",
+   "p_start": 0.86,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 19,24,10,90,82,72; started R15-R17 (90, 82, 72)"
+  },
+  {
+   "id": 405,
+   "name": "N.Gonzalez",
+   "p_start": 0.86,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,25,10,90,75,72; started R15-R17 (90, 75, 72)"
+  },
+  {
+   "id": 458,
+   "name": "Joelinton",
+   "p_start": 0.9,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,27,60,58,72; started R15-R17 (60, 58, 72)"
+  },
+  {
+   "id": 462,
+   "name": "Steur",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.7
+   },
+   "reason": "no PL history: league-mean default flatters him; GW16 share check xG and xA EP>club at 0.85, lowered"
+  },
+  {
+   "id": 461,
+   "name": "Touré",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,14,0,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 559,
+   "name": "Bamba",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 6,1,0,29,14,0; fringe",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him"
+  },
+  {
+   "id": 480,
+   "name": "Gibbs-White",
+   "p_start": 0.95,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,90,90,90; start streak R8-R17; pens"
+  },
+  {
+   "id": 486,
+   "name": "McAtee",
+   "p_start": 0.42,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,0,0,0,0,24; hamstring cleared: R17 24 sub on return; ramp is a guess",
+   "p_start_gw": [
+    0.42,
+    0.55,
+    0.65,
+    0.7,
+    0.75,
+    0.75
+   ]
+  },
+  {
+   "id": 483,
+   "name": "Ndoye",
+   "p_start": 0.88,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 18,0,56,69,76,65; start streak R14-R17; tapers as McAtee returns",
+   "p_start_gw": [
+    0.88,
+    0.78,
+    0.7,
+    0.6,
+    0.55,
+    0.55
+   ]
+  },
+  {
+   "id": 558,
+   "name": "Schlager",
+   "p_start": 0.7,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 83,90,90,90,77,65; knee 75%; start streak R12-R17, off at 65 in R17; d x0.9 from GW18: 0.70/0.88/0.93/0.93/0.93/0.93",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.7,
+    0.79,
+    0.83,
+    0.83,
+    0.83,
+    0.83
+   ]
+  },
+  {
+   "id": 482,
+   "name": "Hudson-Odoi",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,11,20,13,0; unused R17"
+  },
+  {
+   "id": 488,
+   "name": "I.Sangaré",
+   "p_start": 0.78,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 6,8,33,28,90,90; started R16-R17 (90, 90) in place of Yates"
+  },
+  {
+   "id": 487,
+   "name": "Dominguez",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; fringe"
+  },
+  {
+   "id": 489,
+   "name": "Yates",
+   "p_start": 0.22,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 1,81,56,61,12,0; unused R17, 12 sub R16; Schlager 75%; 4.3",
+   "p_start_gw": [
+    0.22,
+    0.18,
+    0.15,
+    0.15,
+    0.15,
+    0.15
+   ]
+  },
+  {
+   "id": 545,
+   "name": "Sadiki",
+   "p_start": 0.9,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 81,90,90,0,27,90; role: R15 missed and R16 27 sub with a calf injury; R17 90 start; 14/14 starts before"
+  },
+  {
+   "id": 549,
+   "name": "Talbi",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 75,73,62,39,0,0; expected back 16 Jan: back_gw 21 (return day) so GW21 low; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.0,
+    0.0,
+    0.05,
+    0.35,
+    0.6
+   ]
+  },
+  {
+   "id": 548,
+   "name": "Rigg",
+   "p_start": 0.3,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 21,90,90,90,0,0; unspecified 50%, missed R16-R17; ramp is a guess; d x0.9 from GW18: 0.30/0.55/0.65/0.70/0.70/0.70",
+   "p_start_gw": [
+    0.3,
+    0.49,
+    0.58,
+    0.63,
+    0.63,
+    0.63
+   ]
+  },
+  {
+   "id": 542,
+   "name": "E.Le Fée",
+   "p_start": 0.2,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 68,0,0,0,0,0; knee 50%; no minutes R13-R17; ramp is a guess; d x0.9 from GW18: 0.20/0.45/0.60/0.70/0.75/0.78",
+   "p_start_gw": [
+    0.2,
+    0.4,
+    0.54,
+    0.63,
+    0.67,
+    0.7
+   ]
+  },
+  {
+   "id": 544,
+   "name": "Xhaka",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,0,0,0,0,0; calf, unknown return date; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5
+   ]
+  },
+  {
+   "id": 543,
+   "name": "Diarra",
+   "p_start": 0.7,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,13,76,81; started R16-R17 (76, 81); tapers as Le Fee and Rigg return",
+   "p_start_gw": [
+    0.7,
+    0.55,
+    0.45,
+    0.35,
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": 551,
+   "name": "N.Angulo",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 14,16,27,76,90,90; suspended until 2 Jan: back_gw 19 (eligible that day); started R15-R17; Talbi due back GW21",
+   "p_start_gw": [
+    0.0,
+    0.85,
+    0.85,
+    0.82,
+    0.72,
+    0.55
+   ]
+  },
+  {
+   "id": 646,
+   "name": "Fofana",
+   "p_start": 0.12,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 14,0,0,50,0,0; fringe; N.Angulo banned GW18",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.12,
+    0.06,
+    0.06,
+    0.06,
+    0.06,
+    0.06
+   ]
+  },
+  {
+   "id": 668,
+   "name": "Tutierov",
+   "p_start": 0.65,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,9,0,62,70; started R16-R17 (62, 70); N.Angulo banned GW18; Rigg and Le Fee doubts",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start_gw": [
+    0.65,
+    0.35,
+    0.2,
+    0.12,
+    0.08,
+    0.06
+   ]
+  },
+  {
+   "id": 550,
+   "name": "Jocelin.T",
+   "p_start": 0.03,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 8,0,0,0,13,0; fringe"
+  },
+  {
+   "id": 547,
+   "name": "Mundle",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; knee, expected back 2 Jan: back_gw 19; fringe",
+   "p_start_gw": [
+    0.0,
+    0.0,
+    0.01,
+    0.02,
+    0.02,
+    0.02
+   ]
+  },
+  {
+   "id": 613,
+   "name": "Ahoka",
+   "p_start": 0.95,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 90,90,90,90,90,90; start streak R11-R17; 4.4"
+  },
+  {
+   "id": 512,
+   "name": "Kudus",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 75,45,88,90,90,80; start streak R14-R17"
+  },
+  {
+   "id": 515,
+   "name": "Maddison",
+   "p_start": 0.94,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 70,0,70,79,90,73; start streak R14-R17"
+  },
+  {
+   "id": 521,
+   "name": "Kulusevski",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 14,6,1,10,1,9; fringe"
+  },
+  {
+   "id": 525,
+   "name": "Fernandes",
+   "p_start": 0.78,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 1,90,0,0,90,90; started R16-R17 (90, 90)"
+  },
+  {
+   "id": 522,
+   "name": "Gray",
+   "p_start": 0.2,
+   "uncertainty": "MED",
+   "notes": "mins R12-17 90,90,1,79,0,1; 1 sub R17, unused R16"
+  },
+  {
+   "id": 519,
+   "name": "Gallagher",
+   "p_start": 0.05,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 19,45,0,0,0,1; fringe"
+  },
+  {
+   "id": 516,
+   "name": "Bentancur",
+   "p_start": 0.28,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,0,90,90,0,0; unused R16-R17; Tonali and Fernandes start"
+  },
+  {
+   "id": 520,
+   "name": "Bergvall",
+   "p_start": 0.04,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,45,19,0,1,16; fringe"
+  },
+  {
+   "id": 455,
+   "name": "Tonali",
+   "p_start": 0.92,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 90,90,90,0,90,90; started R16-R17; missed R15"
+  },
+  {
+   "id": 514,
+   "name": "Tel",
+   "p_start": 0.32,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,18,70,16; R17 16 sub after R16 start"
+  },
+  {
+   "id": 403,
+   "name": "Sávio",
+   "p_start": 0.0,
+   "uncertainty": "LOW",
+   "notes": "mins R12-17 0,0,0,0,0,0; hamstring, unknown return date; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.45
+   ]
+  },
+  {
+   "id": 513,
+   "name": "Xavi",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; knee, unknown return date; no minutes all season; ramp is a guess",
+   "p_start_gw": [
+    0.0,
+    0.03,
+    0.07,
+    0.1,
+    0.15,
+    0.2
+   ]
+  },
+  {
+   "id": 517,
+   "name": "Odobert",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; knee, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.03,
+    0.03,
+    0.03,
+    0.03
+   ]
+  },
+  {
+   "id": 578,
+   "name": "Mudryk",
+   "p_start": 0.0,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 0,0,0,0,0,0; ankle, unknown return date; fringe",
+   "p_start_gw": [
+    0.0,
+    0.02,
+    0.02,
+    0.02,
+    0.02,
+    0.02
+   ]
+  },
+  {
+   "id": 601,
+   "name": "Williams-Barnett",
+   "p_start": 0.6,
+   "uncertainty": "HIGH",
+   "notes": "mins R12-17 19,90,88,71,0,73; R17 73 start; starts R13-R15, unused R16; 4.4"
+  },
+  {
+   "id": 626,
+   "name": "Zepa",
+   "uncertainty": "HIGH",
+   "overrides": {
+    "attack_mult": 0.85
+   },
+   "reason": "no PL history: the league-mean default rate for a regular starter flatters him",
+   "p_start": 0.4,
+   "p_start_gw": [
+    0.4,
+    0.38,
+    0.38,
+    0.38,
+    0.28,
+    0.2
+   ],
+   "notes": "mins R12-17 0,0,0,13,8,61; R17 61 start, his first (C21 raise); King and Bobb out to GW21"
+  },
+  {
+   "id": 270,
+   "name": "Reed",
+   "uncertainty": "HIGH",
+   "p_start": 0.15,
+   "p_start_gw": [
+    0.15,
+    0.08,
+    0.08,
+    0.08,
+    0.08,
+    0.08
+   ],
+   "notes": "mins R12-17 0,0,0,0,0,45; R17 45 start as Charles ban cover; Charles back"
+  }
+ ]
+}
