@@ -12,16 +12,17 @@ Write `docs/plans/<study>/PLAN.md` and commit it: the question, the comparison, 
 
 | Call | Gives | Take care |
 |---|---|---|
-| `study.week(gw)` | forecasts, prices and start chances of GW3 onward, from the decision commit | Prices are in tenths (55 is £5.5m). A player nobody forecast has EP 0 and status `unscored`. |
-| `study.prior_only(gw)` | the second reading that `plan_search` needs | The first call takes several seconds. |
-| `study.results(round)` | each player's points, minutes and other stats | A player missing from it did not play. |
-| `study.forecasts(first, last)` | one row per player, decision week and week ahead, beside what happened | `points` is None while a round is closed. `starts` is 2 when he started twice in a double gameweek. |
-| `study.account(gw)` | our squad, purchase and selling prices, bank, free transfers | It is the squad owned before that week's transfers. In a free hit week it is the squad owned, not the fifteen fielded. |
-| `study.field(week, squad, round=n)` | the score of a squad, and points by player | The lineup comes from the week you pass. `round` is a gameweek, not a number of weeks ahead. No chip: for Triple Captain or Bench Boost, call `fielded.score_lineup` with the picks it returns. |
+| `study.week(gw)` | a gameweek from GW3 on, from its decision commit: `blend` (player id to an `objective.Row` with `price`, `status`, `ep_gw`, `p_start_gw`), `scored` (ids with a forecast), `band`, `commit` | Prices are in tenths (55 is £5.5m). A player nobody forecast has EP 0 and status `unscored`. |
+| `study.prior_only(gw)` | rows like `blend`, for the second reading of a transfer search | The first call takes several seconds. |
+| `study.results(round)` | player id to `total_points`, `minutes`, `starts` and other stats | A player missing from it did not play. |
+| `study.forecasts(first, last)` | one row per player, decision week and week ahead: `week`, `round`, `ahead`, `player`, `ep`, `p_start`, `points`, `minutes`, `starts` and more | `points` is None while a round is closed. `starts` is 2 when he started twice in a double gameweek. |
+| `study.account(gw)` | `squad`, `paid`, and `market` with `sell`, `bank`, `free_transfers` | It is the squad owned before that week's transfers. In a free hit week it is the squad owned, not the fifteen fielded. |
+| `study.field(week, squad, round=n)` | `score` (with `points`), `by_player`, `picks` | The lineup comes from the week you pass. `round` is a gameweek, not a number of weeks ahead. Budget and club limit are yours to check. |
 | `study.history` | past matches, for functions that take a `History` | When it refuses a round it prints a fetch command. Do not run it: the round is closed. |
-| `estimate(units)`, `difference(a, b)` | a mean, or the difference of two, with a 95% range | See "Ranges". |
+| `selling_price(paid, now)` | what a player sells for | |
+| `estimate(units)`, `difference(a, b)` | `mean`, `low`, `high`, `n`: a mean, or the difference of two, with a 95% range | See "Ranges". |
 
-- `prior_only` is today's model: it follows the code, not the date of the decision. The week weights in the rows are the ones `objective` reads from the files of that decision, unless `HORIZON_WEIGHTS` in `fpl/objective.py` is set.
+- `prior_only` is today's model: it follows the code, not the date of the decision. It reads past matches from the season store, as `fpl objective` does by default. The week weights in the rows are the ones `objective` reads from the files of that decision, unless `HORIZON_WEIGHTS` in `fpl/objective.py` is set.
 - The mappings are read-only and cannot be pickled. Copy one with `dict(...)` to change or save it.
 
 ## Example
@@ -52,6 +53,28 @@ errors = [Unit(share=row.points - row.ep, player=row.player, gw=row.round)
           for row in study.forecasts() if row.ahead == 3 and row.points is not None]
 print("points less forecast, three weeks ahead:", estimate(errors))
 ```
+
+A transfer search and a chip, continuing the script:
+
+```python
+from fpl.fielded import score_lineup
+from fpl.plan_search import search_plans
+
+week, account = study.week(3), study.account(3)
+
+search = search_plans(account.squad, account.market, week.blend, study.prior_only(3),
+                      band_low=week.band)
+print("transfers:", search.recommended.moves if search.recommended else search.reason)
+
+fielded = study.field(week, account.squad, round=3)
+positions = {pid: week.blend[pid].position for pid in account.squad}
+chip = score_lineup(fielded.picks, study.results(3), positions, chip="3xc")  # or "bboost"
+print("points:", fielded.score.points, "with Triple Captain:", chip.points)
+```
+
+- Always pass `band_low=week.band`. Without it the search still runs, and in some weeks it gives another plan, with no error.
+- This is the search with the plain bar: `fpl objective` adds the form conditions and the plan door.
+- Take the positions from the rows. Plain numbers give a wrong score without an error.
 
 ## Ranges
 

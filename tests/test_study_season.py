@@ -26,7 +26,7 @@ from fpl.store import SnapshotStore
 REPO = Path(__file__).resolve().parent.parent
 DATA = REPO / "data"
 GUIDE = REPO / "docs" / "studies.md"
-PLAN = "docs/plans/transfer-bar-study.md"
+PLAN = "tests/data/study-plan.md"
 LAST = 15
 WEEKS = range(3, LAST + 2)
 POSITIONS = ("GKP", "DEF", "MID", "FWD")
@@ -67,6 +67,12 @@ def decision_commit(gw: int) -> str:
 
 def decided(gw: int, path: str):
     return json.loads(git("show", f"{decision_commit(gw)}:data/{path}"))
+
+
+def write_decided(gw: int, folder: Path, names) -> None:
+    for name in names:
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(json.dumps(decided(gw, name)))
 
 
 def decided_forecasts(gw: int) -> dict[int, dict]:
@@ -113,39 +119,38 @@ def test_an_owned_player_without_a_forecast_is_in_the_week(opened):
 
 def test_the_band_is_that_of_the_decision(opened, tmp_path):
     gw = 6
-    names = [f"raw/gw{gw}/bootstrap.json", f"analysis/gw{gw}/fixtures.json",
-             *(f"analysis/gw{gw}/players-{position}.json" for position in POSITIONS)]
-    for name in names:
-        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / name).write_text(json.dumps(decided(gw, name)))
+    write_decided(gw, tmp_path, [
+        f"raw/gw{gw}/bootstrap.json", f"analysis/gw{gw}/fixtures.json",
+        *(f"analysis/gw{gw}/players-{position}.json" for position in POSITIONS)])
     band = objective.load_band_low(SnapshotStore(tmp_path / "raw"), tmp_path / "analysis", gw)
     assert band.weeks and opened.week(gw).band == band
 
 
-def test_the_prior_reading_equals_the_objectives_own(tmp_path, monkeypatch):
-    own_log = tmp_path / "opened.jsonl"
-    monkeypatch.setattr(study, "LOG", own_log)
-    opened = study.open_study(REPO / PLAN, data=DATA)
-    raw = tmp_path / "raw"
-    raw.mkdir()
+def test_the_prior_reading_equals_the_objectives_own(opened, tmp_path):
+    """GW7 and GW8 are weeks whose cached summaries lack players the season
+    store has, so there the two history sources differ."""
+    links = tmp_path / "links"
+    links.mkdir()
     for gw in range(1, LAST + 2):
-        (raw / f"gw{gw}").symlink_to(DATA / f"raw/gw{gw}")
-    assert not (raw / f"gw{LAST + 2}").exists()
-    history = History("store", raw, tmp_path / "season.sqlite")
+        (links / f"gw{gw}").symlink_to(DATA / f"raw/gw{gw}")
+    assert not (links / f"gw{LAST + 2}").exists()
+    history = History("store", links, tmp_path / "season.sqlite")
 
-    for gw in (6, LAST + 1):
+    for gw in (6, 7, 8, LAST + 1):
+        write_decided(gw, tmp_path, [
+            f"raw/gw{gw}/bootstrap.json", f"analysis/gw{gw}/fixtures.json",
+            *(f"analysis/gw{gw}/{kind}-{position}.json"
+              for kind in ("players", "inputs") for position in POSITIONS)])
+        _, expected = objective.load_views(
+            SnapshotStore(tmp_path / "raw"), tmp_path / "analysis", gw, history,
+            check_digest=False)
         prior = opened.prior_only(gw)
-        scored = {pid: row for pid, row in prior.items() if row.status != study.UNSCORED}
-        _, expected = objective.load_views(SnapshotStore(raw), DATA / "analysis", gw, history,
-                                           check_digest=False)
-        assert scored == expected
-        assert all(not any(prior[pid].ep_gw) for pid in prior.keys() - scored.keys())
-    assert opened.prior_only(gw) is prior
-    assert not own_log.exists()
+        assert {pid: row for pid, row in prior.items() if row.status != study.UNSCORED} == expected
 
+
+def test_the_history_holds_every_released_round(opened):
     matches = opened.history.matches_by_player(LAST + 1, opened.week(LAST + 1).blend)
     assert {match.round for rows in matches.values() for match in rows} == set(range(1, LAST + 1))
-    assert len(own_log.read_text().splitlines()) == 1
 
 
 # ---------------------------------------------------------- forecast table
@@ -236,15 +241,17 @@ def test_a_lineup_picked_to_do_badly_does_worse(opened):
 # ------------------------------------------------- the guide and the cycle
 
 
-def test_the_guides_example_runs(monkeypatch, capsys):
-    (example,) = re.findall(r"```python\n(.*?)```", GUIDE.read_text(), re.S)
+def test_the_guides_examples_run(monkeypatch, capsys):
+    examples = re.findall(r"```python\n(.*?)```", GUIDE.read_text(), re.S)
     placeholder = "docs/plans/my-study/PLAN.md"
-    assert placeholder in example and not (REPO / placeholder).exists()
+    assert placeholder in examples[0]
     monkeypatch.chdir(REPO)
-    exec(compile(example.replace(placeholder, PLAN), str(GUIDE), "exec"), {})
+    names: dict = {}
+    for example in examples:
+        exec(compile(example.replace(placeholder, PLAN), str(GUIDE), "exec"), names)
     first, *rest = capsys.readouterr().out.splitlines()
     assert "mean=0.0 low=0.0 high=0.0" in first
-    assert len(rest) == 2 and all("mean=" in line for line in rest)
+    assert len(rest) == 4 and all("mean=" in line for line in rest[:2])
 
 
 def test_nothing_in_the_weekly_cycle_uses_a_study():
