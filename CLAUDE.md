@@ -611,6 +611,18 @@ Mechanics:
   `p4₃`/`ret5` columns, and refuses players files built by another model
   version. docs/ep-model.md §3, §4, §9.
 
+## Studies of past gameweeks
+Before writing a script that asks a question about past gameweeks, read
+docs/studies.md and build on `fpl/study.py`. It has ready-made blocks for a
+past week's forecasts, round results, a table of forecasts against results,
+our account, lineup scoring and 95% ranges. Do not write your own loader for
+these. When a block lacks something, say so in the study and add a row to
+docs/backlog.md.
+Studies are never part of the weekly cycle or the late pass, and never decide
+a model setting: that is for `fpl backtest --record-all`. The blocks refuse
+the results of rounds the model gate has not released; do not open those
+results another way.
+
 ## Persistence rules
 - Never overwrite raw or decision files; each GW gets its own directory —
   except a post-deadline record correction (agents/finalizer.md §5), which
@@ -636,6 +648,9 @@ Mechanics:
   while no gameweek has saved its own.
 - data/store/ is derived from data/raw and git-ignored; rebuild it with
   `fpl store rebuild`.
+- data/studies/opened.jsonl is the log of which study read results, and when.
+  `fpl/study.py` adds the lines; never edit or remove one. Commit new lines
+  with the study. When two branches both added lines, keep both.
 - data/benchmark/ holds other managers' results for monitoring and
   retrospectives (docs/benchmark.md): a cohort per completed round, plus each
   member's history and picks. It is local and git-ignored (`data/**/benchmark/`;
