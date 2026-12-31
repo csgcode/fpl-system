@@ -54,3 +54,20 @@ def test_no_decision_agent_mentions_the_benchmark():
         if "benchmark" in (REPO / "agents" / f"{name}.md").read_text(encoding="utf-8").lower()
     ]
     assert offenders == []
+
+
+def test_only_the_cli_imports_the_cup_report():
+    offenders = [
+        path.name for path in sorted((REPO / "fpl").glob("*.py"))
+        if path.stem not in {"__main__", "cup"} and "cup" in _imported_fpl_modules(path)
+    ]
+    assert offenders == []
+
+
+def test_no_decision_agent_mentions_the_cup_report():
+    offenders = [
+        (name, term) for name in (*DECISION_AGENTS, "retro-analyst")
+        for term in ("fpl cup", "data/cup", "cup.json")
+        if term in (REPO / "agents" / f"{name}.md").read_text(encoding="utf-8").lower()
+    ]
+    assert offenders == []

@@ -48,4 +48,6 @@ def test_agent_legend_names_a10_in_both_mirrors() -> None:
     backlog = (REPO / "docs/backlog.md").read_text()
     legend = next(line for line in backlog.splitlines() if line.startswith("| Agent |"))
     assert "A10 usage-collector" in legend
+    assert "A11 cup-scout" in legend
+    assert "A11 cup-scout" in (REPO / "agents/retro-analyst.md").read_text()
     assert "A10 usage-collector" in (REPO / "agents/retro-analyst.md").read_text()

@@ -23,3 +23,6 @@ data/store/
 # benchmark: other managers' data (entry ids, ranks, picks), local only, never
 # committed; covers benchmark/ beside any data root (data/benchmark, data/late/benchmark)
 data/**/benchmark/
+
+# cup reports: other managers' teams, local only, never committed
+data/**/cup/

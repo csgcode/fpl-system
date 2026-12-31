@@ -26,37 +26,33 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import re
-import subprocess
 import sys
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-import requests
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from fpl.api import BASE_URL, FplApi
 from fpl.clock import utcnow
-from fpl.http import HttpGateway, RequestsGateway
 from fpl.models import Bootstrap
-from fpl.replay import (
-    ReplayGateway,
-    ReplayMissError,
-    ReplayNetworkRefusedError,
-    replay_dir,
+from fpl.polite import (
+    ApiRefusedError,
+    Network,
+    NotFoundError,
+    PoliteGateway,
+    RequestStats,
+    default_network,
+    parse_response,
+    require_git_ignored,
 )
 from fpl.store import SnapshotStore
 
 OVERALL_LEAGUE = 314
 PAGE_SIZE = 50
-MIN_REQUEST_INTERVAL_S = 0.5
-BACKOFF_S = (5.0, 15.0, 45.0, 120.0)
-MAX_RETRY_AFTER_S = 300.0
 DEFAULT_TOP = 100
 DEFAULT_CONTROL_RANK = 10_000
 DEFAULT_CONTROL_SIZE = 100
@@ -179,113 +175,6 @@ class Cohort(_Own):
 
     def in_group(self, group: str) -> list[Member]:
         return [m for m in self.members if m.group == group]
-
-
-def _parse(model: type[BaseModel], payload: object, where: str):
-    try:
-        return model.model_validate(payload)
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        loc = ".".join(str(part) for part in first.get("loc", ())) or "(top level)"
-        raise ValueError(f"{where}: unexpected response shape at {loc}: {first.get('msg')}") from None
-
-
-# --- polite network access ----------------------------------------------------------
-
-
-@dataclass
-class Network:
-    """The network seam: tests pass a scripted gateway and a fake clock."""
-
-    gateway: HttpGateway
-    sleep: Callable[[float], None] = time.sleep
-    monotonic: Callable[[], float] = time.monotonic
-    now: Callable[[], datetime] = utcnow
-
-
-class ApiRefusedError(RuntimeError):
-    """The API kept refusing (403, or 429/5xx through every backoff step)."""
-
-
-class NotFoundError(LookupError):
-    pass
-
-
-@dataclass
-class RequestStats:
-    requests: int = 0
-    retries: int = 0
-    throttled: int = 0
-    server_errors: int = 0
-
-    def line(self) -> str:
-        return (f"requests {self.requests}, retries {self.retries}, "
-                f"throttled (429) {self.throttled}, server errors {self.server_errors}")
-
-
-class PoliteGateway:
-    """An HttpGateway that starts at most one request per
-    MIN_REQUEST_INTERVAL_S, waits BACKOFF_S (or a longer Retry-After) after a
-    429, 5xx or connection failure, and gives up with ApiRefusedError once the
-    steps run out or at the first 403. A 404 raises NotFoundError."""
-
-    def __init__(self, network: Network) -> None:
-        self._network = network
-        self._last_start: float | None = None
-        self.stats = RequestStats()
-
-    def get_json(self, url: str) -> dict | list:
-        failure, wait = "", 0.0
-        for attempt in range(len(BACKOFF_S) + 1):
-            if attempt:
-                self.stats.retries += 1
-                self._network.sleep(wait)
-            self._pace()
-            self.stats.requests += 1
-            try:
-                return self._network.gateway.get_json(url)
-            except requests.HTTPError as exc:
-                response = exc.response
-                status = response.status_code if response is not None else None
-                if status == 404:
-                    raise NotFoundError(url) from None
-                if status == 403:
-                    raise ApiRefusedError(f"{url} answered HTTP 403: the API is refusing this "
-                                          f"client") from None
-                if status is None or (status != 429 and status < 500):
-                    raise
-                if status == 429:
-                    self.stats.throttled += 1
-                else:
-                    self.stats.server_errors += 1
-                failure = f"HTTP {status}"
-                wait = max(_step(attempt), _retry_after(response))
-            except (ReplayMissError, ReplayNetworkRefusedError) as exc:
-                raise ValueError(str(exc)) from None
-            except (requests.ConnectionError, requests.Timeout) as exc:
-                failure = type(exc).__name__
-                wait = _step(attempt)
-        raise ApiRefusedError(f"{url} failed {len(BACKOFF_S) + 1} times, last with {failure}")
-
-    def _pace(self) -> None:
-        if self._last_start is not None:
-            gap = self._network.monotonic() - self._last_start
-            if gap < MIN_REQUEST_INTERVAL_S:
-                self._network.sleep(MIN_REQUEST_INTERVAL_S - gap)
-        self._last_start = self._network.monotonic()
-
-
-def _step(attempt: int) -> float:
-    return BACKOFF_S[min(attempt, len(BACKOFF_S) - 1)]
-
-
-def _retry_after(response: requests.Response | None) -> float:
-    raw = response.headers.get("Retry-After", "") if response is not None else ""
-    try:
-        seconds = float(raw)
-    except ValueError:
-        return 0.0
-    return min(seconds, MAX_RETRY_AFTER_S) if math.isfinite(seconds) and seconds > 0 else 0.0
 
 
 # --- cohort selection --------------------------------------------------------------
@@ -456,27 +345,6 @@ def require_standings_after(gate: RoundGate, round_: int, now: datetime) -> None
             f"data-checked")
 
 
-def require_git_ignored(root: Path) -> None:
-    """Other managers' data must never reach the public repository: inside a
-    git work tree the benchmark root has to be ignored."""
-    anchor = root.resolve()
-    while not anchor.exists():
-        anchor = anchor.parent
-    top = subprocess.run(["git", "-C", str(anchor), "rev-parse", "--show-toplevel"],
-                         capture_output=True, text=True)
-    if top.returncode != 0:
-        return
-    probe = root.resolve() / "cohorts" / "probe.json"
-    ignored = subprocess.run(["git", "-C", top.stdout.strip(), "check-ignore", "-q", "--",
-                              str(probe)], capture_output=True, text=True)
-    if ignored.returncode == 0:
-        return
-    if ignored.returncode == 1:
-        raise ValueError(f"{root} is not ignored by git: add it to .gitignore before "
-                         f"storing other managers' data there")
-    raise ValueError(f"git check-ignore failed for {root}: {ignored.stderr.strip()}")
-
-
 # --- collect -------------------------------------------------------------------------
 
 
@@ -538,7 +406,7 @@ def _fetch_cohort(api: FplApi, spec: CohortSpec, round_: int, now: datetime) -> 
             fetched = api.league_standings(OVERALL_LEAGUE, number)
         except NotFoundError:
             raise ValueError(f"standings page {number} does not exist") from None
-        pages[number] = _parse(StandingsPage, fetched.payload, fetched.url).standings
+        pages[number] = parse_response(StandingsPage, fetched.payload, fetched.url).standings
     return Cohort(schema_version=SCHEMA_VERSION, round=round_, league=OVERALL_LEAGUE,
                   source="api", collected_at=now, windows=spec.windows(),
                   members=tuple(select_members(spec, pages)))
@@ -556,7 +424,7 @@ def _collect_member(api: FplApi, store: BenchmarkStore, entry: int, round_: int,
         except NotFoundError:
             result.missing.append(f"entry {entry}: history not found")
             return
-        history = _parse(ManagerHistory, fetched.payload, fetched.url)
+        history = parse_response(ManagerHistory, fetched.payload, fetched.url)
         store.save_history(entry, history, fetched.url)
         result.histories_fetched += 1
     for event in sorted(r.event for r in history.current if r.event <= round_):
@@ -568,7 +436,7 @@ def _collect_member(api: FplApi, store: BenchmarkStore, entry: int, round_: int,
         except NotFoundError:
             result.missing.append(f"entry {entry}: picks of round {event} not found")
             continue
-        picks = _parse(ManagerPicks, fetched.payload, fetched.url)
+        picks = parse_response(ManagerPicks, fetched.payload, fetched.url)
         if picks.entry_history is not None and picks.entry_history.event != event:
             raise ValueError(f"{fetched.url}: picks are for round {picks.entry_history.event}")
         store.save_picks(entry, event, picks, fetched.url, basis)
@@ -610,7 +478,7 @@ def import_one_off(src: Path, root: Path, round_: int, spec: CohortSpec,
             raise ValueError(f"missing {path}")
         doc = json.loads(path.read_text(encoding="utf-8"))
         body = doc["standings"] if isinstance(doc, dict) and "standings" in doc else doc
-        pages[number] = _parse(StandingsBody, body, str(path))
+        pages[number] = parse_response(StandingsBody, body, str(path))
     members = select_members(spec, pages)
     _check_manifest(manifest, members)
     collected_at = _collection_time(raw, manifest, collected_at)
@@ -678,14 +546,14 @@ def _read_one_off_entry(folder: Path, round_: int) -> tuple[ManagerHistory, dict
     history_path = folder / "history.json"
     if not history_path.is_file():
         raise ValueError(f"missing {history_path}")
-    history = _parse(ManagerHistory, json.loads(history_path.read_text(encoding="utf-8")),
+    history = parse_response(ManagerHistory, json.loads(history_path.read_text(encoding="utf-8")),
                      str(history_path))
     picks: dict[int, ManagerPicks] = {}
     for path in sorted(folder.iterdir()):
         m = _ONE_OFF_PICKS.match(path.name)
         if m and int(m.group(1)) <= round_:
             event = int(m.group(1))
-            pick = _parse(ManagerPicks, json.loads(path.read_text(encoding="utf-8")), str(path))
+            pick = parse_response(ManagerPicks, json.loads(path.read_text(encoding="utf-8")), str(path))
             if pick.entry_history is not None and pick.entry_history.event != event:
                 raise ValueError(f"{path}: picks are for round {pick.entry_history.event}")
             picks[event] = pick
@@ -737,13 +605,6 @@ def register(sub: argparse._SubParsersAction, *, gameweek: Callable[[str], int],
     report_cmd.add_argument("--entry-file", type=Path, default=None,
                             help="file holding our team_id (default: entry.json in the folder "
                                  "above --data-root, i.e. data/entry.json for data/raw)")
-
-
-def default_network() -> Network:
-    recordings = replay_dir()
-    gateway: HttpGateway = (ReplayGateway(recordings) if recordings is not None
-                            else RequestsGateway(timeout_s=30.0, retry=False))
-    return Network(gateway=gateway)
 
 
 def run(raw_root: Path, args: argparse.Namespace, network: Network | None = None) -> int:

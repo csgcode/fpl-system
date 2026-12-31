@@ -231,6 +231,13 @@ Scoring context that changes valuation this season:
    `chip` only if it owns it and prints a note otherwise; an unknown chip name
    refuses rather than being dropped. A transfer chip with no transfers left to
    make refuses — there would be no POST to carry it.
+8a. Report only: once final.md exists and step 8 is done or skipped, run
+   `agents/cup-scout.md`, described as `GW{N} cup report`. It runs `fpl cup`
+   and returns one line per cup: our tie and how the decided team compares
+   with the opponent's last known one. Copy its lines into the cycle report.
+   Nothing changes because of them: no re-run, no REOPEN, no pick, captain,
+   transfer or chip, and no other agent is given them. When it fails, the
+   report says `cup report: skipped (<reason>)` and the cycle is complete.
 9. OPTIONAL, for a COMPLETED cycle (normally at the start of the next one):
    run `agents/usage-collector.md` for GW{N-1} → data/cost/gw{N-1}/
    Persists that cycle's token usage and list-price cost from the Claude Code
@@ -484,6 +491,7 @@ made before the deadline. Every subagent prompt must restate this.
 | late-scout | opus | reads untrusted web text; judges source kind and date; web tools only |
 | late-check | opus | rule application to start probabilities + gate enforcement for the late lineup |
 | usage-collector | haiku | mechanical CLI invocation, no judgment |
+| cup-scout | haiku | mechanical CLI invocation, no judgment |
 
 Decision-making agents (optimizer, red-team) run on Fable-tier; analysis and
 gate-enforcement agents (fixture, player, retro, finalizer) run on Opus;
@@ -532,6 +540,7 @@ All FPL API access goes through the deterministic CLI
 | `benchmark collect --round N [--top K] [--control-rank R] [--control-size S] [--benchmark-root <p>]` | monitoring only (docs/benchmark.md): refuses unless the latest cached bootstrap in data/raw shows round N finished and data-checked; a new cohort also needs that bootstrap's current round to be N and the clock before round N+1's deadline (the standings are a live table), while resuming a recorded cohort works at any time with the same group options (others refuse). Records the cohort after round N — overall positions 1..K (default 100) and S managers (default 100) centred on position R (default 10000), entry id, position, rank and total only — then stores each member's history (refetched each collection, the old copy archived) and the picks of every round up to N not yet stored (final, never refetched). Public endpoints, at most 2 requests a second, backoff 5/15/45/120 s (or `Retry-After`) on 429, 5xx and dropped connections; stops with a message after the fifth failure or at the first 403, keeping what is stored; re-running resumes the recorded cohort; a missing replay recording fails at once. Refuses a benchmark root inside a git work tree that git does not ignore. Writes under data/benchmark/ only | public API, no credentials |
 | `benchmark import --round N --from <dir> [--collected-at <ISO time>] [--benchmark-root <p>]` | loads the 2026-12-18 one-off collection (raw/standings, raw/entries, raw/manifest.json) into data/benchmark/ as the round N cohort, names dropped; the cohort's time is the `collected_at` the source records, else `--collected-at` (required then; file times are never used); refuses a root git does not ignore, and refuses when the manifest's groups differ from the groups selected from the standings pages, or when a round N cohort is already stored | local only |
 | `benchmark report --round N [--format table\|json] [--entry-file <p>] [--benchmark-root <p>]` | read-only: our rounds 1..N against the round N cohort — points per round and totals (mean and median per group), rounds of 60+ and 90+, captain points and most-captained player per round, chips by round, transfers and hits, bench points and auto-subs, spend by position and £10m+ players in the round N squads (gw N bootstrap prices), team value and bank, and a check that points rebuilt from picks equal the history. Header labels the top group luck-selected and prints group sizes. Ours from data/raw (the benchmark copy fills a missing round) | local only |
+| `cup [--from-final <p> --analysis-root <p> --cup-root <p>] [--format table\|json]` | report only: for each cup we are in, the gameweek N tie and the team in final.md against the opponent's last known one — players shared, captain, the highest-EP starters only one side has, points a round over the last five, rank, chips left in the open window. An opponent's GW N picks are hidden until the deadline, so their GW N−1 team is used (GW N−2 after a free hit). Refuses without final.md. Paced like `benchmark collect`. Opponents appear as entry ids; no manager or team name is stored. Writes data/cup/gw{N}/cup.json and refuses a root git does not ignore | public API, no credentials |
 | `week-weights [--analysis-root <p> --decisions-root <p>] [--out <p>]` | fits how much each of the six gameweeks counts in `objective`'s transfer readings from how well our decided forecasts for 1 to 6 weeks ahead matched the results of the data-checked rounds before GW N; writes data/analysis/gw{N}/week-weights.json. No weight moves more than 0.05 from the previous saved set. Prints the weights, the fit when the limit shortened it, and each round left out with the reason. Refuses once data/decisions/gw{N}/final.md exists, except with `--out`; a failure exits 1 and writes nothing. `objective` reads GW N's file, else the latest earlier one, else data/model/week-weights-seed.json (from GW18), else equal weights, always from beside data/raw, whatever `--analysis-root` says, and its `week weights:` line names the source. Rule and switch-off: docs/ep-model.md §7 | local only |
 
 Authenticated write mechanics (details: docs/api-write.md):
@@ -666,6 +675,10 @@ results another way.
   finalizer or the late pass — because players are judged on underlying
   performance, never on ownership, transfer or price trends. It is not part of
   the season store.
+- data/cup/ holds the cup reports (`fpl cup`). It is local and git-ignored
+  (`data/**/cup/`), because it describes other managers' teams. Only the user
+  reads it: nothing in the decision pipeline or the late pass does, for the
+  same reason as data/benchmark/.
 - data/decisions/gw{N}/predictions.lock.json is written by `fpl plan` only
   before the GW deadline; a re-run plan replaces it when the players files
   changed, archiving the old one as predictions.lock.v{k}.json. Never edited

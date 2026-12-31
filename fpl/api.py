@@ -43,6 +43,12 @@ class FplApi:
             f"{BASE_URL}/leagues-classic/{league}/standings/?page_standings={page}"
         )
 
+    def cup_matches(self, cup_league: int, entry: int) -> Fetched:
+        """One entry's ties in a cup, the coming one included."""
+        return self._get(
+            f"{BASE_URL}/leagues-h2h-matches/league/{cup_league}/?page=1&entry={entry}"
+        )
+
     def event_live(self, event: int) -> Fetched:
         return self._get(f"{BASE_URL}/event/{event}/live/")
 

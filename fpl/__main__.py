@@ -85,6 +85,7 @@ from fpl import (
     benchmark,
     backtest,
     condition_check,
+    cup,
     gates,
     history_view,
     objective,
@@ -117,6 +118,7 @@ from fpl.plan import (
     parse_plan,
     route_chip,
 )
+from fpl.polite import Network
 from fpl.refresh import (
     RefreshPlan,
     TokenGateway,
@@ -432,6 +434,10 @@ def build_parser() -> argparse.ArgumentParser:
     # Monitoring only: other managers' results, never read by the decision
     # pipeline. Its actions take --round (a completed round), not --gw.
     benchmark.register(sub, gameweek=_gameweek, count=_positive_int)
+    # Report only: our cup opponents, never read by the decision pipeline.
+    cup.add_arguments(add(
+        "cup", "our cup ties of --gw against the decided team (report only; run after final.md)",
+        cached=False))
 
     # Local-only: reduces Claude Code's own session transcripts to token
     # usage and list-price cost. Never the network, never credentials.
@@ -863,7 +869,8 @@ def main(
     argv: list[str] | None = None,
     service_factory: Callable[[SnapshotStore], FplDataService] | None = None,
     write_gateway_factory: Callable[[AuthCredentials], WriteGateway] | None = None,
-    benchmark_network: benchmark.Network | None = None,
+    benchmark_network: Network | None = None,
+    cup_network: Network | None = None,
 ) -> int:
     args = build_parser().parse_args(argv)
     store = SnapshotStore(args.data_root)
@@ -873,6 +880,8 @@ def main(
             return backlog.run(args)
         if args.command == "benchmark":
             return benchmark.run(args.data_root, args, benchmark_network)
+        if args.command == "cup":
+            return cup.run(args.data_root, args, cup_network)
         if args.command == "auth-import":
             return run_auth_import(args)
         if args.command == "auth-refresh":

@@ -36,6 +36,7 @@ agents/
   finalizer.md         A7  freshness gate + final.md assembly
   plan-builder.md      A8  compiles final.md into plan.json (deterministic)
   team-executor.md     A9  applies plan.json to the real team (write API)
+  cup-scout.md         A11 cup opponents against the decided team (report only)
 docs/
   api-write.md         authenticated write path: credential capture, gates
   benchmark.md         other managers' results kept for comparison (monitoring only)
@@ -55,6 +56,8 @@ fpl/                   deterministic data CLI package
   repository.py        filtered player queries over cached snapshots
   benchmark.py         `fpl benchmark` collect/import (other managers, local only)
   benchmark_report.py  `fpl benchmark report` tables
+  polite.py            paced public API access, and the git-ignored check
+  cup.py               `fpl cup`: our cup ties and opponents (report only)
   __main__.py          CLI entry point (`python -m fpl`)
 tests/                 unit tests for fpl/
 pyproject.toml         package + dependency manifest
@@ -70,6 +73,7 @@ data/
   executor/gw{N}/      audit records for applied lineup/transfer writes
   retro/gw{M}.md       calibration + correction rules for completed GW M
   benchmark/           git-ignored: other managers' cohorts, histories, picks
+  cup/gw{N}/           git-ignored: cup opponents compared with our team
 ```
 Each agents/*.md carries `model:` YAML frontmatter selecting its Claude Code
 subagent tier.

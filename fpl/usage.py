@@ -71,6 +71,7 @@ _SECRET_SHAPES = re.compile(
 STAGES: tuple[tuple[str, str], ...] = (
     (ORCHESTRATOR, r"^orchestrator$"),
     ("usage-collector", r"usage"),
+    ("cup-scout", r"cup"),
     ("data-collector", r"collect|raw data"),
     ("retro-analyst", r"retro"),
     ("fixture-analyst", r"fixture"),

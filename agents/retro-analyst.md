@@ -244,7 +244,7 @@ Caps are hard limits. Sections in this exact order with these exact headers.
 
 Agents: CODE fpl/ep.py, A1 data-collector, A2 fixture-analyst, A3 player-analyst,
 A4 squad-optimizer, A5 red-team-reviewer, A7 finalizer, A8 plan-builder,
-A9 team-executor, A10 usage-collector, L1 late-prep, L2 late-scout,
+A9 team-executor, A10 usage-collector, A11 cup-scout, L1 late-prep, L2 late-scout,
 L3 late-check. Paste numbers, never retype them.
 
 ## Return to the orchestrator
